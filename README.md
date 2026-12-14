@@ -122,3 +122,14 @@ Every user can turn on two-factor sign-in (TOTP) under **Settings → Security**
   ```sh
   docker exec -it nexdesk node server/dist/cli.js reset-2fa <username>
   ```
+
+## Automatic updates (optional)
+
+A systemd timer checks GitHub every minute. When `main` has a new commit and its image is built, it pulls `ghcr.io/wayne-vo/nexdesk:sha-<commit>`, restarts the `nexdesk` service of your own compose file and waits for the health check. If NexDesk does not become healthy within 4 minutes, it switches back to the previous image and skips that commit. Your compose file and data are never touched.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/wayne-vo/nexdesk/main/deploy/auto-update-einrichten.sh | bash -s /root/nexdesk
+journalctl -u nexdesk-update -n 50          # log
+systemctl disable --now nexdesk-update.timer # turn off
+```
+
