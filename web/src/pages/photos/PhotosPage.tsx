@@ -132,18 +132,19 @@ function Timeline() {
 
   return (
     <div className="space-y-6">
-      {buckets.data.map((b) => (
-        <Month key={b.bucket} bucket={b.bucket} count={b.count} onOpen={(i) => open(b.bucket, i)} />
+      {buckets.data.map((b, i) => (
+        <Month key={b.bucket} bucket={b.bucket} count={b.count} first={i < 2} eager={i === 0} onOpen={(i) => open(b.bucket, i)} />
       ))}
       {viewer && <PhotoViewer assets={viewer.list} index={viewer.index} onIndex={(index) => setViewer({ ...viewer, index })} onClose={() => setViewer(null)} />}
     </div>
   );
 }
 
-function Month({ bucket, count, onOpen }: { bucket: string; count: number; onOpen: (i: number) => void }) {
+function Month({ bucket, count, onOpen, first, eager }: { bucket: string; count: number; onOpen: (i: number) => void; first: boolean; eager: boolean }) {
   const { t, locale } = useT();
   const ref = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
+  // The newest months load straight away instead of waiting for the observer.
+  const [visible, setVisible] = useState(first);
   const q = useBucket(bucket, visible);
 
   useEffect(() => {
@@ -163,7 +164,7 @@ function Month({ bucket, count, onOpen }: { bucket: string; count: number; onOpe
         <h2 className="font-display text-[19px] font-bold tracking-tight">{label}</h2>
         <span className="text-[12.5px] text-subtle">{t("photos.items", { n: formatNumber(count, locale) })}</span>
       </div>
-      {q.data ? <PhotoGrid assets={q.data} onOpen={onOpen} /> : <GridSkeleton count={Math.min(count, 24)} />}
+      {q.data ? <PhotoGrid assets={q.data} onOpen={onOpen} eager={eager ? 30 : 0} /> : <GridSkeleton count={Math.min(count, 24)} />}
     </section>
   );
 }

@@ -1,29 +1,46 @@
 import { useState } from "react";
 import { Heart, Play } from "lucide-react";
-import { formatDuration, thumb, type Asset } from "@/lib/photos";
+import { formatDuration, placeholderUrl, thumb, type Asset } from "@/lib/photos";
 import { cn } from "@/components/ui";
 
-export function PhotoGrid({ assets, onOpen, className }: { assets: Asset[]; onOpen: (index: number) => void; className?: string }) {
+/**
+ * `eager`: number of leading tiles loaded at once with high priority (the ones on screen
+ * when the page opens); the rest load lazily while scrolling.
+ */
+export function PhotoGrid({ assets, onOpen, className, eager = 0 }: { assets: Asset[]; onOpen: (index: number) => void; className?: string; eager?: number }) {
   return (
     <div className={cn("grid grid-cols-3 gap-0.5 sm:grid-cols-4 sm:gap-1 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8", className)}>
       {assets.map((a, i) => (
-        <Tile key={a.id} asset={a} onClick={() => onOpen(i)} />
+        <Tile key={a.id} asset={a} eager={i < eager} onClick={() => onOpen(i)} />
       ))}
     </div>
   );
 }
 
-function Tile({ asset, onClick }: { asset: Asset; onClick: () => void }) {
+function Tile({ asset, onClick, eager }: { asset: Asset; onClick: () => void; eager: boolean }) {
   const [loaded, setLoaded] = useState(false);
+  const blur = placeholderUrl(asset.thumbhash);
   return (
-    <button onClick={onClick} className="group relative aspect-square overflow-hidden bg-surface-2 sm:rounded-lg">
+    <button
+      onClick={onClick}
+      className="group relative aspect-square overflow-hidden bg-surface-2 bg-cover bg-center sm:rounded-lg"
+      style={blur && !loaded ? { backgroundImage: `url(${blur})` } : undefined}
+    >
       <img
         src={thumb(asset.id)}
         alt=""
-        loading="lazy"
+        loading={eager ? "eager" : "lazy"}
+        fetchPriority={eager ? "high" : "auto"}
         decoding="async"
+        // Cached thumbnails are complete before React attaches onLoad.
+        ref={(el) => {
+          if (el?.complete && el.naturalWidth) setLoaded(true);
+        }}
         onLoad={() => setLoaded(true)}
-        className={cn("absolute inset-0 size-full object-cover transition duration-300 group-hover:scale-[1.03]", loaded ? "opacity-100" : "opacity-0")}
+        className={cn(
+          "absolute inset-0 size-full object-cover transition group-hover:scale-[1.03]",
+          loaded ? "opacity-100 duration-150" : "opacity-0 duration-0",
+        )}
       />
       {asset.type === "VIDEO" && (
         <span className="absolute top-1 right-1 flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur">

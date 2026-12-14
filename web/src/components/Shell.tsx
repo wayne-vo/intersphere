@@ -2,7 +2,8 @@ import { useEffect, useState, type DragEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileText, FolderClosed, Home, Image, LogOut, MoreHorizontal, Settings } from "lucide-react";
-import { api, useMe } from "@/lib/api";
+import { api, useConnections, useMe } from "@/lib/api";
+import { clearPhotoCache, prefetchPhotos } from "@/lib/photos";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { cn } from "./ui";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -59,12 +60,13 @@ export function useLogout() {
   const qc = useQueryClient();
   return async () => {
     await api("/auth/logout", { method: "POST" }).catch(() => undefined);
+    clearPhotoCache();
     qc.clear();
     await qc.invalidateQueries({ queryKey: ["status"] });
   };
 }
 
-function Sidebar() {
+function Sidebar({ warmPhotos }: { warmPhotos?: () => void }) {
   const { t } = useT();
   const { user } = useMe();
   const logout = useLogout();
@@ -101,6 +103,7 @@ function Sidebar() {
             end={end}
             title={t(key)}
             {...(to === "/files" ? filesDrop : {})}
+            {...(to === "/photos" ? { onPointerEnter: warmPhotos, onPointerDown: warmPhotos } : {})}
             className={({ isActive }) =>
               cn(
                 "group flex h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] font-semibold transition justify-center lg:justify-start",
@@ -151,7 +154,7 @@ function Sidebar() {
   );
 }
 
-function TabBar() {
+function TabBar({ warmPhotos }: { warmPhotos?: () => void }) {
   const { t } = useT();
   const items = [...mainNav, { to: "/settings", key: "nav.more" as MessageKey, icon: MoreHorizontal, end: false }];
   return (
@@ -163,6 +166,7 @@ function TabBar() {
             key={to}
             to={to}
             end={end}
+            onPointerDown={to === "/photos" ? warmPhotos : undefined}
             className={({ isActive }) =>
               cn(
                 "flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10.5px] font-semibold transition",
@@ -179,9 +183,28 @@ function TabBar() {
   );
 }
 
+/** Loads the photo timeline in the background so the Photos tab opens without waiting. */
+function usePhotoWarmup() {
+  const qc = useQueryClient();
+  const { user } = useMe();
+  const connections = useConnections();
+  const immich = !!connections.data?.find((c) => c.service === "immich" && c.connected);
+  useEffect(() => {
+    if (!immich) return;
+    const run = () => void prefetchPhotos(qc, user.id);
+    // Safari has no requestIdleCallback.
+    const idle = "requestIdleCallback" in window;
+    const h = idle ? window.requestIdleCallback(run, { timeout: 2500 }) : window.setTimeout(run, 1200);
+    return () => (idle ? window.cancelIdleCallback(h) : window.clearTimeout(h));
+  }, [immich, qc, user.id]);
+  /** For the Photos link: start loading on touch/hover, before the click lands. */
+  return immich ? () => void prefetchPhotos(qc, user.id) : undefined;
+}
+
 export function Shell() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const warmPhotos = usePhotoWarmup();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -194,7 +217,7 @@ export function Shell() {
   }, [navigate]);
   return (
     <div className="min-h-dvh">
-      <Sidebar />
+      <Sidebar warmPhotos={warmPhotos} />
       <main className="pt-safe md:pl-[76px] lg:pl-[248px]">
         <div key={pathname.split("/")[1]} className="mx-auto w-full max-w-7xl px-4 pt-6 pb-32 sm:px-6 md:px-8 md:pt-10 md:pb-12">
           {/* Keyed by path: navigating elsewhere clears an error. */}
@@ -203,7 +226,7 @@ export function Shell() {
           </ErrorBoundary>
         </div>
       </main>
-      <TabBar />
+      <TabBar warmPhotos={warmPhotos} />
       <DownloadStatus />
     </div>
   );

@@ -1,5 +1,6 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { api } from "./api";
+import { useInfiniteQuery, useQuery, type QueryClient } from "@tanstack/react-query";
+import { thumbHashToDataURL } from "thumbhash";
+import { api, useStatus } from "./api";
 
 export interface Asset {
   id: string;
@@ -9,6 +10,8 @@ export interface Asset {
   /** Seconds. */
   duration: number | null;
   favorite: boolean;
+  /** Base64 ThumbHash from Immich: a blurred preview shown until the real thumbnail is there. */
+  thumbhash?: string | null;
 }
 
 export interface AssetInfo extends Asset {
@@ -48,18 +51,147 @@ export const videoUrl = (id: string) => `/api/photos/assets/${id}/video`;
 export const personThumb = (id: string) => `/api/photos/people/${id}/thumb`;
 
 export const bucketKey = (b: string) => ["photos", "bucket", b] as const;
+export const bucketsKey = ["photos", "buckets"] as const;
+
+const fetchBuckets = () => api<{ bucket: string; count: number }[]>("/photos/buckets");
+const fetchBucket = (b: string) => api<Asset[]>(`/photos/bucket?b=${encodeURIComponent(b)}`);
+
+// ---- Device cache ---------------------------------------------------------------------
+// The month list and the newest months are kept in localStorage (per user), so the photo
+// timeline shows up at once on the next visit and is refreshed in the background.
+
+const CACHED_MONTHS = 3;
+const cacheKey = (userId: string) => `nexdesk.photos.${userId}`;
+type DeviceCache = { buckets?: { bucket: string; count: number }[]; months?: Record<string, Asset[]> };
+
+function readCache(userId: string | undefined): DeviceCache {
+  if (!userId) return {};
+  try {
+    return JSON.parse(localStorage.getItem(cacheKey(userId)) ?? "{}") as DeviceCache;
+  } catch {
+    return {};
+  }
+}
+
+function writeCache(userId: string | undefined, update: (c: DeviceCache) => void) {
+  if (!userId) return;
+  try {
+    const c = readCache(userId);
+    update(c);
+    const keep = new Set((c.buckets ?? []).slice(0, CACHED_MONTHS).map((b) => b.bucket));
+    c.months = Object.fromEntries(Object.entries(c.months ?? {}).filter(([k]) => keep.has(k)));
+    localStorage.setItem(cacheKey(userId), JSON.stringify(c));
+  } catch {
+    /* storage full or unavailable – the cache is only a speed-up */
+  }
+}
+
+export function clearPhotoCache() {
+  try {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("nexdesk.photos.")) localStorage.removeItem(k);
+  } catch {
+    /* ignore */
+  }
+}
+
+function useUserId() {
+  return useStatus().data?.user?.id;
+}
 
 export function useBuckets() {
-  return useQuery({ queryKey: ["photos", "buckets"], queryFn: () => api<{ bucket: string; count: number }[]>("/photos/buckets"), staleTime: 60_000 });
+  const uid = useUserId();
+  return useQuery({
+    queryKey: bucketsKey,
+    queryFn: async () => {
+      const data = await fetchBuckets();
+      writeCache(uid, (c) => (c.buckets = data));
+      return data;
+    },
+    initialData: () => readCache(uid).buckets,
+    initialDataUpdatedAt: 0,
+    staleTime: 60_000,
+  });
 }
 
 export function useBucket(b: string, enabled: boolean) {
+  const uid = useUserId();
   return useQuery({
     queryKey: bucketKey(b),
-    queryFn: () => api<Asset[]>(`/photos/bucket?b=${encodeURIComponent(b)}`),
+    queryFn: async () => {
+      const data = await fetchBucket(b);
+      writeCache(uid, (c) => ((c.months ??= {})[b] = data));
+      return data;
+    },
+    initialData: () => (b ? readCache(uid).months?.[b] : undefined),
+    initialDataUpdatedAt: 0,
     enabled,
     staleTime: 5 * 60_000,
   });
+}
+
+/**
+ * Warms up the photo timeline before it is opened: page code, month list, the newest
+ * months and their first thumbnails. Safe to call repeatedly.
+ */
+let warmed = 0;
+export async function prefetchPhotos(qc: QueryClient, userId: string | undefined) {
+  if (Date.now() - warmed < 60_000) return;
+  warmed = Date.now();
+  void import("@/pages/photos/PhotosPage").catch(() => undefined);
+  try {
+    const buckets = await qc.fetchQuery({
+      queryKey: bucketsKey,
+      queryFn: async () => {
+        const data = await fetchBuckets();
+        writeCache(userId, (c) => (c.buckets = data));
+        return data;
+      },
+      staleTime: 60_000,
+    });
+    const months = await Promise.all(
+      buckets.slice(0, 2).map((b) =>
+        qc.fetchQuery({
+          queryKey: bucketKey(b.bucket),
+          queryFn: async () => {
+            const data = await fetchBucket(b.bucket);
+            writeCache(userId, (c) => ((c.months ??= {})[b.bucket] = data));
+            return data;
+          },
+          staleTime: 5 * 60_000,
+        }),
+      ),
+    );
+    for (const a of months.flat().slice(0, 30)) {
+      const img = new Image();
+      img.decoding = "async";
+      img.src = thumb(a.id);
+    }
+  } catch {
+    warmed = 0;
+  }
+}
+
+// ---- ThumbHash placeholders ----------------------------------------------------------
+
+const hashUrls = new Map<string, string>();
+
+/** Data URL of the blurred preview, memoised (decoding is cheap but tiles re-render often). */
+export function placeholderUrl(hash: string | null | undefined) {
+  if (!hash) return undefined;
+  let url = hashUrls.get(hash);
+  if (url === undefined) {
+    try {
+      const bin = atob(hash);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      url = thumbHashToDataURL(bytes);
+    } catch {
+      url = "";
+    }
+    if (hashUrls.size > 5000) hashUrls.clear();
+    hashUrls.set(hash, url);
+  }
+  return url || undefined;
 }
 
 export function useMemories() {
