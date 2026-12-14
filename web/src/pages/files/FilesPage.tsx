@@ -16,6 +16,7 @@ import {
   Pin,
   PinOff,
   List,
+  PanelRightOpen,
   Plus,
   RotateCcw,
   Search,
@@ -51,6 +52,7 @@ import type { SheetAction } from "@/components/files/Dialogs";
 import { FileIcon } from "@/components/files/FileThumb";
 import { useUploads } from "@/components/files/Uploads";
 import { useFileController } from "@/components/files/useFileController";
+import { Inspector, useMedia } from "@/components/files/Inspector";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { useShortcuts } from "@/lib/sidebar";
 import { driveColor } from "@/pages/settings/Drives";
@@ -195,6 +197,11 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
   const [dragging, setDragging] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const location = useLocation();
+  // Info panel on the right: wide screens only, can be switched off.
+  const wide = useMedia("(min-width: 1280px)");
+  const finePointer = useMedia("(pointer: fine)");
+  const [panelPref, setPanelPref] = useStored<"1" | "0">("nexdesk.files.inspector", "1");
+  const showPanel = desktop && wide && panelPref === "1";
 
   useEffect(() => setFilter(""), [path]);
 
@@ -239,6 +246,10 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
       });
     },
     toggleAll: () => setSelected((prev) => (items.every((i) => prev.has(i.path)) ? new Set() : new Set(items.map((i) => i.path)))),
+    only: (e) => {
+      setSelected(new Set([e.path]));
+      anchor.current = e.path;
+    },
   };
   const dropInto = (paths: string[], target: { path: string }) => {
     const entries = (folder.data?.items ?? []).filter((i) => paths.includes(i.path));
@@ -265,6 +276,19 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
         ctl.rename(selectedEntries[0]);
       } else if (e.key === "Enter" && selectedEntries.length === 1) {
         ctl.open(selectedEntries[0], items);
+      } else if (showPanel && (e.key === "ArrowDown" || e.key === "ArrowUp") && items.length && !mod) {
+        // Finder-style: arrow keys walk through the list, the panel follows.
+        e.preventDefault();
+        const cur = anchor.current ? items.findIndex((x) => x.path === anchor.current) : -1;
+        const next = cur < 0 ? (e.key === "ArrowDown" ? 0 : items.length - 1) : Math.min(items.length - 1, Math.max(0, cur + (e.key === "ArrowDown" ? 1 : -1)));
+        const target = items[next];
+        if (e.shiftKey && anchor.current) {
+          setSelected((prev) => new Set(prev).add(target.path));
+        } else {
+          setSelected(new Set([target.path]));
+        }
+        anchor.current = target.path;
+        document.querySelector(`[data-path="${CSS.escape(target.path)}"]`)?.scrollIntoView({ block: "nearest" });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -311,6 +335,8 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
         }}
       />
 
+      <div className="flex items-start gap-6">
+      <div className="min-w-0 flex-1">
       {/* Breadcrumbs */}
       <nav className="no-scrollbar mb-2 flex items-center gap-1 overflow-x-auto text-[13.5px] font-medium whitespace-nowrap text-subtle" aria-label="breadcrumb">
         <CrumbLink to="/" drive={drive?.id} current={crumbs.length === 0} onDropPaths={desktop ? dropInto : undefined}>
@@ -392,6 +418,16 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
               </button>
             ))}
           </div>
+          {desktop && wide && panelPref === "0" && (
+            <button
+              onClick={() => setPanelPref("1")}
+              className="rounded-xl border border-line bg-surface p-2.5 text-muted hover:text-fg"
+              title={t("inspector.show")}
+              aria-label={t("inspector.show")}
+            >
+              <PanelRightOpen className="size-4" />
+            </button>
+          )}
           <div className="hidden md:block">
             <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setNewOpen(true)}>
               {t("files.new")}
@@ -408,7 +444,7 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
         <EmptyFolder onUpload={pickFiles} onFolder={() => ctl.newFolder(path, drive?.id)} />
       ) : (
         <>
-          {desktop && selected.size > 0 && (
+          {desktop && !showPanel && selected.size > 0 && (
             <SelectionBar count={selected.size} actions={ctl.bulkActions(selectedEntries, clearSelection)} onClear={clearSelection} onAll={selection.toggleAll} desktop />
           )}
           <FileCollection
@@ -419,6 +455,7 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
             onContextMenu={ctl.showContextMenu}
             selection={selection}
             onDropInto={dropInto}
+            clickSelects={showPanel && finePointer}
             sort={{
               key: sort,
               dir: Number(dir) as 1 | -1,
@@ -451,6 +488,26 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
           )}
         </div>
       )}
+
+      </div>
+      {showPanel && (
+        <Inspector
+          folderName={title}
+          folderPath={path}
+          folderSize={folder.data?.self?.size}
+          items={folder.data?.items ?? []}
+          selected={selectedEntries}
+          onClose={() => setPanelPref("0")}
+          onSelect={(e) => selection.only?.(e)}
+          onOpen={(e) => ctl.open(e, items)}
+          menuActions={ctl.menuActions}
+          bulkActions={(entries) => ctl.bulkActions(entries, clearSelection)}
+          onUpload={pickFiles}
+          onNewFolder={() => ctl.newFolder(path, drive?.id)}
+          drive={drive?.id}
+        />
+      )}
+      </div>
 
       {/* Mobile FAB */}
       <button
