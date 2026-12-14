@@ -55,6 +55,7 @@ import { FileIcon } from "@/components/files/FileThumb";
 import { useUploads } from "@/components/files/Uploads";
 import { useFileController } from "@/components/files/useFileController";
 import { Inspector, useMedia } from "@/components/files/Inspector";
+import { useUploadTarget } from "@/components/files/UploadTarget";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { useShortcuts } from "@/lib/sidebar";
 import { driveColor } from "@/pages/settings/Drives";
@@ -315,6 +316,7 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
   const hiddenCount = (folder.data?.items.length ?? 0) - visible.length;
 
   const pickFiles = () => fileInput.current?.click();
+  const target = useUploadTarget();
 
   return (
     <div
@@ -340,10 +342,12 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
         multiple
         hidden
         onChange={(e) => {
-          upload(Array.from(e.target.files ?? []), path, drive?.id);
+          // Picked with the + button / "Upload": ask where it goes. Drag & drop into the folder stays direct.
+          target.ask(Array.from(e.target.files ?? []), { dir: path, drive: drive?.id, label: crumbs.length ? `${rootLabel} › ${crumbs.join(" › ")}` : rootLabel });
           e.target.value = "";
         }}
       />
+      {target.element}
 
       {/* Breadcrumbs */}
       <nav className="no-scrollbar mb-2 flex items-center gap-1 overflow-x-auto text-[13.5px] font-medium whitespace-nowrap text-subtle" aria-label="breadcrumb">

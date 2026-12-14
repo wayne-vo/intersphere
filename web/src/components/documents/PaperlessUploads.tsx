@@ -23,7 +23,8 @@ interface Job {
 type AreaRef = { id: string; name: string; color: string };
 
 const Ctx = createContext<{
-  send: (files: File[]) => void;
+  /** `tag`: Paperless tag to set right away (an area's tag). */
+  send: (files: File[], tag?: number | null) => void;
   sendFromNextcloud: (path: string) => void;
   fileIntoArea: (path: string, area: AreaRef) => void;
   toPhotos: (path: string, albumId: string | null) => void;
@@ -37,8 +38,8 @@ export const usePaperlessUpload = () => useContext(Ctx);
 
 let seq = 1;
 
-function putDoc(file: File): Promise<{ taskId: string }> {
-  return fetch(`/api/paperless/upload?name=${encodeURIComponent(file.name)}`, {
+function putDoc(file: File, tag?: number | null): Promise<{ taskId: string }> {
+  return fetch(`/api/paperless/upload?name=${encodeURIComponent(file.name)}${tag ? `&tag=${tag}` : ""}`, {
     method: "PUT",
     headers: { "x-nexdesk": "1", "content-type": file.type || "application/octet-stream" },
     body: file,
@@ -65,11 +66,11 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
   );
 
   const send = useCallback(
-    (files: File[]) => {
+    (files: File[], tag?: number | null) => {
       for (const f of files) {
         const id = seq++;
         setJobs((js) => [...js, { id, name: f.name, status: "uploading" }]);
-        track(id, () => putDoc(f));
+        track(id, () => putDoc(f, tag));
       }
     },
     [track],

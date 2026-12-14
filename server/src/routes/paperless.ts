@@ -116,12 +116,14 @@ export const paperlessRoutes = new Hono<AppEnv>()
   )
 
   .put("/upload", async (c) => {
-    const q = z.object({ name: z.string().trim().min(1).max(250), title: z.string().trim().max(128).optional() }).parse(c.req.query());
+    const q = z
+      .object({ name: z.string().trim().min(1).max(250), title: z.string().trim().max(128).optional(), tag: z.coerce.number().int().positive().optional() })
+      .parse(c.req.query());
     const len = Number(c.req.header("content-length") ?? 0);
     if (len > MAX_UPLOAD) throw new ServiceError("invalid", "paperless", "too_large");
     const data = Buffer.from(await c.req.arrayBuffer());
     if (data.length > MAX_UPLOAD) throw new ServiceError("invalid", "paperless", "too_large");
-    return c.json(await paperless.upload(ctxFor(c), { name: q.name, type: c.req.header("content-type") ?? "", data }, { title: q.title }));
+    return c.json(await paperless.upload(ctxFor(c), { name: q.name, type: c.req.header("content-type") ?? "", data }, { title: q.title, tags: q.tag ? [q.tag] : undefined }));
   })
 
   /** Sends a file from the user's Nextcloud straight to Paperless. */

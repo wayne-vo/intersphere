@@ -16,7 +16,7 @@ import { thumb, useBucket, useBuckets, useMemories } from "@/lib/photos";
 import { ServiceIcon, serviceColor } from "@/components/ServiceIcon";
 import { Button, Card, Input, Modal, Section, Spinner, cn } from "@/components/ui";
 import { FileTile } from "@/components/files/FileThumb";
-import { useUploads } from "@/components/files/Uploads";
+import { useUploadTarget } from "@/components/files/UploadTarget";
 import { useFileController } from "@/components/files/useFileController";
 import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
 
@@ -133,8 +133,8 @@ export function TodayPage() {
 
 function QuickActions({ nc, pl }: { nc: boolean; pl: boolean }) {
   const { t } = useT();
-  const { upload } = useUploads();
   const { send } = usePaperlessUpload();
+  const target = useUploadTarget();
   const { services } = useMe();
   const ctl = useFileController();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -149,7 +149,14 @@ function QuickActions({ nc, pl }: { nc: boolean; pl: boolean }) {
 
   return (
     <div>
-      <input ref={fileInput} type="file" multiple hidden onChange={(e) => (upload(Array.from(e.target.files ?? []), "/"), (e.target.value = ""))} />
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => (target.ask(Array.from(e.target.files ?? []), { dir: "/", label: t("nav.files") }), (e.target.value = ""))}
+      />
+      {target.element}
       <input
         ref={scanInput}
         type="file"
