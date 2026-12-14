@@ -1,6 +1,6 @@
 import type { Readable } from "node:stream";
 
-export const DRIVE_KINDS = ["sftp", "webdav", "ftp", "smb", "onedrive"] as const;
+export const DRIVE_KINDS = ["sftp", "webdav", "ftp", "smb"] as const;
 export type DriveKind = (typeof DRIVE_KINDS)[number];
 
 /** Everything needed to reach a drive. Stored encrypted; secrets never go back to the client. */
@@ -23,11 +23,6 @@ export interface DriveConfig {
   /** SMB: share name and optional workgroup/domain. */
   share?: string;
   domain?: string;
-  /** OneDrive: OAuth tokens and the signed-in account. */
-  accessToken?: string;
-  refreshToken?: string;
-  expiresAt?: number;
-  account?: string;
   /** Folder on the server that appears as the drive's root. */
   root?: string;
 }
@@ -52,16 +47,13 @@ export interface Driver {
   list(dir: string): Promise<RawEntry[]>;
   stat(path: string): Promise<RawEntry>;
   read(path: string, range?: { start: number; end?: number }): Promise<ReadResult>;
-  /** size: byte count when known (OneDrive needs it for large uploads). */
-  write(path: string, body: Readable, size?: number): Promise<void>;
+  write(path: string, body: Readable): Promise<void>;
   mkdir(path: string): Promise<void>;
   remove(path: string, isDir: boolean): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   /** Only where the protocol can copy on the server. */
   copy?(from: string, to: string): Promise<void>;
   close(): Promise<void>;
-  /** Preview image (OneDrive only), "small" ≈ 176 px, "large" ≈ 800 px. */
-  thumbnail?(path: string, size: "small" | "large"): Promise<ReadResult & { type: string }>;
   /** SFTP only: the host key seen during this connection. */
   fingerprint?: string;
 }

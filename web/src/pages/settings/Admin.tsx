@@ -1,11 +1,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CheckCircle2, Cloud, Copy, MoreHorizontal, Plus, Shield, XCircle } from "lucide-react";
+import { CheckCircle2, MoreHorizontal, Plus, Shield, XCircle } from "lucide-react";
 import { api, useMe, type OfficeConfig, type ServiceConfig, type Services, type User } from "@/lib/api";
 import { errorMessage, useT } from "@/lib/i18n";
 import { ServiceIcon, type ServiceKey } from "@/components/ServiceIcon";
 import { Avatar } from "@/components/Shell";
-import { Badge, Button, Card, Field, Input, Modal, Notice, PageHeader, Segmented, Spinner, Toggle } from "@/components/ui";
+import { Badge, Button, Card, Field, Input, Modal, Notice, PageHeader, Spinner, Toggle } from "@/components/ui";
 
 // ---- Services ------------------------------------------------------------------
 
@@ -14,7 +14,6 @@ type Form = {
   paperless: Required<ServiceConfig>;
   immich: Required<ServiceConfig>;
   office: Required<ServiceConfig> & { jwtHeader: string; jwtSecret: string; hasSecret: boolean; nexdeskUrl: string };
-  onedrive: { enabled: boolean; clientId: string; clientSecret: string; tenant: string; hasSecret: boolean };
 };
 
 function toForm(s: Services): Form {
@@ -25,13 +24,6 @@ function toForm(s: Services): Form {
     paperless: base(s.paperless),
     immich: base(s.immich),
     office: { ...base(o), jwtHeader: o.jwtHeader ?? "Authorization", jwtSecret: "", hasSecret: o.hasSecret ?? false, nexdeskUrl: o.nexdeskUrl ?? "" },
-    onedrive: {
-      enabled: s.onedrive?.enabled ?? false,
-      clientId: s.onedrive?.clientId ?? "",
-      clientSecret: "",
-      tenant: s.onedrive?.tenant ?? "common",
-      hasSecret: s.onedrive?.hasSecret ?? false,
-    },
   };
 }
 
@@ -49,11 +41,7 @@ export function ServicesPage() {
   const save = useMutation({
     mutationFn: (f: Form) => {
       const { hasSecret: _h, jwtSecret, ...office } = f.office;
-      const { hasSecret: _o, clientSecret, ...onedrive } = f.onedrive;
-      return api<Services>("/admin/services", {
-        method: "PUT",
-        body: { ...f, office: { ...office, jwtSecret: jwtSecret || undefined }, onedrive: { ...onedrive, clientSecret: clientSecret || undefined } },
-      });
+      return api<Services>("/admin/services", { method: "PUT", body: { ...f, office: { ...office, jwtSecret: jwtSecret || undefined } } });
     },
     onSuccess: async (data) => {
       setForm(toForm(data));
@@ -109,7 +97,6 @@ export function ServicesPage() {
           </>
         }
       />
-      <OnedriveBlock value={form.onedrive} onChange={(p) => set("onedrive", p)} />
       <div className="sticky bottom-24 z-10 flex items-center gap-3 rounded-2xl border border-line glass p-3 shadow-float md:bottom-6">
         <Button type="submit" variant="primary" loading={save.isPending}>
           {t("common.save")}
@@ -198,93 +185,6 @@ function ServiceBlock({
                 </span>
               ))}
           </div>
-        </div>
-      )}
-    </Card>
-  );
-}
-
-/** Microsoft app registration for OneDrive drives (no URL: Microsoft Graph is always the same). */
-function OnedriveBlock({ value, onChange }: { value: Form["onedrive"]; onChange: (p: Partial<Form["onedrive"]>) => void }) {
-  const { t } = useT();
-  const redirect = `${window.location.origin}/api/onedrive/callback`;
-  const [copied, setCopied] = useState(false);
-  return (
-    <Card className="p-5">
-      <div className="flex items-center gap-3">
-        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[#0a64d6] text-white">
-          <Cloud className="size-5" strokeWidth={2.2} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="font-display text-[16.5px] font-bold">{t("service.onedrive")}</div>
-          <div className="truncate text-[13px] text-subtle">{t("service.onedrive.desc")}</div>
-        </div>
-        <Toggle checked={value.enabled} onChange={(enabled) => onChange({ enabled })} label={t("service.onedrive")} />
-      </div>
-      {value.enabled && (
-        <div className="mt-5 space-y-4">
-          <p className="rounded-2xl bg-surface-2 p-3.5 text-[13px] leading-relaxed text-muted">{t("services.onedriveHowto")}</p>
-          <Field label={t("services.redirectUri")}>
-            {(id) => (
-              <div className="flex gap-2">
-                <Input id={id} readOnly value={redirect} className="font-mono text-[12.5px]" onFocus={(e) => e.target.select()} />
-                <Button
-                  type="button"
-                  size="sm"
-                  icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-                  onClick={() => void navigator.clipboard?.writeText(redirect).then(() => (setCopied(true), setTimeout(() => setCopied(false), 2000)))}
-                >
-                  {copied ? t("common.copied") : t("common.copy")}
-                </Button>
-              </div>
-            )}
-          </Field>
-          <Field label={t("services.clientId")}>
-            {(id) => (
-              <Input id={id} value={value.clientId} autoComplete="off" spellCheck={false} placeholder="00000000-0000-0000-0000-000000000000" onChange={(e) => onChange({ clientId: e.target.value })} required />
-            )}
-          </Field>
-          <Field label={t("services.clientSecret")}>
-            {(id) => (
-              <Input
-                id={id}
-                type="password"
-                autoComplete="off"
-                placeholder={value.hasSecret ? t("services.clientSecretStored") : ""}
-                value={value.clientSecret}
-                onChange={(e) => onChange({ clientSecret: e.target.value })}
-              />
-            )}
-          </Field>
-          <div className="space-y-1.5">
-            <div className="text-[13px] font-medium text-muted">{t("services.tenant")}</div>
-            <Segmented
-              className="w-full"
-              value={["common", "consumers", "organizations"].includes(value.tenant) ? value.tenant : "own"}
-              onChange={(tenant) => onChange({ tenant: tenant === "own" ? "" : tenant })}
-              options={[
-                { value: "own", label: t("services.tenant.own") },
-                { value: "organizations", label: t("services.tenant.organizations") },
-                { value: "consumers", label: t("services.tenant.consumers") },
-                { value: "common", label: t("services.tenant.common") },
-              ]}
-            />
-          </div>
-          {!["common", "consumers", "organizations"].includes(value.tenant) && (
-            <Field label={t("services.tenantId")} hint={t("services.tenantIdHint")}>
-              {(id) => (
-                <Input
-                  id={id}
-                  value={value.tenant}
-                  autoComplete="off"
-                  spellCheck={false}
-                  placeholder="00000000-0000-0000-0000-000000000000"
-                  onChange={(e) => onChange({ tenant: e.target.value.trim() })}
-                  required
-                />
-              )}
-            </Field>
-          )}
         </div>
       )}
     </Card>

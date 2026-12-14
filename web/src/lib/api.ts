@@ -89,15 +89,6 @@ export interface Services {
   paperless: ServiceConfig;
   immich: ServiceConfig;
   office: OfficeConfig;
-  /** Admin view has clientId/tenant/hasSecret, users only see enabled. */
-  onedrive?: OnedriveConfig;
-}
-
-export interface OnedriveConfig {
-  enabled: boolean;
-  clientId?: string;
-  tenant?: string;
-  hasSecret?: boolean;
 }
 
 export interface Status {

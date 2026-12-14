@@ -38,8 +38,6 @@ interface ThumbSource {
   fileId: number | null;
   etag: string;
   hasPreview: boolean;
-  drive?: string;
-  path?: string;
 }
 
 /** Small square icon for list rows. */

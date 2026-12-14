@@ -90,9 +90,7 @@ export function fileKind(e: { type: string; mime: string; name: string }): FileK
 
 export const OFFICE_KINDS: FileKind[] = ["document", "spreadsheet", "presentation"];
 
-export function previewUrl(e: { fileId: number | null; etag: string; drive?: string; path?: string }, size = 256, crop = true) {
-  // External drives with previews (OneDrive): through the drive route.
-  if (e.drive && e.path) return `/api${fsBase(e.drive)}/thumb?path=${encodeURIComponent(e.path)}&size=${size}&v=${encodeURIComponent(e.etag)}`;
+export function previewUrl(e: { fileId: number | null; etag: string }, size = 256, crop = true) {
   if (!e.fileId) return null;
   return `/api/files/preview?fileId=${e.fileId}&size=${size}&crop=${crop ? 1 : 0}&etag=${encodeURIComponent(e.etag)}`;
 }
@@ -173,7 +171,7 @@ export function useFolder(path: string, enabled = true, drive?: string) {
 
 // ---- External drives -------------------------------------------------------------------
 
-export type DriveKind = "sftp" | "webdav" | "ftp" | "smb" | "onedrive";
+export type DriveKind = "sftp" | "webdav" | "ftp" | "smb";
 
 export interface Drive {
   id: string;
@@ -192,8 +190,6 @@ export interface Drive {
   hasKey: boolean;
   hostKey: string | null;
   canCopy: boolean;
-  account: string | null;
-  needsLogin: boolean;
 }
 
 export function useDrives() {
