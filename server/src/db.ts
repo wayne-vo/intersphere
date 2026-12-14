@@ -51,6 +51,24 @@ const migrations: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // 2: two-factor authentication (TOTP + recovery codes)
+  `
+  ALTER TABLE users ADD COLUMN totp_enc TEXT;
+  ALTER TABLE users ADD COLUMN totp_pending_enc TEXT;
+  ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE recovery_codes (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    used_at INTEGER,
+    PRIMARY KEY (user_id, code_hash)
+  );
+  CREATE TABLE login_challenges (
+    id_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+  );
+  `,
 ];
 
 function migrate() {

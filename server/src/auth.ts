@@ -20,6 +20,9 @@ export interface UserRow {
   disabled: number;
   created_at: number;
   updated_at: number;
+  totp_enc: string | null;
+  totp_pending_enc: string | null;
+  totp_last_step: number;
 }
 
 export interface PublicUser {
@@ -31,6 +34,7 @@ export interface PublicUser {
   locale: string;
   disabled: boolean;
   createdAt: number;
+  twoFactor: boolean;
 }
 
 export function toPublicUser(row: UserRow): PublicUser {
@@ -43,6 +47,7 @@ export function toPublicUser(row: UserRow): PublicUser {
     locale: row.locale,
     disabled: row.disabled === 1,
     createdAt: row.created_at,
+    twoFactor: !!row.totp_enc,
   };
 }
 

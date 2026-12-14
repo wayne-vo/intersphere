@@ -16,6 +16,7 @@ import { burnPasswordCheck, hashPassword, randomId, verifyPassword } from "../cr
 import { db, now } from "../db.js";
 import { getServices, publicServices } from "../settings.js";
 import { config } from "../config.js";
+import { createChallenge, deleteChallenge, loadChallenge, verifySecondFactor } from "../twofactor.js";
 
 export const usernameSchema = z
   .string()
@@ -82,8 +83,32 @@ export const authRoutes = new Hono<AppEnv>()
       throw new HTTPException(401, { message: ok ? "account_disabled" : "invalid_credentials" });
     }
     clearFailures(key);
+    if (user.totp_enc) {
+      // Password is right; the session is only created after the second factor.
+      return c.json({ ok: false, twoFactor: true, challenge: createChallenge(user.id) });
+    }
     createSession(c, user.id);
     return c.json({ ok: true });
+  })
+
+  .post("/login/2fa", async (c) => {
+    const body = z
+      .object({ challenge: z.string().min(10).max(200), code: z.string().trim().min(6).max(40) })
+      .parse(await c.req.json());
+    const user = loadChallenge(body.challenge);
+    if (!user) throw new HTTPException(401, { message: "challenge_expired" });
+    // Also limit per user and address, independent of the challenge.
+    const key = `2fa:${clientIp(c)}:${user.id}`;
+    checkRateLimit(key);
+    const method = verifySecondFactor(user, body.code);
+    if (!method) {
+      recordFailure(key);
+      throw new HTTPException(401, { message: "invalid_code" });
+    }
+    clearFailures(key);
+    deleteChallenge(body.challenge);
+    createSession(c, user.id);
+    return c.json({ ok: true, usedRecoveryCode: method === "recovery" });
   })
 
   .post("/logout", (c) => {

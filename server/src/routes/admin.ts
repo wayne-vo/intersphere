@@ -7,6 +7,7 @@ import { db, now } from "../db.js";
 import { call, ServiceError, type Target } from "../services/http.js";
 import { getServices, publicServices, saveServices, servicesSchema } from "../settings.js";
 import { displayNameSchema, passwordSchema, usernameSchema } from "./auth.js";
+import { disableTwoFactor } from "../twofactor.js";
 
 function adminCount() {
   return (db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND disabled = 0").get() as { n: number }).n;
@@ -82,6 +83,14 @@ export const adminRoutes = new Hono<AppEnv>()
     if (body.disabled || body.password) {
       db.prepare("DELETE FROM sessions WHERE user_id = ?").run(target.id);
     }
+    return c.json(toPublicUser(getUserOr404(target.id)));
+  })
+
+  /** For a user who lost their phone and recovery codes. They sign in with the password alone afterwards. */
+  .post("/users/:id/reset-2fa", (c) => {
+    const target = getUserOr404(c.req.param("id"));
+    disableTwoFactor(target.id);
+    db.prepare("DELETE FROM sessions WHERE user_id = ?").run(target.id);
     return c.json(toPublicUser(getUserOr404(target.id)));
   })
 

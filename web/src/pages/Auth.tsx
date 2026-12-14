@@ -1,6 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { errorMessage, useT } from "@/lib/i18n";
 import { Logo } from "@/components/Shell";
 import { Button, Field, Input, Notice } from "@/components/ui";
@@ -26,6 +26,9 @@ export function LoginPage() {
   const qc = useQueryClient();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code, setCode] = useState("");
+  const [recovery, setRecovery] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -34,13 +37,112 @@ export function LoginPage() {
     setBusy(true);
     setError(null);
     try {
-      await api("/auth/login", { body: { username, password } });
+      const res = await api<{ ok: boolean; twoFactor?: boolean; challenge?: string }>("/auth/login", { body: { username, password } });
+      if (res.twoFactor && res.challenge) {
+        setChallenge(res.challenge);
+        setCode("");
+        setRecovery(false);
+        return;
+      }
       await qc.invalidateQueries();
     } catch (err) {
       setError(errorMessage(t, err));
     } finally {
       setBusy(false);
     }
+  }
+
+  async function verify(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/auth/login/2fa", { body: { challenge, code } });
+      setPassword("");
+      await qc.invalidateQueries();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "challenge_expired") {
+        setChallenge(null);
+        setPassword("");
+      }
+      setError(errorMessage(t, err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (challenge) {
+    return (
+      <AuthFrame
+        title={recovery ? t("login.recoveryTitle") : t("login.codeTitle")}
+        subtitle={recovery ? t("login.recoverySubtitle") : t("login.codeSubtitle")}
+      >
+        <form onSubmit={verify} className="space-y-4">
+          <Field label={t("login.code")}>
+            {(id) =>
+              recovery ? (
+                <Input
+                  id={id}
+                  key="recovery"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  placeholder="xxxxx-xxxxx"
+                  className="font-mono tracking-wider"
+                  autoFocus
+                  required
+                />
+              ) : (
+                <Input
+                  id={id}
+                  key="totp"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  placeholder="123456"
+                  className="text-center font-mono text-2xl tracking-[0.4em]"
+                  autoFocus
+                  required
+                />
+              )
+            }
+          </Field>
+          {error && <Notice tone="danger">{error}</Notice>}
+          <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy}>
+            {t("login.verify")}
+          </Button>
+          <div className="flex flex-col items-center gap-2 pt-1 text-[13.5px]">
+            <button
+              type="button"
+              className="font-medium text-accent hover:underline"
+              onClick={() => {
+                setRecovery(!recovery);
+                setCode("");
+                setError(null);
+              }}
+            >
+              {recovery ? t("login.useApp") : t("login.useRecovery")}
+            </button>
+            <button
+              type="button"
+              className="text-muted hover:underline"
+              onClick={() => {
+                setChallenge(null);
+                setPassword("");
+                setError(null);
+              }}
+            >
+              {t("login.back")}
+            </button>
+          </div>
+        </form>
+      </AuthFrame>
+    );
   }
 
   return (

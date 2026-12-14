@@ -228,6 +228,7 @@ export function UsersPage() {
                   </Badge>
                 )}
                 {u.disabled && <Badge tone="danger">{t("users.disabledBadge")}</Badge>}
+                {u.twoFactor && <Badge tone="success">{t("twofa.badge")}</Badge>}
               </div>
               <div className="truncate text-[12.5px] text-subtle">@{u.username}</div>
             </div>
@@ -352,6 +353,18 @@ function EditUserModal({ user, isSelf, onClose }: { user: User; isSelf: boolean;
           >
             {user.role === "admin" ? t("users.makeUser") : t("users.makeAdmin")}
           </Button>
+          {user.twoFactor && (
+            <Button
+              loading={busy === "2fa"}
+              onClick={() => {
+                if (confirm(t("twofa.adminResetConfirm", { name: user.displayName }))) {
+                  void run("2fa", () => api(`/admin/users/${user.id}/reset-2fa`, { method: "POST" }));
+                }
+              }}
+            >
+              {t("twofa.adminReset")}
+            </Button>
+          )}
           {!isSelf && (
             <Button loading={busy === "disable"} onClick={() => run("disable", () => patch({ disabled: !user.disabled }))}>
               {user.disabled ? t("users.enable") : t("users.disable")}

@@ -5,6 +5,7 @@ import { api, useMe, type Locale, type Theme } from "@/lib/api";
 import { errorMessage, useT } from "@/lib/i18n";
 import { describeUserAgent, formatRelative } from "@/lib/format";
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, Segmented, Spinner } from "@/components/ui";
+import { TwoFactorCard } from "./TwoFactor";
 
 export function ProfilePage() {
   const { t } = useT();
@@ -132,6 +133,7 @@ export function SecurityPage() {
   return (
     <div className="space-y-8">
       <PageHeader title={t("settings.security")} />
+      <TwoFactorCard />
       <Card className="p-5">
         <h2 className="mb-4 font-display text-[17px] font-bold">{t("security.password")}</h2>
         <form onSubmit={submit} className="space-y-4">
