@@ -135,6 +135,33 @@ body {
   background: var(--accent-soft);
 }
 
+/* iOS 26/27 paints a progressive blur ("scroll pocket") over the top of the page – in the Home Screen app it
+   reaches far into the header. WebKit leaves it out only while an opaque, fixed, (nearly) full-width element
+   touches the top edge. This strip is that element: it covers the status bar area in the page colour, so
+   content scrolls underneath a solid bar instead of under the blur. iOS only (-webkit-touch-callout).
+   Full-screen overlays (viewer, editor, dialogs) sit above it and are opaque themselves. */
+#status-strip {
+  display: none;
+}
+@supports (-webkit-touch-callout: none) {
+  #status-strip {
+    display: block;
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 45;
+    height: max(env(safe-area-inset-top), 12px);
+    pointer-events: none;
+    background:
+      radial-gradient(900px 520px at 12% -8%, var(--bg-glow-1), transparent 60%),
+      radial-gradient(700px 480px at 100% 0%, var(--bg-glow-2), transparent 60%),
+      var(--bg);
+    background-size: 100% 100lvh;
+    background-repeat: no-repeat;
+  }
+}
+
 /* Safe areas for the iOS home-screen app. */
 .pt-safe {
   padding-top: max(env(safe-area-inset-top), 0px);
