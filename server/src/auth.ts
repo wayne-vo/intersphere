@@ -23,6 +23,7 @@ export interface UserRow {
   totp_enc: string | null;
   totp_pending_enc: string | null;
   totp_last_step: number;
+  prefs: string;
 }
 
 export interface PublicUser {
@@ -165,3 +166,14 @@ export function clientIp(c: Context) {
     "unknown"
   );
 }
+
+/** The user's preferences object (never throws on bad JSON). */
+export function userPrefs(user: UserRow): Record<string, unknown> {
+  try {
+    const v = JSON.parse(user.prefs || "{}");
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
+}
+

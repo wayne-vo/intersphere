@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { requireUser, type AppEnv } from "../auth.js";
+import { requireUser, userPrefs, type AppEnv } from "../auth.js";
 import { resolve } from "../services/connections.js";
 import { call, ServiceError } from "../services/http.js";
 import { basicAuth } from "../services/nextcloud.js";
@@ -44,7 +44,14 @@ export const fileRoutes = new Hono<AppEnv>()
     return c.json(await files.stat(ctxFor(c), path));
   })
 
-  .get("/recent", async (c) => c.json(await files.recent(ctxFor(c))))
+  /** Recently changed files, without the folders the user excluded on the Today page. */
+  .get("/recent", async (c) => {
+    const prefs = userPrefs(c.get("user"));
+    const excluded = (Array.isArray(prefs.recentExclude) ? prefs.recentExclude : []).filter((x): x is string => typeof x === "string").map((x) => files.cleanPath(x));
+    const items = await files.recent(ctxFor(c), excluded.length ? 200 : 60);
+    const keep = items.filter((e) => !excluded.some((x) => x === "/" || e.path === x || e.path.startsWith(x + "/")));
+    return c.json(keep.slice(0, 60));
+  })
   .get("/favorites", async (c) => c.json(await files.favorites(ctxFor(c))))
 
   .get("/search", async (c) => {

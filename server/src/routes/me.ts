@@ -7,7 +7,7 @@ import { db, now } from "../db.js";
 import { displayNameSchema, passwordSchema } from "./auth.js";
 import { decryptTotp, disableTwoFactor, encryptTotp, issueRecoveryCodes, recoveryCodesLeft, verifySecondFactor } from "../twofactor.js";
 import { currentStep, generateSecret, otpauthUri, qrSvg, verifyTotp } from "../totp.js";
-import type { UserRow } from "../auth.js";
+import { userPrefs, type UserRow } from "../auth.js";
 
 async function requirePassword(user: UserRow, password: string) {
   if (!(await verifyPassword(password, user.password_hash))) {
@@ -127,4 +127,23 @@ export const meRoutes = new Hono<AppEnv>()
     if (!verifySecondFactor(reloadUser(user.id), body.code)) throw new HTTPException(400, { message: "invalid_code" });
     disableTwoFactor(user.id);
     return c.json({ ok: true });
+  })
+
+  // ---- Preferences (Today layout, table columns, excluded folders …) --------------------
+  .get("/prefs", (c) => c.json(userPrefs(c.get("user"))))
+
+  /** Merges top-level keys; a key set to null is removed. */
+  .patch("/prefs", async (c) => {
+    const user = c.get("user");
+    const patch = z.record(z.string().max(60), z.unknown()).parse(await c.req.json());
+    const next: Record<string, unknown> = { ...userPrefs(reloadUser(user.id)) };
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === null) delete next[k];
+      else next[k] = v;
+    }
+    const json = JSON.stringify(next);
+    if (json.length > 64 * 1024) throw new HTTPException(400, { message: "prefs_too_large" });
+    db.prepare("UPDATE users SET prefs = ?, updated_at = ? WHERE id = ?").run(json, now(), user.id);
+    return c.json(next);
   });
+

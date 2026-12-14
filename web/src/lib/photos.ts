@@ -62,6 +62,15 @@ export function useBucket(b: string, enabled: boolean) {
   });
 }
 
+export function useMemories() {
+  return useQuery({
+    queryKey: ["photos", "memories", new Date().toDateString()],
+    queryFn: () => api<{ year: number; assets: Asset[] }[]>("/photos/memories"),
+    staleTime: 60 * 60_000,
+    retry: false,
+  });
+}
+
 export function useAlbums(enabled = true) {
   return useQuery({ enabled, queryKey: ["photos", "albums"], queryFn: () => api<Album[]>("/photos/albums"), staleTime: 60_000 });
 }

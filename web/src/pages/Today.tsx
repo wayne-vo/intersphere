@@ -1,18 +1,20 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowRight, ChevronRight, FilePlus2, FolderClosed, Inbox, ScanLine, Search, Settings2, Sparkles, Upload } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronRight, EyeOff, FilePlus2, FolderClosed, Inbox, ScanLine, Search, Settings2, SlidersHorizontal, Sparkles, Upload, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { usePref } from "@/lib/prefs";
 import { useAreas } from "@/lib/areas";
 import { AreaTile } from "@/components/areas/AreaTile";
 import { AreaSuggestions } from "@/components/areas/AreaDialogs";
 import { useAreaSubtitle } from "@/components/areas/useAreaSubtitle";
 import { useConnections, useDashboard, useMe, type Connection, type Dashboard, type ServiceName } from "@/lib/api";
-import { folderRoute, useFolder, useRecent, type FileEntry } from "@/lib/files";
+import { folderRoute, useFavorites, useFolder, useRecent, type FileEntry } from "@/lib/files";
 import { formatBytes, formatNumber, greetingKey } from "@/lib/format";
-import { useT } from "@/lib/i18n";
+import { useT, type MessageKey } from "@/lib/i18n";
 import { thumbUrl, useDocuments, emptyFilter } from "@/lib/paperless";
-import { thumb, useBucket, useBuckets } from "@/lib/photos";
+import { thumb, useBucket, useBuckets, useMemories } from "@/lib/photos";
 import { ServiceIcon, serviceColor } from "@/components/ServiceIcon";
-import { Button, Card, Section, Spinner, cn } from "@/components/ui";
+import { Button, Card, Input, Modal, Section, Spinner, cn } from "@/components/ui";
 import { FileTile } from "@/components/files/FileThumb";
 import { useUploads } from "@/components/files/Uploads";
 import { useFileController } from "@/components/files/useFileController";
@@ -41,13 +43,55 @@ export function TodayPage() {
   const anyEnabled = connections.data?.some((c) => c.enabled);
   const dashboard = useDashboard();
 
+  const [customizing, setCustomizing] = useState(false);
+  const [todayPref] = usePref<TodayLayout>("today", { order: TODAY_SECTIONS, hidden: ["newdocs"] });
+  const layout = orderedSections(todayPref).filter((id) => !todayPref.hidden.includes(id));
+
+  // Each section decides itself whether it has something to show (connected service, content).
+  const sections: Partial<Record<SectionId, () => ReactNode>> = {
+    quick: () => (nc || pl) && <QuickActions nc={nc} pl={pl} />,
+    recent: () => nc && <Recent />,
+    favorites: () => nc && <Favorites />,
+    areas: () => (nc || pl) && <Areas nc={nc} pl={pl} />,
+    inbox: () => pl && <InboxSection />,
+    newdocs: () => pl && <NewDocuments />,
+    memories: () => im && <Memories />,
+    photos: () => im && <PhotoStrip />,
+    services: () => (
+      <Section
+        title={t("today.services")}
+        action={
+          <Link to="/settings/connections" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
+            {t("settings.connections")}
+            <ChevronRight className="size-4" />
+          </Link>
+        }
+      >
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {order.map((s) => {
+            const c = conn(s);
+            if (!c?.enabled) return null;
+            return <ServiceTile key={s} conn={c} dashboard={dashboard.data} loading={dashboard.isLoading} />;
+          })}
+        </div>
+      </Section>
+    ),
+  };
+
   const date = new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
   const firstName = user.displayName.split(" ")[0];
 
   return (
     <div className="space-y-10">
       <header className="animate-fade-up">
-        <p className="text-[12.5px] font-bold tracking-[0.14em] text-subtle uppercase">{date}</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[12.5px] font-bold tracking-[0.14em] text-subtle uppercase">{date}</p>
+          {anyEnabled && (
+            <button onClick={() => setCustomizing(true)} className="rounded-xl p-2 text-subtle hover:bg-surface hover:text-fg" aria-label={t("today.customize")} title={t("today.customize")}>
+              <SlidersHorizontal className="size-4" />
+            </button>
+          )}
+        </div>
         <h1 className="mt-2 font-display text-[38px] leading-[1.02] font-extrabold tracking-tight md:text-[46px]">
           {t(greetingKey())}
           <br />
@@ -69,28 +113,16 @@ export function TodayPage() {
         <SetupCard admin={user.role === "admin"} />
       ) : (
         <>
-          {(nc || pl) && <QuickActions nc={nc} pl={pl} />}
-          {nc && <Recent />}
-          {(nc || pl) && <Areas nc={nc} pl={pl} />}
-          {pl && <InboxSection />}
-          {im && <PhotoStrip />}
-          <Section
-            title={t("today.services")}
-            action={
-              <Link to="/settings/connections" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
-                {t("settings.connections")}
-                <ChevronRight className="size-4" />
-              </Link>
-            }
-          >
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {order.map((s) => {
-                const c = conn(s);
-                if (!c?.enabled) return null;
-                return <ServiceTile key={s} conn={c} dashboard={dashboard.data} loading={dashboard.isLoading} />;
-              })}
-            </div>
-          </Section>
+          {layout.map((id) => {
+            const node = sections[id]?.();
+            return node ? <div key={id}>{node}</div> : null;
+          })}
+          <div className="flex justify-center pt-2">
+            <Button variant="ghost" size="sm" icon={<SlidersHorizontal className="size-4" />} onClick={() => setCustomizing(true)}>
+              {t("today.customize")}
+            </Button>
+          </div>
+          {customizing && <CustomizeToday onClose={() => setCustomizing(false)} available={TODAY_SECTIONS.filter((x) => sections[x])} />}
         </>
       )}
     </div>
@@ -151,6 +183,15 @@ function Recent() {
   const { t } = useT();
   const recent = useRecent();
   const ctl = useFileController();
+  const qc = useQueryClient();
+  const [excluded, setExcluded] = usePref<string[]>("recentExclude", []);
+  const hide = (folder: string) => {
+    if (!confirm(t("today.hideFolderConfirm", { folder }))) return;
+    setExcluded([...new Set([...excluded, folder])]);
+    // Hide at once; the server list follows.
+    qc.setQueryData<FileEntry[]>(["files", "recent"], (old) => old?.filter((e) => !e.path.startsWith(folder + "/")));
+    window.setTimeout(() => void qc.invalidateQueries({ queryKey: ["files", "recent"] }), 400);
+  };
   const items = (recent.data ?? []).slice(0, 12);
   // Only appear once there is something to show – no placeholder that vanishes again.
   if (items.length === 0) return null;
@@ -166,7 +207,7 @@ function Recent() {
     >
       <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
         {items.map((e) => (
-          <RecentCard key={e.path} entry={e} onOpen={() => ctl.open(e, items)} />
+          <RecentCard key={e.path} entry={e} onOpen={() => ctl.open(e, items)} onHideFolder={hide} />
         ))}
       </div>
       {ctl.elements}
@@ -174,15 +215,241 @@ function Recent() {
   );
 }
 
-function RecentCard({ entry, onOpen }: { entry: FileEntry; onOpen: () => void }) {
+function RecentCard({ entry, onOpen, onHideFolder }: { entry: FileEntry; onOpen: () => void; onHideFolder?: (folder: string) => void }) {
   const { t } = useT();
   const parent = entry.path.split("/").slice(1, -1).join(" / ") || t("files.root");
+  const folder = entry.type === "dir" ? entry.path : entry.path.split("/").slice(0, -1).join("/") || "/";
   return (
-    <button onClick={onOpen} className="group w-44 shrink-0 text-left sm:w-48">
-      <FileTile entry={entry} className="shadow-card transition group-hover:-translate-y-0.5" />
-      <div className="mt-2 truncate text-[13.5px] font-semibold">{entry.name}</div>
-      <div className="truncate text-[12px] text-subtle">{parent}</div>
-    </button>
+    <div className="group relative w-44 shrink-0 sm:w-48">
+      <button onClick={onOpen} className="block w-full text-left">
+        <FileTile entry={entry} className="shadow-card transition group-hover:-translate-y-0.5" />
+        <div className="mt-2 truncate text-[13.5px] font-semibold">{entry.name}</div>
+        <div className="truncate text-[12px] text-subtle">{parent}</div>
+      </button>
+      {onHideFolder && folder !== "/" && (
+        <button
+          onClick={() => onHideFolder(folder)}
+          title={t("today.hideFolder", { folder })}
+          aria-label={t("today.hideFolder", { folder })}
+          className="absolute top-2 right-2 rounded-full bg-black/45 p-1.5 text-white opacity-0 backdrop-blur transition group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
+        >
+          <EyeOff className="size-3.5" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---- Favorites (Nextcloud stars) ----------------------------------------------------------
+
+function Favorites() {
+  const { t } = useT();
+  const navigate = useNavigate();
+  const favs = useFavorites();
+  const ctl = useFileController();
+  const items = (favs.data ?? []).slice(0, 16);
+  if (items.length === 0) return null;
+  return (
+    <Section
+      title={t("today.favorites")}
+      action={
+        <Link to="/files?view=favorites" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
+          {t("today.all")}
+          <ChevronRight className="size-4" />
+        </Link>
+      }
+    >
+      <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        {items.map((e) => (
+          <RecentCard key={e.path} entry={e} onOpen={() => (e.type === "dir" ? navigate(folderRoute(e.path)) : ctl.open(e, items))} />
+        ))}
+      </div>
+      {ctl.elements}
+    </Section>
+  );
+}
+
+// ---- Newest documents -------------------------------------------------------------------
+
+function NewDocuments() {
+  const { t, locale } = useT();
+  const docs = useDocuments({ ...emptyFilter, ordering: "-added" });
+  const items = docs.data?.pages[0]?.results.slice(0, 10) ?? [];
+  if (items.length === 0) return null;
+  return (
+    <Section
+      title={t("today.newDocs")}
+      action={
+        <Link to="/documents?sort=-added" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
+          {t("today.all")}
+          <ChevronRight className="size-4" />
+        </Link>
+      }
+    >
+      <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        {items.map((d) => (
+          <Link key={d.id} to={`/documents/${d.id}`} className="group w-32 shrink-0 sm:w-36">
+            <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-line bg-surface-2 shadow-card transition group-hover:-translate-y-0.5">
+              <img src={thumbUrl(d.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />
+            </div>
+            <div className="mt-2 line-clamp-2 text-[13px] leading-snug font-semibold">{d.title}</div>
+            <div className="text-[11.5px] text-subtle">{new Date(d.added).toLocaleDateString(locale, { day: "numeric", month: "short" })}</div>
+          </Link>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+// ---- On this day (Immich memories) --------------------------------------------------------
+
+function Memories() {
+  const { t } = useT();
+  const mem = useMemories();
+  const groups = (mem.data ?? []).filter((m) => m.assets.some((a) => a.type === "IMAGE"));
+  if (groups.length === 0) return null;
+  const thisYear = new Date().getFullYear();
+  return (
+    <Section title={t("today.memories")}>
+      <div className="space-y-4">
+        {groups.slice(0, 4).map((g) => (
+          <div key={g.year}>
+            <div className="mb-2 px-1 text-[13px] font-semibold text-muted">
+              {t(thisYear - g.year === 1 ? "today.yearAgo" : "today.yearsAgo", { n: thisYear - g.year })} · {g.year}
+            </div>
+            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+              {g.assets
+                .filter((a) => a.type === "IMAGE")
+                .slice(0, 14)
+                .map((a, i) => (
+                  <Link
+                    key={a.id}
+                    to="/photos"
+                    className={cn("shrink-0 overflow-hidden rounded-2xl bg-surface-2 shadow-card", i === 0 ? "h-28 w-44 sm:h-36 sm:w-56" : "size-28 sm:size-36")}
+                  >
+                    <img src={thumb(a.id, i === 0 ? "preview" : "thumbnail")} alt="" loading="lazy" className="size-full object-cover transition duration-300 hover:scale-[1.04]" />
+                  </Link>
+                ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+// ---- Customize ---------------------------------------------------------------------------
+
+const TODAY_SECTIONS = ["quick", "recent", "favorites", "areas", "inbox", "newdocs", "memories", "photos", "services"] as const;
+type SectionId = (typeof TODAY_SECTIONS)[number];
+interface TodayLayout {
+  order: readonly string[];
+  hidden: string[];
+}
+const sectionLabels: Record<SectionId, MessageKey> = {
+  quick: "today.secQuick",
+  recent: "today.continue",
+  favorites: "today.favorites",
+  areas: "today.areas",
+  inbox: "today.inboxTitle",
+  newdocs: "today.newDocs",
+  memories: "today.memories",
+  photos: "today.photos",
+  services: "today.services",
+};
+
+/** Stored order plus sections added in later versions (in their default place). */
+function orderedSections(p: TodayLayout): SectionId[] {
+  const known = p.order.filter((x): x is SectionId => (TODAY_SECTIONS as readonly string[]).includes(x));
+  for (const id of TODAY_SECTIONS) if (!known.includes(id)) known.splice(Math.min(TODAY_SECTIONS.indexOf(id), known.length), 0, id);
+  return known;
+}
+
+function CustomizeToday({ onClose, available }: { onClose: () => void; available: readonly SectionId[] }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const [pref, setPref] = usePref<TodayLayout>("today", { order: TODAY_SECTIONS, hidden: ["newdocs"] });
+  const [excluded, setExcluded] = usePref<string[]>("recentExclude", []);
+  const [newFolder, setNewFolder] = useState("");
+  const order = orderedSections(pref).filter((id) => available.includes(id));
+  const save = (next: TodayLayout) => setPref({ order: [...next.order], hidden: next.hidden });
+  const move = (i: number, d: -1 | 1) => {
+    const ids = [...order];
+    const j = i + d;
+    if (j < 0 || j >= ids.length) return;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    save({ order: ids, hidden: pref.hidden });
+  };
+  const setExcl = (list: string[]) => {
+    setExcluded(list.length ? list : null);
+    window.setTimeout(() => void qc.invalidateQueries({ queryKey: ["files", "recent"] }), 400);
+  };
+  return (
+    <Modal open onClose={onClose} title={t("today.customize")}>
+      <div className="max-h-[70vh] space-y-5 overflow-y-auto">
+        <div>
+          <p className="mb-2 text-[13.5px] text-muted">{t("today.customizeIntro")}</p>
+          <ul className="overflow-hidden rounded-2xl border border-line">
+            {order.map((id, i) => {
+              const on = !pref.hidden.includes(id);
+              return (
+                <li key={id} className={cn("flex items-center gap-2 pr-2", i > 0 && "border-t border-line")}>
+                  <button
+                    onClick={() => save({ order, hidden: on ? [...pref.hidden, id] : pref.hidden.filter((x) => x !== id) })}
+                    className="flex min-w-0 flex-1 items-center gap-3 px-3.5 py-3 text-left text-[14.5px] font-medium"
+                  >
+                    <span className={cn("flex size-5 shrink-0 items-center justify-center rounded-md border-2", on ? "border-accent bg-accent text-white" : "border-line-strong")}>
+                      {on && <Check className="size-3.5" strokeWidth={3} />}
+                    </span>
+                    <span className={cn("truncate", !on && "text-subtle")}>{t(sectionLabels[id])}</span>
+                  </button>
+                  <button onClick={() => move(i, -1)} disabled={i === 0} className="rounded-lg p-2 text-muted hover:bg-surface-2 disabled:opacity-25" aria-label={t("areas.up")}>
+                    <ArrowUp className="size-4" />
+                  </button>
+                  <button onClick={() => move(i, 1)} disabled={i === order.length - 1} className="rounded-lg p-2 text-muted hover:bg-surface-2 disabled:opacity-25" aria-label={t("areas.down")}>
+                    <ArrowDown className="size-4" />
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+        <div>
+          <h3 className="mb-1 text-[14px] font-bold">{t("today.excludedTitle")}</h3>
+          <p className="mb-2 text-[13px] text-muted">{t("today.excludedIntro")}</p>
+          {excluded.length > 0 && (
+            <ul className="mb-2 space-y-1.5">
+              {excluded.map((f) => (
+                <li key={f} className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-[13.5px]">
+                  <FolderClosed className="size-4 shrink-0 text-muted" />
+                  <span className="min-w-0 flex-1 truncate">{f}</span>
+                  <button onClick={() => setExcl(excluded.filter((x) => x !== f))} className="rounded-md p-1 text-muted hover:text-danger" aria-label={t("common.delete")}>
+                    <X className="size-4" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = "/" + newFolder.trim().replace(/^\/+|\/+$/g, "");
+              if (f !== "/" && !excluded.includes(f)) setExcl([...excluded, f]);
+              setNewFolder("");
+            }}
+          >
+            <Input value={newFolder} onChange={(e) => setNewFolder(e.target.value)} placeholder="/Claude/Memory" autoCapitalize="none" />
+            <Button type="submit" disabled={!newFolder.trim()}>
+              {t("today.exclude")}
+            </Button>
+          </form>
+        </div>
+        <Button variant="ghost" size="sm" onClick={() => save({ order: TODAY_SECTIONS, hidden: ["newdocs"] })}>
+          {t("table.reset")}
+        </Button>
+      </div>
+    </Modal>
   );
 }
 
