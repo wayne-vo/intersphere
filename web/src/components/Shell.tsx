@@ -108,8 +108,9 @@ function TabBar() {
   const { t } = useT();
   const items = [...mainNav, { to: "/settings", key: "nav.more" as MessageKey, icon: MoreHorizontal, end: false }];
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.6rem,env(safe-area-inset-bottom))] md:hidden">
-      <div className="mx-auto flex max-w-md items-stretch justify-between rounded-[26px] border border-line glass p-1.5 shadow-float">
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line glass pb-[max(0.35rem,env(safe-area-inset-bottom))] md:hidden">
+      {/* Docked to the bottom edge like a native iOS tab bar. */}
+      <div className="mx-auto flex max-w-lg items-stretch justify-between px-2 pt-1.5">
         {items.map(({ to, key, icon: Icon, end }) => (
           <NavLink
             key={to}
@@ -117,12 +118,12 @@ function TabBar() {
             end={end}
             className={({ isActive }) =>
               cn(
-                "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-[20px] py-1.5 text-[10.5px] font-semibold transition",
-                isActive ? "bg-accent-soft text-accent" : "text-subtle active:text-fg",
+                "flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10.5px] font-semibold transition",
+                isActive ? "text-accent" : "text-subtle active:text-fg",
               )
             }
           >
-            <Icon className="size-[22px]" strokeWidth={2} />
+            <Icon className="size-[24px]" strokeWidth={2} />
             {t(key)}
           </NavLink>
         ))}

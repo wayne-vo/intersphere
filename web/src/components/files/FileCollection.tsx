@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { Check, MoreHorizontal, Share2, Star } from "lucide-react";
-import { dash, TableCells, TableHead, useTableColumns, type Column, type TableColumns } from "@/components/DataTable";
+import { dash, MobileSortHead, TableCells, TableHead, useTableColumns, type Column, type TableColumns } from "@/components/DataTable";
 import { type FileEntry, type SortKey } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -218,8 +218,24 @@ export function FileCollection(props: Props) {
     );
   }
   if (desktop) return <Table {...props} />;
+  return <PhoneList {...props} />;
+}
+
+function PhoneList(props: Props) {
+  const { t } = useT();
+  const { items, sort } = props;
   return (
     <div className="overflow-hidden rounded-3xl border border-line bg-surface shadow-card">
+      {sort && (
+        <MobileSortHead
+          options={[
+            { key: "name", label: t("files.sortName") },
+            { key: "mtime", label: t("files.sortDate") },
+            { key: "size", label: t("files.sortSize") },
+          ]}
+          sort={{ key: sort.key, dir: sort.dir, onSort: (k) => sort.onSort(k as SortKey) }}
+        />
+      )}
       {items.map((e, i) => (
         <ListItem key={e.path} entry={e} p={props} desktop={false} first={i === 0} />
       ))}
