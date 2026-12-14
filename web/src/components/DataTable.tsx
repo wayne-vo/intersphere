@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent,
 import { createPortal } from "react-dom";
 import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Columns3 } from "lucide-react";
 import { useT } from "@/lib/i18n";
+import { usePref } from "@/lib/prefs";
 import { cn } from "@/components/ui";
 
 /**
@@ -39,8 +40,16 @@ function load(key: string): Stored[] | null {
 }
 
 export function useTableColumns<T>(tableId: string, defs: Column<T>[], opts: { select?: boolean; actions?: boolean } = {}) {
-  const key = `nexdesk.columns.${tableId}`;
-  const [stored, setStored] = useState<Stored[] | null>(() => load(key));
+  const localKey = `nexdesk.columns.${tableId}`;
+  // Stored in the account (same columns on every device); older choices from this browser still count.
+  const [all, setAll] = usePref<Record<string, Stored[]>>("columns", {});
+  const stored = all[tableId] ?? load(localKey);
+  const setStored = (next: Stored[] | null) => {
+    const copy = { ...all };
+    if (next) copy[tableId] = next;
+    else delete copy[tableId];
+    setAll(copy);
+  };
 
   // Merge the stored choice with the current definitions (new columns appear at their default place).
   const config = useMemo<Stored[]>(() => {
@@ -54,15 +63,14 @@ export function useTableColumns<T>(tableId: string, defs: Column<T>[], opts: { s
   const save = (next: Stored[] | null) => {
     setStored(next);
     try {
-      if (next) localStorage.setItem(key, JSON.stringify(next));
-      else localStorage.removeItem(key);
+      localStorage.removeItem(localKey);
     } catch {
       /* private mode */
     }
   };
 
   const cols = config.filter((c) => c.visible).map((c) => defs.find((d) => d.id === c.id)!);
-  const template = [opts.select ? "2.75rem" : "0.75rem", ...cols.map((c) => c.width), opts.actions === false ? "2.75rem" : "2.75rem"].join(" ");
+  const template = [opts.select ? "2.75rem" : "0.75rem", ...cols.map((c) => c.width), "2.75rem"].join(" ");
   return { cols, template, config, defs, setConfig: save };
 }
 

@@ -85,6 +85,10 @@ const migrations: string[] = [
   );
   CREATE INDEX areas_user ON areas(user_id, position);
   `,
+  // 4: per-user preferences (Today layout, table columns, …) as one JSON object
+  `
+  ALTER TABLE users ADD COLUMN prefs TEXT NOT NULL DEFAULT '{}';
+  `,
 ];
 
 function migrate() {

@@ -41,6 +41,7 @@ export const photoRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
   .get("/buckets", async (c) => c.json(await immich.buckets(ctxFor(c))))
+  .get("/memories", async (c) => c.json(await immich.memories(ctxFor(c))))
   .get("/bucket", async (c) => {
     const b = z.string().min(4).max(40).parse(c.req.query("b"));
     return c.json(await immich.bucket(ctxFor(c), b));

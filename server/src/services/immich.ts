@@ -313,3 +313,36 @@ export async function addToAlbum(ctx: Ctx, albumId: string, ids: string[]) {
   });
 }
 
+// ---- Memories ("An diesem Tag") ---------------------------------------------------------
+
+export interface Memory {
+  year: number;
+  assets: Asset[];
+}
+
+/** Photos from this day in earlier years. /memories exists since 1.124; older servers have memory-lane. */
+export async function memories(ctx: Ctx): Promise<Memory[]> {
+  const now = new Date();
+  try {
+    const res = await callJson<{ type?: string; data?: { year?: number }; assets?: RawAsset[]; isSaved?: boolean }[]>(
+      S,
+      ctx.target,
+      `/api/memories?for=${encodeURIComponent(now.toISOString())}`,
+      { headers: headers(ctx.creds) },
+    );
+    return res
+      .filter((m) => (m.type ?? "on_this_day") === "on_this_day" && m.data?.year && m.assets?.length)
+      .map((m) => ({ year: m.data!.year!, assets: m.assets!.map(toAsset) }))
+      .sort((a, b) => b.year - a.year);
+  } catch (err) {
+    if (!(err instanceof ServiceError) || (err.code !== "not_found" && err.code !== "bad_response")) throw err;
+    const lane = await callJson<{ yearsAgo: number; assets: RawAsset[] }[]>(
+      S,
+      ctx.target,
+      `/api/assets/memory-lane?day=${now.getDate()}&month=${now.getMonth() + 1}`,
+      { headers: headers(ctx.creds) },
+    );
+    return lane.filter((m) => m.assets?.length).map((m) => ({ year: now.getFullYear() - m.yearsAgo, assets: m.assets.map(toAsset) }));
+  }
+}
+
