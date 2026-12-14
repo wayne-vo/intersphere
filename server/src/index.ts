@@ -22,7 +22,6 @@ import { photoRoutes } from "./routes/photos.js";
 import { areaRoutes } from "./routes/areas.js";
 import { avatarRoutes } from "./routes/avatars.js";
 import { driveRoutes } from "./routes/drives.js";
-import { onedriveRoutes } from "./routes/onedrive.js";
 
 const app = new Hono<AppEnv>();
 
@@ -52,8 +51,7 @@ const api = new Hono<AppEnv>()
   .route("/photos", photoRoutes)
   .route("/areas", areaRoutes)
   .route("/avatars", avatarRoutes)
-  .route("/drives", driveRoutes)
-  .route("/onedrive", onedriveRoutes);
+  .route("/drives", driveRoutes);
 
 api.notFound((c) => c.json({ error: "not_found" }, 404));
 
