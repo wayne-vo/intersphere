@@ -251,6 +251,61 @@ export async function album(ctx: Ctx, id: string) {
   return { id: a.id, name: a.albumName, description: a.description ?? "", count: a.assetCount, assets };
 }
 
+const json = (ctx: Ctx) => ({ ...headers(ctx.creds), "content-type": "application/json" });
+
+export async function createAlbum(ctx: Ctx, name: string, assetIds: string[] = []) {
+  const a = await callJson<{ id: string; albumName: string }>(S, ctx.target, "/api/albums", {
+    method: "POST",
+    headers: json(ctx),
+    body: JSON.stringify({ albumName: name, assetIds }),
+  });
+  return { id: a.id, name: a.albumName };
+}
+
+export async function updateAlbum(ctx: Ctx, id: string, patch: { name?: string; description?: string }) {
+  await callJson(S, ctx.target, `/api/albums/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    headers: json(ctx),
+    body: JSON.stringify({ ...(patch.name !== undefined ? { albumName: patch.name } : {}), ...(patch.description !== undefined ? { description: patch.description } : {}) }),
+  });
+}
+
+/** Deletes only the album; the photos stay. */
+export async function deleteAlbum(ctx: Ctx, id: string) {
+  await call(S, ctx.target, `/api/albums/${encodeURIComponent(id)}`, { method: "DELETE", headers: headers(ctx.creds) });
+}
+
+export async function removeFromAlbum(ctx: Ctx, id: string, ids: string[]) {
+  await call(S, ctx.target, `/api/albums/${encodeURIComponent(id)}/assets`, { method: "DELETE", headers: json(ctx), body: JSON.stringify({ ids }) });
+}
+
+/** Moves photos to Immich's trash (restorable there). */
+export async function trashAssets(ctx: Ctx, ids: string[]) {
+  await call(S, ctx.target, "/api/assets", { method: "DELETE", headers: json(ctx), body: JSON.stringify({ ids, force: false }) });
+}
+
+/** Public link to photos or an album, served by Immich itself (/share/<key>). */
+export async function createShareLink(
+  ctx: Ctx,
+  opts: { assetIds?: string[]; albumId?: string; expiresAt?: string | null; allowDownload: boolean; password?: string; description?: string },
+) {
+  const res = await callJson<{ id: string; key: string }>(S, ctx.target, "/api/shared-links", {
+    method: "POST",
+    headers: json(ctx),
+    body: JSON.stringify({
+      type: opts.albumId ? "ALBUM" : "INDIVIDUAL",
+      ...(opts.albumId ? { albumId: opts.albumId } : { assetIds: opts.assetIds }),
+      allowDownload: opts.allowDownload,
+      allowUpload: false,
+      showMetadata: true,
+      expiresAt: opts.expiresAt ?? null,
+      ...(opts.password ? { password: opts.password } : {}),
+      ...(opts.description ? { description: opts.description } : {}),
+    }),
+  });
+  return { id: res.id, key: res.key };
+}
+
 export async function people(ctx: Ctx) {
   const res = await callJson<{ people: { id: string; name: string; isHidden: boolean }[] }>(S, ctx.target, "/api/people?withHidden=false&size=500", {
     headers: headers(ctx.creds),

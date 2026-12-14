@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Clock, Heart, Images, Sparkles, Upload, UserRound, X } from "lucide-react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ChevronLeft, Clock, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
+import { PhotoSelectionProvider, SelectButton } from "@/components/photos/Selection";
+import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
-import { useConnections } from "@/lib/api";
+import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
 import { bucketKey, personThumb, placeholderUrl, thumb, useAlbum, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
 import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
 import { serviceColor } from "@/components/ServiceIcon";
-import { Button, Card, Notice, Segmented, Spinner, cn } from "@/components/ui";
+import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
 import { VirtualTimeline, monthId } from "@/components/photos/Timeline";
@@ -55,6 +57,7 @@ function PhotosInner() {
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
+    <PhotoSelectionProvider key={tab + q}>
     <PhotoDropZone className="-mx-4 sm:mx-0">
       <div className="px-4 sm:px-0">
         <div className="mb-4 flex items-end justify-between gap-3 animate-fade-up">
@@ -62,7 +65,10 @@ function PhotosInner() {
             <div className="mb-3 h-1 w-7 rounded-full" style={{ background: serviceColor.immich }} />
             <h1 className="font-display text-[34px] leading-tight font-extrabold tracking-tight md:text-[40px]">{t("nav.photos")}</h1>
           </div>
-          <PhotoUploadButton />
+          <div className="flex gap-2">
+            {tab !== "albums" && tab !== "people" && <SelectButton />}
+            <PhotoUploadButton />
+          </div>
         </div>
         <label className="mb-3 flex h-12 items-center gap-2.5 rounded-2xl border border-line bg-surface px-4 shadow-card">
           <Sparkles className="size-5 shrink-0 text-[var(--svc-immich)]" />
@@ -109,6 +115,7 @@ function PhotosInner() {
         <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} />
       )}
     </PhotoDropZone>
+    </PhotoSelectionProvider>
   );
 }
 
@@ -417,10 +424,10 @@ function Albums() {
   const albums = useAlbums();
   if (albums.isLoading) return <Spinner className="mx-4" />;
   if (albums.isError) return <Notice tone="danger">{errorMessage(t, albums.error)}</Notice>;
-  if (!albums.data?.length) return <Empty text={t("photos.noAlbums")} />;
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 xl:grid-cols-5">
-      {albums.data.map((a) => (
+      <NewAlbumTile />
+      {(albums.data ?? []).map((a) => (
         <Link key={a.id} to={`/photos/albums/${a.id}`} className="group min-w-0">
           <div className="aspect-square overflow-hidden rounded-2xl bg-surface-2 shadow-card">
             {a.cover && <img src={thumb(a.cover)} alt="" loading="lazy" className="size-full object-cover transition duration-300 group-hover:scale-[1.03]" />}
@@ -445,11 +452,16 @@ export function AlbumPage() {
   if (isLoading) return <Spinner />;
   if (!connected) return <ComingSoonPage service="immich" />;
   return (
+    <PhotoSelectionProvider albumId={id}>
     <PhotoDropZone className="-mx-4 sm:mx-0" albumId={id}>
       <div className="px-4 sm:px-0">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <BackTo to="/photos?tab=albums" label={t("photos.albums")} />
-          <PhotoUploadButton albumId={id} />
+          <div className="flex gap-2">
+            <SelectButton />
+            <PhotoUploadButton albumId={id} />
+            {album.data && <AlbumMenu id={id} name={album.data.name} />}
+          </div>
         </div>
         <div className="mt-2 mb-1 flex items-center gap-2">
           <h1 className="font-display text-[30px] leading-tight font-extrabold tracking-tight md:text-[38px]">{album.data?.name ?? " "}</h1>
@@ -474,6 +486,129 @@ export function AlbumPage() {
       )}
       {viewer !== null && album.data && <PhotoViewer assets={album.data.assets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
     </PhotoDropZone>
+    </PhotoSelectionProvider>
+  );
+}
+
+function NewAlbumTile() {
+  const { t } = useT();
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const create = useMutation({
+    mutationFn: () => api<{ id: string }>("/photos/albums", { body: { name: name.trim() } }),
+    onSuccess: (a) => {
+      void qc.invalidateQueries({ queryKey: ["photos", "albums"] });
+      navigate(`/photos/albums/${a.id}`);
+    },
+  });
+  return (
+    <>
+      <button onClick={() => setOpen(true)} className="group min-w-0 text-left">
+        <div className="flex aspect-square items-center justify-center rounded-2xl border-2 border-dashed border-line-strong text-subtle transition group-hover:border-accent group-hover:text-accent">
+          <Plus className="size-9" />
+        </div>
+        <div className="mt-2 truncate text-[14px] font-semibold">{t("photos.newAlbum")}</div>
+      </button>
+      <Modal open={open} onClose={() => setOpen(false)} title={t("photos.newAlbum")}>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim()) create.mutate();
+          }}
+        >
+          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("photos.newAlbumName")} autoFocus />
+          {create.error && <Notice tone="danger">{errorMessage(t, create.error)}</Notice>}
+          <Button type="submit" variant="primary" size="lg" className="w-full" loading={create.isPending} disabled={!name.trim()}>
+            {t("photos.create")}
+          </Button>
+        </form>
+      </Modal>
+    </>
+  );
+}
+
+/** Rename, share and delete an album. */
+function AlbumMenu({ id, name }: { id: string; name: string }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [dialog, setDialog] = useState<"menu" | "rename" | "share" | "delete" | null>(null);
+  const [value, setValue] = useState(name);
+  const rename = useMutation({
+    mutationFn: () => api(`/photos/albums/${id}`, { method: "PATCH", body: { name: value.trim() } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["photos"] });
+      setDialog(null);
+    },
+  });
+  const del = useMutation({
+    mutationFn: () => api(`/photos/albums/${id}`, { method: "DELETE" }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["photos", "albums"] });
+      navigate("/photos?tab=albums", { replace: true });
+    },
+  });
+  const row = "flex h-12 w-full items-center gap-3 px-4 text-left text-[15px] font-medium hover:bg-surface-2 [&>svg]:size-5";
+  return (
+    <>
+      <button onClick={() => setDialog("menu")} className="rounded-xl border border-line bg-surface p-2 text-muted hover:text-fg" aria-label={t("files.actions")}>
+        <MoreHorizontal className="size-4" />
+      </button>
+      <Modal open={dialog === "menu"} onClose={() => setDialog(null)} title={name}>
+        <div className="overflow-hidden rounded-2xl border border-line">
+          <button className={row} onClick={() => (setValue(name), setDialog("rename"))}>
+            <PencilLine className="text-muted" />
+            {t("files.rename")}
+          </button>
+          <button className={cn(row, "border-t border-line")} onClick={() => setDialog("share")}>
+            <Link2 className="text-muted" />
+            {t("share.link")}
+          </button>
+          <button className={cn(row, "border-t border-line text-danger")} onClick={() => setDialog("delete")}>
+            <Trash2 />
+            {t("photos.deleteAlbum")}
+          </button>
+        </div>
+      </Modal>
+      <Modal open={dialog === "rename"} onClose={() => setDialog(null)} title={t("files.rename")}>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (value.trim()) rename.mutate();
+          }}
+        >
+          <Input value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
+          {rename.error && <Notice tone="danger">{errorMessage(t, rename.error)}</Notice>}
+          <Button type="submit" variant="primary" size="lg" className="w-full" loading={rename.isPending} disabled={!value.trim()}>
+            {t("common.save")}
+          </Button>
+        </form>
+      </Modal>
+      <Modal open={dialog === "delete"} onClose={() => setDialog(null)} title={t("photos.deleteAlbum")}>
+        <p className="mb-5 text-[14.5px] text-muted">{t("photos.deleteAlbumConfirm", { name })}</p>
+        {del.error && <Notice tone="danger">{errorMessage(t, del.error)}</Notice>}
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={() => setDialog(null)}>
+            {t("common.cancel")}
+          </Button>
+          <Button variant="danger" loading={del.isPending} onClick={() => del.mutate()}>
+            {t("photos.deleteAlbum")}
+          </Button>
+        </div>
+      </Modal>
+      {dialog === "share" && (
+        <ShareLinkDialog
+          title={t("share.link")}
+          subject={name}
+          create={(opts: ShareOptions) => api<{ url: string }>("/photos/share", { body: { ...opts, albumId: id } })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+    </>
   );
 }
 
@@ -511,9 +646,13 @@ export function PersonPage() {
   if (isLoading) return <Spinner />;
   if (!connected) return <ComingSoonPage service="immich" />;
   return (
+    <PhotoSelectionProvider>
     <div className="-mx-4 sm:mx-0">
       <div className="px-4 sm:px-0">
-        <BackTo to="/photos?tab=people" label={t("photos.people")} />
+        <div className="flex items-center justify-between">
+          <BackTo to="/photos?tab=people" label={t("photos.people")} />
+          <SelectButton />
+        </div>
         <div className="mt-3 mb-5 flex items-center gap-4">
           <img src={personThumb(id)} alt="" className="size-16 rounded-full object-cover shadow-card" />
           <h1 className="font-display text-[28px] leading-tight font-extrabold tracking-tight md:text-[36px]">{name || t("photos.unnamed")}</h1>
@@ -522,6 +661,7 @@ export function PersonPage() {
       </div>
       <PagedGrid queryKey={["photos", "person", id]} path={`/photos/people/${id}/assets`} empty={t("photos.empty")} />
     </div>
+    </PhotoSelectionProvider>
   );
 }
 
