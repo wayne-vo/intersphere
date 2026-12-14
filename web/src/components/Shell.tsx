@@ -5,6 +5,7 @@ import { FileText, FolderClosed, Home, Image, LogOut, MoreHorizontal, Settings }
 import { api, useMe } from "@/lib/api";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { cn } from "./ui";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 const mainNav: { to: string; key: MessageKey; icon: typeof Home; end?: boolean }[] = [
   { to: "/", key: "nav.today", icon: Home, end: true },
@@ -147,7 +148,10 @@ export function Shell() {
       <Sidebar />
       <main className="pt-safe md:pl-[76px] lg:pl-[248px]">
         <div key={pathname.split("/")[1]} className="mx-auto w-full max-w-6xl px-4 pt-6 pb-32 sm:px-6 md:px-8 md:pt-10 md:pb-12">
-          <Outlet />
+          {/* Keyed by path: navigating elsewhere clears an error. */}
+          <ErrorBoundary key={pathname}>
+            <Outlet />
+          </ErrorBoundary>
         </div>
       </main>
       <TabBar />

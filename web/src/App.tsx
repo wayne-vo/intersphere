@@ -5,6 +5,7 @@ import { detectLocale, I18nContext, makeT } from "@/lib/i18n";
 import { storedTheme, useApplyTheme } from "@/lib/theme";
 import { Shell } from "@/components/Shell";
 import { Button, Spinner } from "@/components/ui";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { LoginPage, SetupPage } from "@/pages/Auth";
 import { TodayPage } from "@/pages/Today";
 import { PaperlessUploadProvider } from "@/components/documents/PaperlessUploads";
@@ -95,7 +96,9 @@ export function App() {
 
   return (
     <I18nContext.Provider value={i18n}>
-      <BrowserRouter>{content}</BrowserRouter>
+      <BrowserRouter>
+        <ErrorBoundary>{content}</ErrorBoundary>
+      </BrowserRouter>
     </I18nContext.Provider>
   );
 }
