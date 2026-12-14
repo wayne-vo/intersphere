@@ -20,6 +20,8 @@ import { officeRoutes } from "./routes/office.js";
 import { paperlessRoutes } from "./routes/paperless.js";
 import { photoRoutes } from "./routes/photos.js";
 import { areaRoutes } from "./routes/areas.js";
+import { avatarRoutes } from "./routes/avatars.js";
+import { driveRoutes } from "./routes/drives.js";
 
 const app = new Hono<AppEnv>();
 
@@ -47,7 +49,9 @@ const api = new Hono<AppEnv>()
   .route("/office", officeRoutes)
   .route("/paperless", paperlessRoutes)
   .route("/photos", photoRoutes)
-  .route("/areas", areaRoutes);
+  .route("/areas", areaRoutes)
+  .route("/avatars", avatarRoutes)
+  .route("/drives", driveRoutes);
 
 api.notFound((c) => c.json({ error: "not_found" }, 404));
 

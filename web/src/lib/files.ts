@@ -14,6 +14,13 @@ export interface FileEntry {
   hasPreview: boolean;
   shared: boolean;
   permissions: string;
+  /** Set for entries on an external drive (SFTP, WebDAV, FTP, SMB) instead of Nextcloud. */
+  drive?: string;
+}
+
+/** API prefix for Nextcloud or an external drive. */
+export function fsBase(drive?: string) {
+  return drive ? `/drives/${encodeURIComponent(drive)}/fs` : "/files";
 }
 
 export interface TrashEntry {
@@ -88,8 +95,8 @@ export function previewUrl(e: { fileId: number | null; etag: string }, size = 25
   return `/api/files/preview?fileId=${e.fileId}&size=${size}&crop=${crop ? 1 : 0}&etag=${encodeURIComponent(e.etag)}`;
 }
 
-export function downloadUrl(path: string, inline = false) {
-  return `/api/files/download?path=${encodeURIComponent(path)}&inline=${inline ? 1 : 0}`;
+export function downloadUrl(path: string, inline = false, drive?: string) {
+  return `/api${fsBase(drive)}/download?path=${encodeURIComponent(path)}&inline=${inline ? 1 : 0}`;
 }
 
 export function zipUrl(path: string) {
@@ -106,10 +113,19 @@ export function joinPath(dir: string, name: string) {
   return (dir === "/" ? "" : dir) + "/" + name;
 }
 
-/** /files/<encoded segments> */
-export function folderRoute(path: string) {
+/** /files/<encoded segments>, or /drives/<id>/<segments> for an external drive */
+export function folderRoute(path: string, drive?: string) {
   const segs = path.split("/").filter(Boolean).map(encodeURIComponent);
-  return "/files" + (segs.length ? "/" + segs.join("/") : "");
+  return (drive ? `/drives/${encodeURIComponent(drive)}` : "/files") + (segs.length ? "/" + segs.join("/") : "");
+}
+
+/** Second drag payload next to the plain paths: enough to pin folders in the sidebar. */
+export const DRAG_ENTRIES = "application/x-nexdesk-entries";
+export interface DragEntry {
+  path: string;
+  name: string;
+  type: "dir" | "file";
+  drive?: string;
 }
 
 export function canWrite(e: FileEntry) {
@@ -135,6 +151,7 @@ export function sortEntries(items: FileEntry[], key: SortKey, dir: 1 | -1) {
 
 export const filesKey = {
   folder: (path: string) => ["files", "folder", path] as const,
+  drive: (drive: string, path: string) => ["files", "drive", drive, path] as const,
   recent: ["files", "recent"] as const,
   favorites: ["files", "favorites"] as const,
   trash: ["files", "trash"] as const,
@@ -143,13 +160,40 @@ export const filesKey = {
   search: (q: string) => ["files", "search", q] as const,
 };
 
-export function useFolder(path: string, enabled = true) {
+export function useFolder(path: string, enabled = true, drive?: string) {
   return useQuery({
     enabled,
-    queryKey: filesKey.folder(path),
-    queryFn: () => api<{ self: FileEntry; items: FileEntry[] }>(`/files/list?path=${encodeURIComponent(path)}`),
-    staleTime: 10_000,
+    queryKey: drive ? filesKey.drive(drive, path) : filesKey.folder(path),
+    queryFn: () => api<{ self: FileEntry; items: FileEntry[] }>(`${fsBase(drive)}/list?path=${encodeURIComponent(path)}`),
+    staleTime: drive ? 30_000 : 10_000,
   });
+}
+
+// ---- External drives -------------------------------------------------------------------
+
+export type DriveKind = "sftp" | "webdav" | "ftp" | "smb";
+
+export interface Drive {
+  id: string;
+  name: string;
+  kind: DriveKind;
+  address: string;
+  username: string;
+  root: string;
+  port: number | null;
+  share: string;
+  domain: string;
+  url: string;
+  secure: "none" | "explicit" | "implicit" | null;
+  insecureTls: boolean;
+  hasPassword: boolean;
+  hasKey: boolean;
+  hostKey: string | null;
+  canCopy: boolean;
+}
+
+export function useDrives() {
+  return useQuery({ queryKey: ["drives"], queryFn: () => api<Drive[]>("/drives"), staleTime: 60_000 });
 }
 
 export function useRecent(enabled = true) {

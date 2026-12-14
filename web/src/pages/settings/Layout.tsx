@@ -1,8 +1,9 @@
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router";
-import { ChevronLeft, ChevronRight, Info, KeyRound, LogOut, Palette, Plug, Server, User, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, HardDrive, Info, KeyRound, LogOut, Palette, PanelLeft, Plug, Server, User, Users } from "lucide-react";
+import { MobilePlaces } from "@/pages/settings/SidebarSettings";
 import { useMe } from "@/lib/api";
 import { useT, type MessageKey } from "@/lib/i18n";
-import { Avatar, useLogout } from "@/components/Shell";
+import { MyAvatar, useLogout } from "@/components/Shell";
 import { PageHeader, cn } from "@/components/ui";
 
 type Item = { to: string; key: MessageKey; icon: typeof User; color: string };
@@ -16,6 +17,8 @@ function useGroups() {
         { to: "profile", key: "settings.profile", icon: User, color: "#6d5efc" },
         { to: "appearance", key: "settings.appearance", icon: Palette, color: "#e2559b" },
         { to: "connections", key: "settings.connections", icon: Plug, color: "#3b82f6" },
+        { to: "drives", key: "drives.title", icon: HardDrive, color: "#0ea5e9" },
+        { to: "sidebar", key: "sidebar.title", icon: PanelLeft, color: "#8b5cf6" },
         { to: "security", key: "settings.security", icon: KeyRound, color: "#17a673" },
       ],
     },
@@ -80,12 +83,13 @@ export function SettingsIndex() {
     <div className="space-y-6">
       <PageHeader title={t("nav.more")} />
       <div className="flex items-center gap-3 rounded-3xl border border-line bg-surface p-4 shadow-card">
-        <Avatar name={user.displayName} className="size-12 text-base" />
+        <MyAvatar className="size-12 text-base" />
         <div className="min-w-0">
           <div className="truncate text-[16px] font-bold">{user.displayName}</div>
           <div className="truncate text-[13px] text-subtle">@{user.username}</div>
         </div>
       </div>
+      <MobilePlaces />
       <Nav mobile />
       <button
         onClick={logout}

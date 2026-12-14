@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { Check, MoreHorizontal, Share2, Star } from "lucide-react";
 import { dash, TableCells, TableHead, useTableColumns, type Column, type TableColumns } from "@/components/DataTable";
-import { type FileEntry, type SortKey } from "@/lib/files";
+import { DRAG_ENTRIES, type DragEntry, type FileEntry, type SortKey } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/components/ui";
@@ -131,7 +131,12 @@ function useItem({ entry, p, desktop }: ItemProps) {
           // Dragging a selected item drags the whole selection.
           const paths = selected && sel ? [...sel.selected] : [entry.path];
           e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(paths));
-          e.dataTransfer.effectAllowed = "move";
+          // Richer payload for the sidebar: pin folders there, or move onto a pinned folder.
+          const list: DragEntry[] = p.items
+            .filter((i) => paths.includes(i.path))
+            .map((i) => ({ path: i.path, name: i.name, type: i.type, drive: i.drive }));
+          e.dataTransfer.setData(DRAG_ENTRIES, JSON.stringify(list));
+          e.dataTransfer.effectAllowed = "copyMove";
         },
         ...(entry.type === "dir"
           ? {

@@ -6,6 +6,7 @@ import { errorMessage, useT } from "@/lib/i18n";
 import { describeUserAgent, formatRelative } from "@/lib/format";
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, Segmented, Spinner } from "@/components/ui";
 import { TwoFactorCard } from "./TwoFactor";
+import { AvatarEditor } from "@/components/AvatarEditor";
 
 export function ProfilePage() {
   const { t } = useT();
@@ -24,6 +25,9 @@ export function ProfilePage() {
   return (
     <div>
       <PageHeader title={t("settings.profile")} />
+      <Card className="mb-4 p-5">
+        <AvatarEditor />
+      </Card>
       <Card className="p-5">
         <form
           className="space-y-4"

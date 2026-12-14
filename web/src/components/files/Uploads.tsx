@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, ChevronDown, CloudUpload, X, XCircle } from "lucide-react";
-import { joinPath } from "@/lib/files";
+import { fsBase, joinPath } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/components/ui";
@@ -10,6 +10,7 @@ interface Job {
   id: number;
   name: string;
   dir: string;
+  drive?: string;
   size: number;
   loaded: number;
   status: "queued" | "uploading" | "done" | "error";
@@ -18,7 +19,7 @@ interface Job {
 }
 
 interface Ctx {
-  upload: (files: File[], dir: string) => void;
+  upload: (files: File[], dir: string, drive?: string) => void;
 }
 
 const UploadContext = createContext<Ctx>({ upload: () => undefined });
@@ -33,10 +34,10 @@ function withSuffix(name: string, n: number) {
   return `${name.slice(0, dot)} (${n})${name.slice(dot)}`;
 }
 
-function putFile(file: File, path: string, onProgress: (loaded: number) => void): Promise<number> {
+function putFile(file: File, path: string, drive: string | undefined, onProgress: (loaded: number) => void): Promise<number> {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("PUT", `/api/files/upload?path=${encodeURIComponent(path)}&overwrite=0&mtime=${file.lastModified}`);
+    xhr.open("PUT", `/api${fsBase(drive)}/upload?path=${encodeURIComponent(path)}&overwrite=0&mtime=${file.lastModified}`);
     xhr.setRequestHeader("x-nexdesk", "1");
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (e) => onProgress(e.loaded);
@@ -68,7 +69,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       let name = file.name;
       let status = 0;
       for (let attempt = 0; attempt < 25; attempt++) {
-        status = await putFile(file, joinPath(job.dir, name), (loaded) => patch(job.id, { loaded }));
+        status = await putFile(file, joinPath(job.dir, name), job.drive, (loaded) => patch(job.id, { loaded }));
         if (status !== 409) break;
         name = withSuffix(file.name, attempt + 2);
       }
@@ -80,7 +81,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
           error: status === 507 ? t("files.quotaExceeded") : status === 413 ? t("files.tooLarge") : t("files.uploadFailed"),
         });
       }
-      void qc.invalidateQueries({ queryKey: ["files", "folder", job.dir] });
+      void qc.invalidateQueries({ queryKey: job.drive ? ["files", "drive", job.drive, job.dir] : ["files", "folder", job.dir] });
       void qc.invalidateQueries({ queryKey: ["files", "recent"] });
     }
     running.current = false;
@@ -88,10 +89,10 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   }, [patch, qc, t]);
 
   const upload = useCallback(
-    (files: File[], dir: string) => {
+    (files: File[], dir: string, drive?: string) => {
       if (!files.length) return;
       const newJobs = files.map((f) => ({
-        job: { id: nextId.current++, name: f.name, dir, size: f.size, loaded: 0, status: "queued" as const },
+        job: { id: nextId.current++, name: f.name, dir, drive, size: f.size, loaded: 0, status: "queued" as const },
         file: f,
       }));
       queue.current.push(...newJobs);

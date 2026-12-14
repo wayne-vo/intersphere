@@ -12,8 +12,11 @@ import { PaperlessUploadProvider } from "@/components/documents/PaperlessUploads
 import { UploadProvider } from "@/components/files/Uploads";
 import { SettingsIndex, SettingsLayout } from "@/pages/settings/Layout";
 import { AboutPage, AppearancePage, ProfilePage, SecurityPage } from "@/pages/settings/Account";
+import { DrivesPage } from "@/pages/settings/Drives";
+import { SidebarSettingsPage } from "@/pages/settings/SidebarSettings";
 
 const FilesPage = lazy(() => import("@/pages/files/FilesPage").then((m) => ({ default: m.FilesPage })));
+const DrivePage = lazy(() => import("@/pages/files/FilesPage").then((m) => ({ default: m.DrivePage })));
 const OfficePage = lazy(() => import("@/pages/OfficePage").then((m) => ({ default: m.OfficePage })));
 const DocumentsPage = lazy(() => import("@/pages/documents/DocumentsPage").then((m) => ({ default: m.DocumentsPage })));
 const DocumentDetailPage = lazy(() => import("@/pages/documents/DocumentDetail").then((m) => ({ default: m.DocumentDetailPage })));
@@ -76,6 +79,7 @@ export function App() {
           <Route path="areas/:id" element={<AreaPage />} />
           <Route path="inbox" element={<InboxPage />} />
           <Route path="files/*" element={<FilesPage />} />
+          <Route path="drives/:driveId/*" element={<DrivePage />} />
           <Route path="documents" element={<DocumentsPage />} />
           <Route path="documents/:id" element={<DocumentDetailPage />} />
           <Route path="photos" element={<PhotosPage />} />
@@ -86,6 +90,8 @@ export function App() {
             <Route path="profile" element={<ProfilePage />} />
             <Route path="appearance" element={<AppearancePage />} />
             <Route path="connections" element={<ConnectionsPage />} />
+            <Route path="drives" element={<DrivesPage />} />
+            <Route path="sidebar" element={<SidebarSettingsPage />} />
             <Route path="security" element={<SecurityPage />} />
             <Route path="about" element={<AboutPage />} />
             {user.role === "admin" && <Route path="services" element={<ServicesPage />} />}

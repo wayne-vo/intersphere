@@ -89,6 +89,27 @@ const migrations: string[] = [
   `
   ALTER TABLE users ADD COLUMN prefs TEXT NOT NULL DEFAULT '{}';
   `,
+  // 5: profile pictures (kept out of users so sessions don't load the image) and external drives
+  `
+  ALTER TABLE users ADD COLUMN avatar_version INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE avatars (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    mime TEXT NOT NULL,
+    data BLOB NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE drives (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    data_enc TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX drives_user ON drives(user_id, position);
+  `,
 ];
 
 function migrate() {

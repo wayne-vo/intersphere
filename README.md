@@ -35,6 +35,10 @@ NexDesk does not store your data. It talks to the services you already run, with
 - **Search everything** (⌘K): Nextcloud files, Paperless full text and Immich smart search in one place.
 - **Files (Nextcloud)**: gallery and list views, sorting, search, drag & drop and multi-file uploads, new folders, rename, move, copy, favourites, ZIP download, recent, shared and trash, link shares with password, expiry and upload-only folders.
 - **Viewer** for photos (swipe), videos, audio, PDFs (pdf.js, works in the iOS home-screen app), text and Markdown.
+- **Printing** through the system dialog (AirPrint on iPhone/iPad) for PDFs, images, text and Paperless documents. PDF pages are rendered with pdf.js first, so it also works in the iOS home-screen app.
+- **More locations**: connect other servers via SMB/Samba, SFTP (SSH, password or key, host key pinned on first connect), WebDAV and FTP/FTPS. They appear in the sidebar and use the same file manager (browse, upload, download, rename, move, delete, copy to Nextcloud).
+- **Finder-like sidebar**: drag folders into the sidebar to pin them, drag shortcuts to reorder, drop files on a pinned folder to move them there. Areas, albums and people can be pinned too.
+- **Profile pictures**: upload one or pick it from Immich (photos or people), then crop.
 - **Office (Euro-Office / ONLYOFFICE Docs)**: open and edit Word, Excel and PowerPoint files inside NexDesk, create new ones from blank templates. NexDesk acts as the integrator; saves go straight back to Nextcloud.
 - **Documents (Paperless-ngx)**: thumbnail grid, full-text search, filters (inbox, tags, correspondent, type), detail view with PDF preview, editable metadata, tags and notes, uploads with processing status, and “send to Paperless” from your files.
 - **Photos (Immich)**: month timeline, albums, people, favourites, smart search and a full-screen viewer with EXIF info. Works with Immich 1.x and 2.x.

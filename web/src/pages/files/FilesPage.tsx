@@ -11,7 +11,10 @@ import {
   FolderPlus,
   Presentation,
   FolderOpen,
+  HardDrive,
   LayoutGrid,
+  Pin,
+  PinOff,
   List,
   Plus,
   RotateCcw,
@@ -28,11 +31,13 @@ import {
   parentOf,
   sortEntries,
   useAllShares,
+  useDrives,
   useFavorites,
   useFileSearch,
   useFolder,
   useRecent,
   useTrash,
+  type Drive,
   type Share,
   type SortKey,
   type TrashEntry,
@@ -47,6 +52,8 @@ import { FileIcon } from "@/components/files/FileThumb";
 import { useUploads } from "@/components/files/Uploads";
 import { useFileController } from "@/components/files/useFileController";
 import { ComingSoonPage } from "@/pages/ComingSoon";
+import { useShortcuts } from "@/lib/sidebar";
+import { driveColor } from "@/pages/settings/Drives";
 
 type View = "all" | "recent" | "favorites" | "shared" | "trash";
 const views: { key: View; label: MessageKey; icon: typeof Clock }[] = [
@@ -80,6 +87,25 @@ export function FilesPage() {
   return <FilesInner />;
 }
 
+/** /drives/:driveId/* – an external drive (SFTP, WebDAV, FTP, SMB) in the same file manager. */
+export function DrivePage() {
+  const { t } = useT();
+  const params = useParams();
+  const drives = useDrives();
+  const ctl = useFileController();
+  const drive = drives.data?.find((d) => d.id === params.driveId);
+  const path = "/" + (params["*"] ?? "").split("/").filter(Boolean).map(decodeURIComponentSafe).join("/");
+  if (drives.isLoading) return <Spinner />;
+  if (!drive) return <Notice tone="danger">{t("drives.unknown")}</Notice>;
+  return (
+    <div className="space-y-5">
+      <ViewChips current={null} drive={drive.id} />
+      <BrowseView path={path} ctl={ctl} drive={drive} />
+      {ctl.elements}
+    </div>
+  );
+}
+
 function FilesInner() {
   const { t } = useT();
   const params = useParams();
@@ -109,11 +135,13 @@ function decodeURIComponentSafe(s: string) {
   }
 }
 
-function ViewChips({ current }: { current: View }) {
+function ViewChips({ current, drive }: { current: View | null; drive?: string }) {
   const { t } = useT();
+  const drives = useDrives();
+  const nc = useConnections().data?.find((c) => c.service === "nextcloud")?.connected;
   return (
     <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      {views.map(({ key, label, icon: Icon }) => (
+      {nc !== false && views.map(({ key, label, icon: Icon }) => (
         <Link
           key={key}
           to={key === "all" ? "/files" : `/files?view=${key}`}
@@ -126,6 +154,19 @@ function ViewChips({ current }: { current: View }) {
           {t(label)}
         </Link>
       ))}
+      {(drives.data ?? []).map((d) => (
+        <Link
+          key={d.id}
+          to={`/drives/${d.id}`}
+          className={cn(
+            "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13.5px] font-semibold transition",
+            drive === d.id ? "border-transparent bg-fg text-bg" : "border-line bg-surface text-muted hover:text-fg",
+          )}
+        >
+          <HardDrive className="size-4" style={{ color: drive === d.id ? undefined : driveColor(d.kind) }} />
+          {d.name}
+        </Link>
+      ))}
     </div>
   );
 }
@@ -134,10 +175,12 @@ function ViewChips({ current }: { current: View }) {
 
 type Controller = ReturnType<typeof useFileController>;
 
-function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
+function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive?: Drive }) {
   const { t, locale } = useT();
   const navigate = useNavigate();
-  const folder = useFolder(path);
+  const folder = useFolder(path, true, drive?.id);
+  const shortcuts = useShortcuts();
+  const pinned = shortcuts.find({ kind: "folder", target: path, drive: drive?.id });
   const { upload } = useUploads();
   const desktop = useIsDesktop();
   // Separate view preference per device type: the table on the desktop, tiles on the phone.
@@ -228,11 +271,12 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const global = useFileSearch(filter.trim());
+  const global = useFileSearch(drive ? "" : filter.trim());
   const globalHits = (global.data ?? []).filter((g) => !items.some((i) => i.path === g.path));
 
   const crumbs = path.split("/").filter(Boolean);
-  const title = crumbs.length ? crumbs[crumbs.length - 1] : t("nav.files");
+  const rootLabel = drive ? drive.name : t("nav.files");
+  const title = crumbs.length ? crumbs[crumbs.length - 1] : rootLabel;
   const fileCount = folder.data?.items.filter((i) => i.type === "file").length ?? 0;
   const dirCount = folder.data?.items.filter((i) => i.type === "dir").length ?? 0;
 
@@ -253,7 +297,7 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
-        upload(Array.from(e.dataTransfer.files), path);
+        upload(Array.from(e.dataTransfer.files), path, drive?.id);
       }}
     >
       <input
@@ -262,20 +306,20 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
         multiple
         hidden
         onChange={(e) => {
-          upload(Array.from(e.target.files ?? []), path);
+          upload(Array.from(e.target.files ?? []), path, drive?.id);
           e.target.value = "";
         }}
       />
 
       {/* Breadcrumbs */}
       <nav className="no-scrollbar mb-2 flex items-center gap-1 overflow-x-auto text-[13.5px] font-medium whitespace-nowrap text-subtle" aria-label="breadcrumb">
-        <CrumbLink to="/" onDropPaths={desktop ? dropInto : undefined}>
-          {t("nav.files")}
+        <CrumbLink to="/" drive={drive?.id} current={crumbs.length === 0} onDropPaths={desktop ? dropInto : undefined}>
+          {rootLabel}
         </CrumbLink>
         {crumbs.map((c, i) => (
           <span key={i} className="flex items-center gap-1">
             <ChevronRight className="size-3.5" />
-            <CrumbLink to={"/" + crumbs.slice(0, i + 1).join("/")} current={i === crumbs.length - 1} onDropPaths={desktop ? dropInto : undefined}>
+            <CrumbLink to={"/" + crumbs.slice(0, i + 1).join("/")} drive={drive?.id} current={i === crumbs.length - 1} onDropPaths={desktop ? dropInto : undefined}>
               {c}
             </CrumbLink>
           </span>
@@ -285,8 +329,20 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
       {/* Title + toolbar */}
       <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 animate-fade-up" key={location.pathname}>
-          <div className="mb-3 h-1 w-7 rounded-full" style={{ background: serviceColor.nextcloud }} />
-          <h1 className="truncate font-display text-[32px] leading-tight font-extrabold tracking-tight md:text-[40px]">{title}</h1>
+          <div className="mb-3 h-1 w-7 rounded-full" style={{ background: drive ? driveColor(drive.kind) : serviceColor.nextcloud }} />
+          <div className="flex items-center gap-2">
+            <h1 className="truncate font-display text-[32px] leading-tight font-extrabold tracking-tight md:text-[40px]">{title}</h1>
+            <button
+              onClick={() =>
+                pinned ? shortcuts.remove(pinned.id) : shortcuts.add([{ kind: "folder", target: path, drive: drive?.id, label: title }])
+              }
+              className={cn("shrink-0 rounded-xl p-2 transition hover:bg-surface-2", pinned ? "text-accent" : "text-subtle hover:text-fg")}
+              title={pinned ? t("sidebar.unpin") : t("sidebar.pin")}
+              aria-label={pinned ? t("sidebar.unpin") : t("sidebar.pin")}
+            >
+              {pinned ? <PinOff className="size-5" /> : <Pin className="size-5" />}
+            </button>
+          </div>
           <p className="mt-1 text-[14px] text-muted">
             {folder.isLoading
               ? t("common.loading")
@@ -349,7 +405,7 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
       ) : folder.isLoading ? (
         <Skeleton mode={mode} />
       ) : items.length === 0 && !filter ? (
-        <EmptyFolder onUpload={pickFiles} onFolder={() => ctl.newFolder(path)} />
+        <EmptyFolder onUpload={pickFiles} onFolder={() => ctl.newFolder(path, drive?.id)} />
       ) : (
         <>
           {desktop && selected.size > 0 && (
@@ -377,7 +433,7 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
         <SelectionBar count={selected.size} actions={ctl.bulkActions(selectedEntries, clearSelection)} onClear={clearSelection} onAll={selection.toggleAll} />
       )}
 
-      {filter.trim().length >= 2 && (
+      {!drive && filter.trim().length >= 2 && (
         <div className="mt-8">
           <h2 className="mb-3 px-1 text-[13px] font-bold tracking-[0.08em] text-subtle uppercase">{t("files.everywhere")}</h2>
           {global.isLoading ? (
@@ -418,8 +474,8 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
       <Modal open={newOpen} onClose={() => setNewOpen(false)} title={t("files.new")}>
         <div className="grid grid-cols-2 gap-3">
           <NewTile icon={<Upload className="size-6" />} label={t("files.upload")} onClick={() => (setNewOpen(false), pickFiles())} />
-          <NewTile icon={<FolderPlus className="size-6" />} label={t("files.newFolder")} onClick={() => (setNewOpen(false), ctl.newFolder(path))} />
-          {ctl.officeEnabled && (
+          <NewTile icon={<FolderPlus className="size-6" />} label={t("files.newFolder")} onClick={() => (setNewOpen(false), ctl.newFolder(path, drive?.id))} />
+          {ctl.officeEnabled && !drive && (
             <>
               <NewTile icon={<FileText className="size-6 text-[#3b82f6]" />} label={t("office.new.docx")} onClick={() => (setNewOpen(false), ctl.newDocument(path, "docx"))} />
               <NewTile icon={<FileSpreadsheet className="size-6 text-[#16a34a]" />} label={t("office.new.xlsx")} onClick={() => (setNewOpen(false), ctl.newDocument(path, "xlsx"))} />
@@ -433,11 +489,23 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
 }
 
 /** Breadcrumb that also accepts dragged items (desktop). */
-function CrumbLink({ to, current, onDropPaths, children }: { to: string; current?: boolean; onDropPaths?: (paths: string[], target: { path: string }) => void; children: ReactNode }) {
+function CrumbLink({
+  to,
+  drive,
+  current,
+  onDropPaths,
+  children,
+}: {
+  to: string;
+  drive?: string;
+  current?: boolean;
+  onDropPaths?: (paths: string[], target: { path: string }) => void;
+  children: ReactNode;
+}) {
   const [over, setOver] = useState(false);
   return (
     <Link
-      to={folderRoute(to)}
+      to={folderRoute(to, drive)}
       className={cn("rounded-md px-1 hover:text-fg", current && "text-fg", over && "bg-accent-soft text-accent")}
       onDragOver={(e) => {
         if (!onDropPaths || current || !e.dataTransfer.types.includes(DRAG_TYPE)) return;

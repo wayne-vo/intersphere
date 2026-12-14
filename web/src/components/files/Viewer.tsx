@@ -8,6 +8,8 @@ import { useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
 import { PdfView } from "@/components/PdfView";
 import { Button, Spinner, cn } from "@/components/ui";
+import { PrintButton } from "@/components/PrintButton";
+import { printKindOf } from "@/lib/print";
 import { FileTile } from "./FileThumb";
 
 export interface ViewerActions {
@@ -101,17 +103,20 @@ export function Viewer({
             {items.length > 1 && ` · ${index + 1}/${items.length}`}
           </div>
         </div>
-        {actions.onFavorite && (
+        {actions.onFavorite && !entry.drive && (
           <button onClick={() => actions.onFavorite!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.favorite")}>
             <Star className={cn("size-5", entry.favorite && "fill-amber-400 text-amber-400")} />
           </button>
         )}
-        {actions.onShare && (
+        {actions.onShare && !entry.drive && (
           <button onClick={() => actions.onShare!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.share")}>
             <Share2 className="size-5" />
           </button>
         )}
-        <button onClick={() => download({ url: downloadUrl(entry.path), name: entry.name })} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
+        {printKindOf(kind) && (
+          <PrintButton url={downloadUrl(entry.path, true, entry.drive)} kind={printKindOf(kind)!} title={entry.name} className="rounded-full p-2 hover:bg-white/10" />
+        )}
+        <button onClick={() => download({ url: downloadUrl(entry.path, false, entry.drive), name: entry.name })} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
           <Download className="size-5" />
         </button>
         {actions.onDetails && (
@@ -164,16 +169,16 @@ function Content({ entry, actions }: { entry: FileEntry; actions: ViewerActions 
 
   if (kind === "image") return <ImageView entry={entry} />;
   if (kind === "video")
-    return <video src={downloadUrl(entry.path, true)} controls playsInline autoPlay className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />;
+    return <video src={downloadUrl(entry.path, true, entry.drive)} controls playsInline autoPlay className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />;
   if (kind === "audio")
     return (
       <div className="w-full max-w-md px-6" onClick={(e) => e.stopPropagation()}>
         <FileTile entry={entry} className="mb-6 rounded-3xl" />
-        <audio src={downloadUrl(entry.path, true)} controls autoPlay className="w-full" />
+        <audio src={downloadUrl(entry.path, true, entry.drive)} controls autoPlay className="w-full" />
       </div>
     );
   if (kind === "pdf")
-    return <PdfView url={downloadUrl(entry.path, true)} className="absolute inset-0 overflow-y-auto pt-20 pb-[env(safe-area-inset-bottom)]" />;
+    return <PdfView url={downloadUrl(entry.path, true, entry.drive)} className="absolute inset-0 overflow-y-auto pt-20 pb-[env(safe-area-inset-bottom)]" />;
   if (kind === "text" || kind === "markdown") return <TextView entry={entry} />;
 
   // Office documents and everything else.
@@ -183,12 +188,12 @@ function Content({ entry, actions }: { entry: FileEntry; actions: ViewerActions 
       <FileTile entry={entry} className="max-w-[220px] rounded-3xl" />
       <p className="text-[14px] text-white/70">{office ? t("files.officeHint") : t("files.noPreview")}</p>
       <div className="flex flex-wrap justify-center gap-2">
-        {office && actions.onOpenOffice && (
+        {office && !entry.drive && actions.onOpenOffice && (
           <Button variant="primary" icon={<ExternalLink className="size-4" />} onClick={() => actions.onOpenOffice!(entry)}>
             {t("common.open")}
           </Button>
         )}
-        <Button icon={<Download className="size-4" />} onClick={() => download({ url: downloadUrl(entry.path), name: entry.name })}>
+        <Button icon={<Download className="size-4" />} onClick={() => download({ url: downloadUrl(entry.path, false, entry.drive), name: entry.name })}>
           {t("files.download")}
         </Button>
       </div>
@@ -199,7 +204,7 @@ function Content({ entry, actions }: { entry: FileEntry; actions: ViewerActions 
 function ImageView({ entry }: { entry: FileEntry }) {
   // Large server-side preview first (fast, converts HEIC etc.), the original as fallback.
   const preview = entry.hasPreview ? previewUrl(entry, 2048, false) : null;
-  const [src, setSrc] = useState(preview ?? downloadUrl(entry.path, true));
+  const [src, setSrc] = useState(preview ?? downloadUrl(entry.path, true, entry.drive));
   const [loaded, setLoaded] = useState(false);
   return (
     <>
@@ -208,7 +213,7 @@ function ImageView({ entry }: { entry: FileEntry }) {
         src={src}
         alt={entry.name}
         onLoad={() => setLoaded(true)}
-        onError={() => src !== downloadUrl(entry.path, true) && setSrc(downloadUrl(entry.path, true))}
+        onError={() => src !== downloadUrl(entry.path, true, entry.drive) && setSrc(downloadUrl(entry.path, true, entry.drive))}
         className={cn("max-h-full max-w-full object-contain transition-opacity select-none", loaded ? "opacity-100" : "opacity-0")}
         draggable={false}
       />
@@ -220,9 +225,9 @@ function TextView({ entry }: { entry: FileEntry }) {
   const { t } = useT();
   const tooBig = entry.size > 2 * 1024 * 1024;
   const q = useQuery({
-    queryKey: ["files", "text", entry.path, entry.etag],
+    queryKey: ["files", "text", entry.drive ?? "", entry.path, entry.etag],
     queryFn: async () => {
-      const r = await fetch(downloadUrl(entry.path, true));
+      const r = await fetch(downloadUrl(entry.path, true, entry.drive));
       if (!r.ok) throw new Error(String(r.status));
       return r.text();
     },

@@ -15,6 +15,14 @@ async function requirePassword(user: UserRow, password: string) {
   }
 }
 
+/** JPEG, PNG or WebP by magic bytes – never trust the content-type header. */
+function imageMime(b: Buffer): string | null {
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "image/png";
+  if (b.length > 12 && b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WEBP") return "image/webp";
+  return null;
+}
+
 function reloadUser(id: string) {
   return db.prepare("SELECT * FROM users WHERE id = ?").get(id) as unknown as UserRow;
 }
@@ -126,6 +134,28 @@ export const meRoutes = new Hono<AppEnv>()
     await requirePassword(user, body.password);
     if (!verifySecondFactor(reloadUser(user.id), body.code)) throw new HTTPException(400, { message: "invalid_code" });
     disableTwoFactor(user.id);
+    return c.json({ ok: true });
+  })
+
+  // ---- Profile picture ------------------------------------------------------------
+  /** The client crops and scales the picture; we only check that it really is an image. */
+  .put("/avatar", async (c) => {
+    const user = c.get("user");
+    const buf = Buffer.from(await c.req.arrayBuffer());
+    if (buf.length === 0 || buf.length > 3 * 1024 * 1024) throw new HTTPException(400, { message: "invalid_image" });
+    const mime = imageMime(buf);
+    if (!mime) throw new HTTPException(400, { message: "invalid_image" });
+    const ts = now();
+    db.prepare(
+      "INSERT INTO avatars (user_id, mime, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET mime = excluded.mime, data = excluded.data, updated_at = excluded.updated_at",
+    ).run(user.id, mime, buf, ts);
+    db.prepare("UPDATE users SET avatar_version = ?, updated_at = ? WHERE id = ?").run(ts, ts, user.id);
+    return c.json({ ok: true, avatar: ts });
+  })
+  .delete("/avatar", (c) => {
+    const user = c.get("user");
+    db.prepare("DELETE FROM avatars WHERE user_id = ?").run(user.id);
+    db.prepare("UPDATE users SET avatar_version = 0, updated_at = ? WHERE id = ?").run(now(), user.id);
     return c.json({ ok: true });
   })
 

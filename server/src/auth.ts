@@ -24,6 +24,7 @@ export interface UserRow {
   totp_pending_enc: string | null;
   totp_last_step: number;
   prefs: string;
+  avatar_version: number;
 }
 
 export interface PublicUser {
@@ -36,6 +37,8 @@ export interface PublicUser {
   disabled: boolean;
   createdAt: number;
   twoFactor: boolean;
+  /** 0 = no picture; otherwise a cache-busting version for /api/avatars/:id. */
+  avatar: number;
 }
 
 export function toPublicUser(row: UserRow): PublicUser {
@@ -49,6 +52,7 @@ export function toPublicUser(row: UserRow): PublicUser {
     disabled: row.disabled === 1,
     createdAt: row.created_at,
     twoFactor: !!row.totp_enc,
+    avatar: row.avatar_version ?? 0,
   };
 }
 
