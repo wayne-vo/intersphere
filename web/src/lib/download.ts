@@ -35,12 +35,15 @@ export function needsShareSheet() {
 
 // ---- Status shown by <DownloadStatus /> ---------------------------------------
 
+/** Why the share sheet opens: saving a file, or printing it (iOS has "Print" in the share sheet). */
+export type SharePurpose = "save" | "print";
+
 export type DownloadState =
   | { kind: "idle" }
-  | { kind: "loading"; label: string }
+  | { kind: "loading"; label: string; purpose: SharePurpose }
   /** The share sheet needs a fresh tap after a long fetch. */
-  | { kind: "ready"; files: File[] }
-  | { kind: "error"; label: string };
+  | { kind: "ready"; files: File[]; purpose: SharePurpose }
+  | { kind: "error"; label: string; purpose: SharePurpose };
 
 let state: DownloadState = { kind: "idle" };
 const listeners = new Set<() => void>();
@@ -85,9 +88,17 @@ function viaLinks(list: DownloadItem[]) {
   );
 }
 
-async function viaShareSheet(list: DownloadItem[]) {
+/**
+ * Printing on iPhone/iPad: window.print() does nothing in a home-screen app and is blocked in Safari
+ * when it does not come straight from a tap. The share sheet has "Print" (AirPrint) – hand the file there.
+ */
+export function shareToPrint(item: DownloadItem) {
+  void viaShareSheet([item], "print");
+}
+
+async function viaShareSheet(list: DownloadItem[], purpose: SharePurpose = "save") {
   const label = list.length === 1 ? (list[0].name ?? "") : String(list.length);
-  set({ kind: "loading", label });
+  set({ kind: "loading", label, purpose });
   let files: File[];
   try {
     files = await Promise.all(list.map(fetchFile));
@@ -96,7 +107,7 @@ async function viaShareSheet(list: DownloadItem[]) {
       // Too big to hold in memory: a separate browser sheet that has a "Done" button.
       set({ kind: "idle" });
       list.forEach((it) => window.open(it.url, "_blank", "noopener"));
-    } else set({ kind: "error", label });
+    } else set({ kind: "error", label, purpose });
     return;
   }
   if (!navigator.canShare?.({ files })) {
@@ -105,11 +116,11 @@ async function viaShareSheet(list: DownloadItem[]) {
     list.forEach((it) => window.open(it.url, "_blank", "noopener"));
     return;
   }
-  await shareFiles(files);
+  await shareFiles(files, purpose);
 }
 
 /** Called from the "Save" button when the first attempt lost the tap. */
-export async function shareFiles(files: File[]) {
+export async function shareFiles(files: File[], purpose: SharePurpose = "save") {
   try {
     await navigator.share({ files });
     set({ kind: "idle" });
@@ -117,8 +128,8 @@ export async function shareFiles(files: File[]) {
     const name = (err as DOMException)?.name;
     if (name === "AbortError") set({ kind: "idle" });
     // The tap that started the download has expired while loading – ask for another.
-    else if (name === "NotAllowedError") set({ kind: "ready", files });
-    else set({ kind: "error", label: files[0]?.name ?? "" });
+    else if (name === "NotAllowedError") set({ kind: "ready", files, purpose });
+    else set({ kind: "error", label: files[0]?.name ?? "", purpose });
   }
 }
 
