@@ -200,7 +200,7 @@ function DocumentsInner() {
 
       <button
         onClick={() => fileInput.current?.click()}
-        className="fixed right-5 bottom-[calc(env(safe-area-inset-bottom)+6.4rem)] z-20 flex size-14 items-center justify-center rounded-full text-white shadow-[0_14px_30px_-10px_var(--svc-paperless)] active:scale-95 md:hidden"
+        className="fixed right-5 bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-20 flex size-14 items-center justify-center rounded-full text-white shadow-[0_14px_30px_-10px_var(--svc-paperless)] active:scale-95 md:hidden"
         style={{ background: `linear-gradient(135deg, color-mix(in oklab, ${serviceColor.paperless} 75%, white), ${serviceColor.paperless})` }}
         aria-label={t("documents.upload")}
       >

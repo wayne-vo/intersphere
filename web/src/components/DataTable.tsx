@@ -229,3 +229,40 @@ function ColumnPicker<T>({ table }: { table: TableColumns<T> }) {
     </>
   );
 }
+
+/**
+ * Phone version of the table head: no column picker, just the sort keys as tappable labels.
+ * The first option sits on the left (the name column), the rest on the right.
+ */
+export function MobileSortHead({
+  options,
+  sort,
+}: {
+  options: { key: string; label: string }[];
+  sort: { key: string; dir: 1 | -1; onSort: (key: string) => void };
+}) {
+  const [first, ...rest] = options;
+  const btn = (o: { key: string; label: string }) => {
+    const active = sort.key === o.key;
+    return (
+      <button
+        key={o.key}
+        onClick={() => sort.onSort(o.key)}
+        aria-pressed={active}
+        className={cn(
+          "flex h-full items-center gap-1 px-2 text-[12.5px] font-semibold transition",
+          active ? "text-accent" : "text-subtle active:text-fg",
+        )}
+      >
+        {o.label}
+        {active && (sort.dir === 1 ? <ArrowUp className="size-3.5 shrink-0" /> : <ArrowDown className="size-3.5 shrink-0" />)}
+      </button>
+    );
+  };
+  return (
+    <div className="flex h-10 items-center justify-between border-b border-line bg-surface-2/60 px-1.5">
+      {first && btn(first)}
+      <div className="flex h-full items-center">{rest.map(btn)}</div>
+    </div>
+  );
+}

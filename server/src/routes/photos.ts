@@ -63,7 +63,8 @@ export const photoRoutes = new Hono<AppEnv>()
 
   .get("/assets/:id", async (c) => c.json(await immich.assetInfo(ctxFor(c), uuid.parse(c.req.param("id")))))
   .get("/assets/:id/thumb", (c) => {
-    const size = c.req.query("size") === "preview" ? "preview" : "thumbnail";
+    const asked = c.req.query("size");
+    const size = asked === "preview" || asked === "fullsize" ? asked : "thumbnail";
     return relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/thumbnail?size=${size}`, "private, max-age=2592000, immutable");
   })
   .get("/assets/:id/original", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/original`, "private, no-cache", true))

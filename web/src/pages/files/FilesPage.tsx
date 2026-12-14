@@ -370,7 +370,7 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
               </button>
             )}
           </label>
-          {(!desktop || mode === "grid") && <SortButton sort={sort} dir={dir} onChange={(s, d) => (setSort(s), setDir(d))} />}
+          {mode === "grid" && <SortButton sort={sort} dir={dir} onChange={(s, d) => (setSort(s), setDir(d))} />}
           {!desktop && (
             <button
               onClick={() => (selection.active ? clearSelection() : setSelectMode(true))}
@@ -456,7 +456,7 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
       <button
         hidden={selection.active}
         onClick={() => setNewOpen(true)}
-        className="fixed right-5 bottom-[calc(env(safe-area-inset-bottom)+6.4rem)] z-20 flex size-14 items-center justify-center rounded-full bg-accent-gradient text-white shadow-[0_14px_30px_-10px_var(--accent)] active:scale-95 md:hidden"
+        className="fixed right-5 bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-20 flex size-14 items-center justify-center rounded-full bg-accent-gradient text-white shadow-[0_14px_30px_-10px_var(--accent)] active:scale-95 md:hidden"
         aria-label={t("files.new")}
       >
         <Plus className="size-7" />
@@ -566,7 +566,7 @@ function SelectionBar({
     );
   }
   return (
-    <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+5.6rem)] z-30 mx-auto max-w-lg rounded-3xl border border-line glass p-2 shadow-float animate-fade-up">
+    <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-30 mx-auto max-w-lg rounded-3xl border border-line glass p-2 shadow-float animate-fade-up">
       <div className="flex items-center justify-between px-2 pb-1.5 text-[13px]">
         <button onClick={onAll} className="font-semibold text-accent">
           {t("files.selectAll")}

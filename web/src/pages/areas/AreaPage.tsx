@@ -13,7 +13,7 @@ import { PinButton } from "@/components/PinButton";
 import { useAreaSubtitle } from "@/components/areas/useAreaSubtitle";
 import { FileIcon } from "@/components/files/FileThumb";
 import { useIsDesktop } from "@/components/files/FileCollection";
-import { dash, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
+import { dash, MobileSortHead, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
 import { TagPill } from "@/pages/documents/DocumentsPage";
 import { useFileController } from "@/components/files/useFileController";
 import { ServiceIcon } from "@/components/ServiceIcon";
@@ -70,6 +70,16 @@ export function AreaPage() {
     dated.sort((a, b) => ("date" in b ? b.date : 0) - ("date" in a ? a.date : 0));
     return [...out, ...dated];
   }, [hasFiles, hasDocs, folder.data, docs.data, filter, locale]);
+  const areaSort = {
+    key: sortKey,
+    dir: sortDir,
+    onSort: (k: string) => (k === sortKey ? setSortDir(sortDir === 1 ? -1 : 1) : (setSortKey(k), setSortDir(k === "name" || k === "corr" || k === "source" ? 1 : -1))),
+  };
+  // The phone list sorts the same way as the table (the table sorts on its own).
+  const phoneItems = useMemo(
+    () => (desktop ? items : sortItems(items, { key: sortKey, dir: sortDir }, locale, (id) => (id ? meta.data?.correspondents.find((c) => c.id === id)?.name : undefined))),
+    [desktop, items, sortKey, sortDir, locale, meta.data],
+  );
 
   if (areas.isLoading) return <Spinner />;
   if (!area) {
@@ -156,55 +166,60 @@ export function AreaPage() {
             <AreaTable
               items={items}
               tagId={tagId}
-              sort={{
-                key: sortKey,
-                dir: sortDir,
-                onSort: (k) => (k === sortKey ? setSortDir(sortDir === 1 ? -1 : 1) : (setSortKey(k), setSortDir(k === "name" || k === "corr" || k === "source" ? 1 : -1))),
-              }}
+              sort={areaSort}
               onOpen={(it) =>
                 it.kind === "doc" ? navigate(`/documents/${it.doc.id}`) : it.kind === "folder" ? navigate(folderRoute(it.entry.path)) : ctl.open(it.entry, fileList)
               }
             />
           ) : (
-            <ul className="divide-y divide-line">
-              {items.map((it) => {
-                if (it.kind === "doc") {
-                  const d = it.doc;
+            <>
+              <MobileSortHead
+                options={[
+                  { key: "name", label: t("files.sortName") },
+                  { key: "date", label: t("table.date") },
+                ]}
+                sort={areaSort}
+              />
+              <ul className="divide-y divide-line">
+                {phoneItems.map((it) => {
+                  if (it.kind === "doc") {
+                    const d = it.doc;
+                    return (
+                      <li key={it.key}>
+                        <Link to={`/documents/${d.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2">
+                          <span className="relative h-12 w-10 shrink-0 overflow-hidden rounded-lg border border-line bg-surface-2">
+                            <img src={thumbUrl(d.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />
+                          </span>
+                          <Row
+                            title={d.title}
+                            sub={[correspondent(d.correspondent), d.created && new Date(d.created).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" })]
+                              .filter(Boolean)
+                              .join(" · ")}
+                            service="paperless"
+                          />
+                        </Link>
+                      </li>
+                    );
+                  }
+                  const e = it.entry;
+                  const sub =
+                    it.kind === "folder"
+                      ? formatBytes(e.size, locale)
+                      : [new Date(e.mtime).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }), formatBytes(e.size, locale)].join(" · ");
                   return (
                     <li key={it.key}>
-                      <Link to={`/documents/${d.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-surface-2">
-                        <span className="relative h-12 w-10 shrink-0 overflow-hidden rounded-lg border border-line bg-surface-2">
-                          <img src={thumbUrl(d.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />
-                        </span>
-                        <Row
-                          title={d.title}
-                          sub={[correspondent(d.correspondent), d.created && new Date(d.created).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" })]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          service="paperless"
-                        />
-                      </Link>
+                      <button
+                        onClick={() => (it.kind === "folder" ? navigate(folderRoute(e.path)) : ctl.open(e, fileList))}
+                        className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-2"
+                      >
+                        <FileIcon entry={e} className="h-12 w-10" />
+                        <Row title={e.name} sub={sub} service="nextcloud" />
+                      </button>
                     </li>
                   );
-                }
-                const e = it.entry;
-                const sub =
-                  it.kind === "folder"
-                    ? formatBytes(e.size, locale)
-                    : [new Date(e.mtime).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }), formatBytes(e.size, locale)].join(" · ");
-                return (
-                  <li key={it.key}>
-                    <button
-                      onClick={() => (it.kind === "folder" ? navigate(folderRoute(e.path)) : ctl.open(e, fileList))}
-                      className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-surface-2"
-                    >
-                      <FileIcon entry={e} className="h-12 w-10" />
-                      <Row title={e.name} sub={sub} service="nextcloud" />
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
+                })}
+              </ul>
+            </>
           )}
           {hasDocs && filter !== "files" && docs.hasNextPage && (
             <div className="border-t border-line p-3 text-center">
@@ -259,6 +274,37 @@ function itemName(it: Item) {
 }
 function itemDate(it: Item) {
   return it.kind === "doc" ? Date.parse(it.doc.created) || 0 : it.entry.mtime;
+}
+
+/** Folders stay on top; everything else follows the chosen column. Shared by the table and the phone list. */
+function sortItems(items: Item[], sort: { key: string; dir: 1 | -1 }, locale: string, corr: (id: number | null) => string | undefined) {
+  const folders = items.filter((i) => i.kind === "folder");
+  const rest = items.filter((i) => i.kind !== "folder");
+  if (sort.key === "name") folders.sort((a, b) => itemName(a).localeCompare(itemName(b), locale, { numeric: true }) * sort.dir);
+  const val = (it: Item): string | number => {
+    switch (sort.key) {
+      case "name":
+        return itemName(it).toLocaleLowerCase(locale);
+      case "corr":
+        return (it.kind === "doc" && corr(it.doc.correspondent)?.toLocaleLowerCase(locale)) || "\uffff";
+      case "added":
+        return it.kind === "doc" ? Date.parse(it.doc.added) || 0 : 0;
+      case "size":
+        return it.kind === "doc" ? -1 : it.entry.size;
+      case "source":
+        return it.kind;
+      default:
+        return itemDate(it);
+    }
+  };
+  const collator = new Intl.Collator(locale, { numeric: true, sensitivity: "base" });
+  rest.sort((a, b) => {
+    const x = val(a);
+    const y = val(b);
+    const c = typeof x === "string" && typeof y === "string" ? collator.compare(x, y) : x < y ? -1 : x > y ? 1 : 0;
+    return c * sort.dir;
+  });
+  return [...folders, ...rest];
 }
 
 function AreaTable({
@@ -331,32 +377,7 @@ function AreaTable({
   ];
   const table = useTableColumns("area", defs);
 
-  const sorted = useMemo(() => {
-    const folders = items.filter((i) => i.kind === "folder");
-    const rest = items.filter((i) => i.kind !== "folder");
-    const val = (it: Item): string | number => {
-      switch (sort.key) {
-        case "name":
-          return itemName(it).toLocaleLowerCase(locale);
-        case "corr":
-          return (it.kind === "doc" && corr(it.doc.correspondent)?.toLocaleLowerCase(locale)) || "\uffff";
-        case "added":
-          return it.kind === "doc" ? Date.parse(it.doc.added) || 0 : 0;
-        case "size":
-          return it.kind === "doc" ? -1 : it.entry.size;
-        case "source":
-          return it.kind;
-        default:
-          return itemDate(it);
-      }
-    };
-    rest.sort((a, b) => {
-      const x = val(a);
-      const y = val(b);
-      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
-    });
-    return [...folders, ...rest];
-  }, [items, sort.key, sort.dir, locale, meta.data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sorted = useMemo(() => sortItems(items, sort, locale, corr), [items, sort.key, sort.dir, locale, meta.data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div>
