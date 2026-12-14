@@ -36,7 +36,7 @@ export function needsShareSheet() {
 // ---- Status shown by <DownloadStatus /> ---------------------------------------
 
 /** Why the share sheet opens: saving a file, or printing it (iOS has "Print" in the share sheet). */
-export type SharePurpose = "save" | "print";
+export type SharePurpose = "save" | "print" | "share";
 
 export type DownloadState =
   | { kind: "idle" }
@@ -94,6 +94,11 @@ function viaLinks(list: DownloadItem[]) {
  */
 export function shareToPrint(item: DownloadItem) {
   void viaShareSheet([item], "print");
+}
+
+/** iPhone/iPad "Share" button: the file in the share sheet (Print, Save to Files, Messages, …). */
+export function shareFile(item: DownloadItem) {
+  void viaShareSheet([item], "share");
 }
 
 async function viaShareSheet(list: DownloadItem[], purpose: SharePurpose = "save") {

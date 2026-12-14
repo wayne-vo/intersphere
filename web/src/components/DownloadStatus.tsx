@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { AlertCircle, Download, Loader2, Printer, X } from "lucide-react";
+import { AlertCircle, Download, Loader2, Printer, Share, X } from "lucide-react";
 import { dismissDownload, shareFiles, useDownloadState } from "@/lib/download";
 import { useT } from "@/lib/i18n";
 import { Button } from "./ui";
@@ -15,22 +15,22 @@ export function DownloadStatus() {
         {s.kind === "loading" && (
           <>
             <Loader2 className="size-5 shrink-0 animate-spin text-accent" />
-            <div className="min-w-0 flex-1 truncate text-sm">{t(s.purpose === "print" ? "print.preparing" : "download.loading")}</div>
+            <div className="min-w-0 flex-1 truncate text-sm">{t(s.purpose === "print" ? "print.preparing" : s.purpose === "share" ? "print.sharePreparing" : "download.loading")}</div>
           </>
         )}
         {s.kind === "ready" && (
           <>
-            {s.purpose === "print" ? <Printer className="size-5 shrink-0 text-accent" /> : <Download className="size-5 shrink-0 text-accent" />}
-            <div className="min-w-0 flex-1 truncate text-sm">{t(s.purpose === "print" ? "print.ready" : "download.ready")}</div>
+            {s.purpose === "print" ? <Printer className="size-5 shrink-0 text-accent" /> : s.purpose === "share" ? <Share className="size-5 shrink-0 text-accent" /> : <Download className="size-5 shrink-0 text-accent" />}
+            <div className="min-w-0 flex-1 truncate text-sm">{t(s.purpose === "print" ? "print.ready" : s.purpose === "share" ? "print.shareReady" : "download.ready")}</div>
             <Button size="sm" variant="primary" onClick={() => void shareFiles(s.files, s.purpose)}>
-              {t(s.purpose === "print" ? "print.print" : "download.save")}
+              {t(s.purpose === "print" ? "print.print" : s.purpose === "share" ? "print.share" : "download.save")}
             </Button>
           </>
         )}
         {s.kind === "error" && (
           <>
             <AlertCircle className="size-5 shrink-0 text-danger" />
-            <div className="min-w-0 flex-1 text-sm">{t(s.purpose === "print" ? "print.failed" : "download.failed")}</div>
+            <div className="min-w-0 flex-1 text-sm">{t(s.purpose === "print" ? "print.failed" : s.purpose === "share" ? "print.shareFailed" : "download.failed")}</div>
           </>
         )}
         {s.kind !== "loading" && (
