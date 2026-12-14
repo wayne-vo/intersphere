@@ -1,0 +1,84 @@
+import fs from "node:fs";
+import path from "node:path";
+import { serve } from "@hono/node-server";
+import { serveStatic } from "@hono/node-server/serve-static";
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { secureHeaders } from "hono/secure-headers";
+import { ZodError } from "zod";
+import { config } from "./config.js";
+import "./db.js";
+import { csrfGuard, loadSession, type AppEnv } from "./auth.js";
+import { ServiceError } from "./services/http.js";
+import { authRoutes } from "./routes/auth.js";
+import { meRoutes } from "./routes/me.js";
+import { adminRoutes } from "./routes/admin.js";
+import { connectionRoutes } from "./routes/connections.js";
+import { dashboardRoutes } from "./routes/dashboard.js";
+
+const app = new Hono<AppEnv>();
+
+app.use(
+  "*",
+  secureHeaders({
+    // The office editor (later) is embedded from the document server, so framing rules live per route.
+    xFrameOptions: "SAMEORIGIN",
+    referrerPolicy: "same-origin",
+    crossOriginResourcePolicy: false,
+    crossOriginOpenerPolicy: false,
+  }),
+);
+
+const api = new Hono<AppEnv>()
+  .use(csrfGuard)
+  .use(loadSession)
+  .get("/health", (c) => c.json({ ok: true, version: config.version }))
+  .route("/auth", authRoutes)
+  .route("/me", meRoutes)
+  .route("/admin", adminRoutes)
+  .route("/connections", connectionRoutes)
+  .route("/dashboard", dashboardRoutes);
+
+api.notFound((c) => c.json({ error: "not_found" }, 404));
+
+app.route("/api", api);
+
+app.onError((err, c) => {
+  if (err instanceof HTTPException) return c.json({ error: err.message }, err.status);
+  if (err instanceof ZodError) {
+    return c.json({ error: "validation", issues: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })) }, 400);
+  }
+  if (err instanceof ServiceError) {
+    // Upstream problems are reported as 502 so the client never confuses them with its own session.
+    return c.json({ error: err.code, service: err.service, detail: err.message }, 502);
+  }
+  if (err instanceof SyntaxError) return c.json({ error: "invalid_json" }, 400);
+  console.error("[nexdesk]", err);
+  return c.json({ error: "internal" }, 500);
+});
+
+// ---- Web app -------------------------------------------------------------
+const indexFile = path.join(config.webDir, "index.html");
+if (fs.existsSync(indexFile)) {
+  const rel = path.relative(process.cwd(), config.webDir) || ".";
+  app.use(
+    "/assets/*",
+    serveStatic({
+      root: rel,
+      onFound: (_p, c) => c.header("cache-control", "public, max-age=31536000, immutable"),
+    }),
+  );
+  app.use("*", serveStatic({ root: rel, onFound: (_p, c) => c.header("cache-control", "no-cache") }));
+  // SPA fallback.
+  app.get("*", (c) => {
+    c.header("cache-control", "no-cache");
+    return c.html(fs.readFileSync(indexFile, "utf8"));
+  });
+} else {
+  console.warn(`[nexdesk] Web build not found at ${config.webDir} – serving API only.`);
+}
+
+serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
+  console.log(`[nexdesk] ${config.version} listening on http://${info.address}:${info.port}`);
+  if (!config.publicUrl) console.warn("[nexdesk] PUBLIC_URL is not set. Set it to the address users open NexDesk at.");
+});
