@@ -118,6 +118,12 @@ export async function buckets(ctx: Ctx) {
   return res.map((b) => ({ bucket: b.timeBucket, count: b.count }));
 }
 
+function localTime(utc: string, offsetHours: number | undefined) {
+  const ts = Date.parse(utc);
+  if (!offsetHours || !Number.isFinite(ts)) return utc;
+  return new Date(ts + offsetHours * 3600_000).toISOString();
+}
+
 /**
  * Assets of one month. Immich ≥ 1.134 answers with column arrays, older versions with objects.
  */
@@ -140,7 +146,8 @@ export async function bucket(ctx: Ctx, timeBucket: string): Promise<Asset[]> {
     id,
     type: c.isImage[i] ? "IMAGE" : "VIDEO",
     ratio: c.ratio?.[i] || 1,
-    createdAt: c.fileCreatedAt[i],
+    // Local wall time expressed as UTC (like localDateTime in the old format), so days group correctly.
+    createdAt: localTime(c.fileCreatedAt[i], c.localOffsetHours?.[i]),
     duration: toSeconds(c.duration?.[i]),
     favorite: !!c.isFavorite?.[i],
     thumbhash: c.thumbhash?.[i] ?? null,

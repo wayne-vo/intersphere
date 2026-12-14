@@ -5,10 +5,11 @@ import { ChevronLeft, Clock, Heart, Images, Sparkles, UserRound, X } from "lucid
 import { useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
-import { bucketKey, personThumb, thumb, useAlbum, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
+import { bucketKey, personThumb, placeholderUrl, thumb, useAlbum, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
+import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
 import { serviceColor } from "@/components/ServiceIcon";
-import { Card, Notice, Spinner, cn } from "@/components/ui";
-import { GridSkeleton, PhotoGrid } from "@/components/photos/PhotoGrid";
+import { Card, Notice, Segmented, Spinner, cn } from "@/components/ui";
+import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
 import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
@@ -108,11 +109,41 @@ function PhotosInner() {
 
 // ---- Timeline -----------------------------------------------------------------------
 
+type Bucket = { bucket: string; count: number };
+const monthId = (bucket: string) => `m-${bucket.slice(0, 7)}`;
+const yearId = (year: string) => `y-${year}`;
+
+/** Becomes true once the element is near the viewport (and stays true). */
+function useNearViewport<T extends HTMLElement>(initial = false, margin = "800px") {
+  const ref = useRef<T>(null);
+  const [near, setNear] = useState(initial);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || near) return;
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && setNear(true), { rootMargin: `${margin} 0px` });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near, margin]);
+  return [ref, near] as const;
+}
+
 function Timeline() {
   const { t } = useT();
   const buckets = useBuckets();
   const qc = useQueryClient();
+  const { view } = usePhotoGrid();
   const [viewer, setViewer] = useState<{ list: Asset[]; index: number } | null>(null);
+  const [jump, setJump] = useState<string | null>(null);
+
+  // After switching views (year → months, month → days) scroll to what was tapped.
+  useEffect(() => {
+    if (!jump) return;
+    const go = () => document.getElementById(jump)?.scrollIntoView({ block: "start" });
+    const h1 = window.setTimeout(go, 30);
+    // Months above load and change height: scroll once more.
+    const h2 = window.setTimeout(go, 700);
+    return () => (window.clearTimeout(h1), window.clearTimeout(h2));
+  }, [jump, view]);
 
   if (buckets.isLoading) return <GridSkeleton count={24} />;
   if (buckets.isError) return <Notice tone="danger">{errorMessage(t, buckets.error)}</Notice>;
@@ -129,43 +160,209 @@ function Timeline() {
     }
     setViewer({ list: all, index: offset + index });
   };
+  const show = (v: TimelineView, target: string | null = null) => {
+    setPhotoGrid({ view: v });
+    setJump(target);
+    if (!target) window.scrollTo({ top: 0 });
+  };
 
   return (
-    <div className="space-y-6">
-      {buckets.data.map((b, i) => (
-        <Month key={b.bucket} bucket={b.bucket} count={b.count} first={i < 2} eager={i === 0} onOpen={(i) => open(b.bucket, i)} />
-      ))}
+    <div>
+      <div className="mb-4 flex flex-wrap items-center gap-2 px-4 sm:px-0">
+        <Segmented<TimelineView>
+          className="flex-1 sm:flex-none"
+          value={view}
+          onChange={(v) => show(v)}
+          options={[
+            { value: "years", label: t("photos.view.years") },
+            { value: "months", label: t("photos.view.months") },
+            { value: "days", label: t("photos.view.days") },
+            { value: "all", label: t("photos.view.all") },
+          ]}
+        />
+        {(view === "days" || view === "all") && <GridSizeControl className="ml-auto" />}
+      </div>
+      {view === "years" ? (
+        <YearsView buckets={buckets.data} onPick={(y) => show("months", yearId(y))} />
+      ) : view === "months" ? (
+        <MonthsView buckets={buckets.data} onPick={(b) => show("days", monthId(b))} />
+      ) : (
+        <GridZoom className="space-y-6">
+          {buckets.data.map((b, i) => (
+            <Month key={b.bucket} bucket={b.bucket} count={b.count} byDay={view === "days"} first={i < 2} eager={i === 0} onOpen={(i) => open(b.bucket, i)} />
+          ))}
+        </GridZoom>
+      )}
       {viewer && <PhotoViewer assets={viewer.list} index={viewer.index} onIndex={(index) => setViewer({ ...viewer, index })} onClose={() => setViewer(null)} />}
     </div>
   );
 }
 
-function Month({ bucket, count, onOpen, first, eager }: { bucket: string; count: number; onOpen: (i: number) => void; first: boolean; eager: boolean }) {
+/** Assets grouped by calendar day (createdAt is local wall time expressed in UTC, like Immich). */
+function groupByDay(assets: Asset[]) {
+  const groups: { day: string; start: number; items: Asset[] }[] = [];
+  assets.forEach((a, i) => {
+    const day = a.createdAt.slice(0, 10);
+    const last = groups[groups.length - 1];
+    if (last && last.day === day) last.items.push(a);
+    else groups.push({ day, start: i, items: [a] });
+  });
+  return groups;
+}
+
+function Month({
+  bucket,
+  count,
+  onOpen,
+  first,
+  eager,
+  byDay,
+}: {
+  bucket: string;
+  count: number;
+  onOpen: (i: number) => void;
+  first: boolean;
+  eager: boolean;
+  byDay: boolean;
+}) {
   const { t, locale } = useT();
-  const ref = useRef<HTMLDivElement>(null);
   // The newest months load straight away instead of waiting for the observer.
-  const [visible, setVisible] = useState(first);
+  const [ref, visible] = useNearViewport<HTMLElement>(first, "1200px");
   const q = useBucket(bucket, visible);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && setVisible(true), { rootMargin: "1200px 0px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
-  const date = new Date(bucket);
-  const label = date.toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+  const label = new Date(bucket).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+  const days = useMemo(() => (byDay && q.data ? groupByDay(q.data) : null), [byDay, q.data]);
 
   return (
-    <section ref={ref}>
+    <section ref={ref} id={monthId(bucket)} className="scroll-mt-2">
       <div className="sticky top-0 z-10 -mb-px flex items-baseline justify-between bg-gradient-to-b from-bg via-bg/90 to-transparent px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-1">
         <h2 className="font-display text-[19px] font-bold tracking-tight">{label}</h2>
         <span className="text-[12.5px] text-subtle">{t("photos.items", { n: formatNumber(count, locale) })}</span>
       </div>
-      {q.data ? <PhotoGrid assets={q.data} onOpen={onOpen} eager={eager ? 30 : 0} /> : <GridSkeleton count={Math.min(count, 24)} />}
+      {!q.data ? (
+        <GridSkeleton count={Math.min(count, 24)} />
+      ) : days ? (
+        <div className="space-y-4">
+          {days.map((d, gi) => (
+            <div key={d.day}>
+              <div className="flex items-baseline justify-between px-4 pb-1.5 sm:px-1">
+                <h3 className="text-[13.5px] font-semibold text-muted">
+                  {new Date(d.day + "T12:00:00Z").toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}
+                </h3>
+                <span className="text-[12px] text-subtle">{formatNumber(d.items.length, locale)}</span>
+              </div>
+              <PhotoGrid assets={d.items} onOpen={(i) => onOpen(d.start + i)} eager={eager && gi === 0 ? 30 : 0} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <PhotoGrid assets={q.data} onOpen={onOpen} eager={eager ? 30 : 0} />
+      )}
     </section>
+  );
+}
+
+function YearsView({ buckets, onPick }: { buckets: Bucket[]; onPick: (year: string) => void }) {
+  const years = useMemo(() => {
+    const m = new Map<string, { year: string; count: number; latest: string; months: number }>();
+    for (const b of buckets) {
+      const y = b.bucket.slice(0, 4);
+      const cur = m.get(y);
+      if (cur) (cur.count += b.count), cur.months++;
+      else m.set(y, { year: y, count: b.count, latest: b.bucket, months: 1 });
+    }
+    return [...m.values()];
+  }, [buckets]);
+  return (
+    <div className="grid grid-cols-1 gap-3 px-4 sm:grid-cols-2 sm:px-0 lg:grid-cols-3 2xl:grid-cols-4">
+      {years.map((y, i) => (
+        <CoverCard key={y.year} bucket={y.latest} eager={i < 3} big title={y.year} subtitle={y.count} onClick={() => onPick(y.year)} />
+      ))}
+    </div>
+  );
+}
+
+function MonthsView({ buckets, onPick }: { buckets: Bucket[]; onPick: (bucket: string) => void }) {
+  const { locale } = useT();
+  const byYear = useMemo(() => {
+    const out: { year: string; months: Bucket[] }[] = [];
+    for (const b of buckets) {
+      const y = b.bucket.slice(0, 4);
+      const last = out[out.length - 1];
+      if (last?.year === y) last.months.push(b);
+      else out.push({ year: y, months: [b] });
+    }
+    return out;
+  }, [buckets]);
+  return (
+    <div className="space-y-7">
+      {byYear.map((y, yi) => (
+        <section key={y.year} id={yearId(y.year)} className="scroll-mt-2">
+          <h2 className="mb-3 px-4 font-display text-[24px] font-extrabold tracking-tight sm:px-1">{y.year}</h2>
+          <div className="grid grid-cols-2 gap-2.5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 2xl:grid-cols-6">
+            {y.months.map((b, i) => (
+              <CoverCard
+                key={b.bucket}
+                bucket={b.bucket}
+                eager={yi === 0 && i < 8}
+                title={new Date(b.bucket).toLocaleDateString(locale, { month: "long", timeZone: "UTC" })}
+                subtitle={b.count}
+                onClick={() => onPick(b.bucket)}
+              />
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** Card with the newest photo of a month as cover (loaded when it scrolls near). */
+function CoverCard({
+  bucket,
+  title,
+  subtitle,
+  onClick,
+  eager,
+  big,
+}: {
+  bucket: string;
+  title: string;
+  subtitle: number;
+  onClick: () => void;
+  eager?: boolean;
+  big?: boolean;
+}) {
+  const { t, locale } = useT();
+  const [ref, near] = useNearViewport<HTMLButtonElement>(!!eager);
+  const q = useBucket(bucket, near);
+  // Prefer a photo over a video as cover.
+  const cover = q.data?.find((a) => a.type === "IMAGE") ?? q.data?.[0];
+  const blur = placeholderUrl(cover?.thumbhash);
+  return (
+    <button
+      ref={ref}
+      onClick={onClick}
+      className={cn(
+        "group relative overflow-hidden rounded-2xl bg-surface-2 bg-cover bg-center text-left shadow-card",
+        big ? "aspect-[4/3]" : "aspect-square",
+      )}
+      style={blur ? { backgroundImage: `url(${blur})` } : undefined}
+    >
+      {cover && (
+        <img
+          src={thumb(cover.id, big ? "preview" : "thumbnail")}
+          alt=""
+          loading={eager ? "eager" : "lazy"}
+          decoding="async"
+          className="absolute inset-0 size-full object-cover transition duration-500 group-hover:scale-[1.04]"
+        />
+      )}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/5 to-transparent" />
+      <div className="absolute inset-x-0 bottom-0 p-3.5 text-white">
+        <div className={cn("font-display leading-tight font-extrabold tracking-tight drop-shadow", big ? "text-[30px]" : "text-[17px]")}>{title}</div>
+        <div className="text-[12.5px] font-medium text-white/85">{t("photos.items", { n: formatNumber(subtitle, locale) })}</div>
+      </div>
+    </button>
   );
 }
 
@@ -191,7 +388,12 @@ function PagedGrid({ queryKey, path, empty }: { queryKey: readonly unknown[]; pa
   if (!items.length) return <Empty text={empty} />;
   return (
     <>
-      <PhotoGrid assets={items} onOpen={setViewer} />
+      <div className="mb-3 flex justify-end px-4 sm:px-0">
+        <GridSizeControl />
+      </div>
+      <GridZoom>
+        <PhotoGrid assets={items} onOpen={setViewer} />
+      </GridZoom>
       <div ref={sentinel} className="h-8" />
       {q.isFetchingNextPage && <Spinner className="mx-auto" />}
       {viewer !== null && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
@@ -255,7 +457,14 @@ export function AlbumPage() {
       {album.isError ? (
         <Notice tone="danger">{errorMessage(t, album.error)}</Notice>
       ) : album.data ? (
-        <PhotoGrid assets={album.data.assets} onOpen={setViewer} />
+        <>
+          <div className="mb-3 flex justify-end px-4 sm:px-0">
+            <GridSizeControl />
+          </div>
+          <GridZoom>
+            <PhotoGrid assets={album.data.assets} onOpen={setViewer} />
+          </GridZoom>
+        </>
       ) : (
         <GridSkeleton />
       )}

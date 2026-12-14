@@ -1,33 +1,64 @@
-import { useState } from "react";
-import { Heart, Play } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Heart, Minus, Play, Plus, RectangleHorizontal, Square } from "lucide-react";
 import { formatDuration, placeholderUrl, thumb, type Asset } from "@/lib/photos";
+import { setPhotoGrid, useGridCols, usePhotoGrid } from "@/lib/photoGrid";
+import { useT } from "@/lib/i18n";
+import { useIsDesktop } from "@/components/files/FileCollection";
 import { cn } from "@/components/ui";
+
+/** Wide layout for photo grids (same breakpoint as the rest of the desktop layout). */
+function useWide() {
+  return useIsDesktop();
+}
 
 /**
  * `eager`: number of leading tiles loaded at once with high priority (the ones on screen
  * when the page opens); the rest load lazily while scrolling.
  */
 export function PhotoGrid({ assets, onOpen, className, eager = 0 }: { assets: Asset[]; onOpen: (index: number) => void; className?: string; eager?: number }) {
+  const wide = useWide();
+  const { cols } = useGridCols(wide);
+  const { square } = usePhotoGrid();
+  // Big tiles get the larger preview so they stay sharp (Immich thumbnails are ~250 px).
+  const tilePx = ((wide ? window.innerWidth - 320 : window.innerWidth) / cols) * (window.devicePixelRatio || 1);
+  const size = tilePx > 520 ? "preview" : "thumbnail";
   return (
-    <div className={cn("grid grid-cols-3 gap-0.5 sm:grid-cols-4 sm:gap-1 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8", className)}>
+    <div
+      className={cn("grid", cols > 5 ? "gap-0.5 sm:gap-1" : "gap-1 sm:gap-1.5", className)}
+      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+    >
       {assets.map((a, i) => (
-        <Tile key={a.id} asset={a} eager={i < eager} onClick={() => onOpen(i)} />
+        <Tile key={a.id} asset={a} eager={i < eager} square={square} size={size} rounded={cols <= 10} onClick={() => onOpen(i)} />
       ))}
     </div>
   );
 }
 
-function Tile({ asset, onClick, eager }: { asset: Asset; onClick: () => void; eager: boolean }) {
+function Tile({
+  asset,
+  onClick,
+  eager,
+  square,
+  size,
+  rounded,
+}: {
+  asset: Asset;
+  onClick: () => void;
+  eager: boolean;
+  square: boolean;
+  size: "thumbnail" | "preview";
+  rounded: boolean;
+}) {
   const [loaded, setLoaded] = useState(false);
   const blur = placeholderUrl(asset.thumbhash);
   return (
     <button
       onClick={onClick}
-      className="group relative aspect-square overflow-hidden bg-surface-2 bg-cover bg-center sm:rounded-lg"
-      style={blur && !loaded ? { backgroundImage: `url(${blur})` } : undefined}
+      className={cn("group relative aspect-square overflow-hidden bg-cover bg-center", square ? "bg-surface-2" : "bg-transparent", rounded && "sm:rounded-lg")}
+      style={blur && !loaded && square ? { backgroundImage: `url(${blur})` } : undefined}
     >
       <img
-        src={thumb(asset.id)}
+        src={thumb(asset.id, size)}
         alt=""
         loading={eager ? "eager" : "lazy"}
         fetchPriority={eager ? "high" : "auto"}
@@ -38,7 +69,8 @@ function Tile({ asset, onClick, eager }: { asset: Asset; onClick: () => void; ea
         }}
         onLoad={() => setLoaded(true)}
         className={cn(
-          "absolute inset-0 size-full object-cover transition group-hover:scale-[1.03]",
+          "absolute inset-0 size-full transition",
+          square ? "object-cover group-hover:scale-[1.03]" : "object-contain",
           loaded ? "opacity-100 duration-150" : "opacity-0 duration-0",
         )}
       />
@@ -54,11 +86,113 @@ function Tile({ asset, onClick, eager }: { asset: Asset; onClick: () => void; ea
 }
 
 export function GridSkeleton({ count = 12 }: { count?: number }) {
+  const { cols } = useGridCols(useWide());
   return (
-    <div className="grid grid-cols-3 gap-0.5 sm:grid-cols-4 sm:gap-1 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8">
+    <div className="grid gap-0.5 sm:gap-1" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {Array.from({ length: count }).map((_, i) => (
         <div key={i} className="aspect-square animate-pulse bg-surface-2 sm:rounded-lg" />
       ))}
+    </div>
+  );
+}
+
+/**
+ * Zoom the grid like a photo app: pinch on touch screens, pinch on the trackpad
+ * (= Ctrl + wheel in browsers) or Ctrl/⌘ + mouse wheel.
+ */
+export function GridZoom({ children, className }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const wide = useWide();
+  const { cols, setCols } = useGridCols(wide);
+  const latest = useRef({ cols, setCols });
+  latest.current = { cols, setCols };
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let start = 0;
+    let startCols = 0;
+    let acc = 0;
+    const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        start = dist(e.touches);
+        startCols = latest.current.cols;
+      }
+    };
+    const onMove = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !start) return;
+      e.preventDefault();
+      // Spread fingers = bigger tiles = fewer columns.
+      const scale = dist(e.touches) / start;
+      latest.current.setCols(Math.round(startCols / scale));
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) start = 0;
+    };
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      acc += e.deltaY;
+      if (Math.abs(acc) < 40) return;
+      latest.current.setCols(latest.current.cols + (acc > 0 ? 1 : -1));
+      acc = 0;
+    };
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", onEnd);
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => {
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", onEnd);
+      el.removeEventListener("wheel", onWheel);
+    };
+  }, []);
+
+  return (
+    <div ref={ref} className={className}>
+      {children}
+    </div>
+  );
+}
+
+/** − slider + and the square/original toggle. */
+export function GridSizeControl({ className }: { className?: string }) {
+  const { t } = useT();
+  const wide = useWide();
+  const { cols, setCols, range } = useGridCols(wide);
+  const { square } = usePhotoGrid();
+  const btn = "rounded-lg p-1.5 text-muted hover:bg-surface-2 hover:text-fg disabled:opacity-30";
+  return (
+    <div className={cn("flex items-center gap-1 rounded-xl border border-line bg-surface px-1 py-0.5", className)}>
+      <button className={btn} onClick={() => setCols(cols + 1)} disabled={cols >= range.max} aria-label={t("photos.smaller")} title={t("photos.smaller")}>
+        <Minus className="size-4" />
+      </button>
+      {wide && (
+        <input
+          type="range"
+          min={range.min}
+          max={range.max}
+          // Right = bigger tiles = fewer columns.
+          value={range.max + range.min - cols}
+          onChange={(e) => setCols(range.max + range.min - Number(e.target.value))}
+          className="w-28 accent-[var(--accent)]"
+          aria-label={t("photos.tileSize")}
+        />
+      )}
+      <button className={btn} onClick={() => setCols(cols - 1)} disabled={cols <= range.min} aria-label={t("photos.bigger")} title={t("photos.bigger")}>
+        <Plus className="size-4" />
+      </button>
+      <span className="mx-0.5 h-5 w-px bg-line" />
+      <button
+        className={btn}
+        onClick={() => setPhotoGrid({ square: !square })}
+        aria-label={square ? t("photos.aspectOriginal") : t("photos.aspectSquare")}
+        title={square ? t("photos.aspectOriginal") : t("photos.aspectSquare")}
+      >
+        {square ? <RectangleHorizontal className="size-4" /> : <Square className="size-4" />}
+      </button>
     </div>
   );
 }
