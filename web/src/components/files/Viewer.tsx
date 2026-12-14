@@ -1,0 +1,238 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Info, Share2, Star, X } from "lucide-react";
+import { downloadUrl, fileKind, OFFICE_KINDS, previewUrl, type FileEntry } from "@/lib/files";
+import { formatBytes } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import { PdfView } from "@/components/PdfView";
+import { Button, Spinner, cn } from "@/components/ui";
+import { FileTile } from "./FileThumb";
+
+export interface ViewerActions {
+  onShare?: (e: FileEntry) => void;
+  onFavorite?: (e: FileEntry) => void;
+  onDetails?: (e: FileEntry) => void;
+  /** Opens an office document (editor or Nextcloud). */
+  onOpenOffice?: (e: FileEntry) => void;
+  nextcloudUrl?: string;
+}
+
+/** Files the viewer can show itself. Everything else is opened another way. */
+export function isViewable(e: FileEntry) {
+  return ["image", "video", "audio", "pdf", "text", "markdown"].includes(fileKind(e));
+}
+
+export function Viewer({
+  items,
+  index,
+  onIndex,
+  onClose,
+  actions,
+}: {
+  items: FileEntry[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+  actions: ViewerActions;
+}) {
+  const { t, locale } = useT();
+  const entry = items[index];
+  const [chrome, setChrome] = useState(true);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+
+  const prev = useCallback(() => index > 0 && onIndex(index - 1), [index, onIndex]);
+  const next = useCallback(() => index < items.length - 1 && onIndex(index + 1), [index, items.length, onIndex]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowLeft") prev();
+      else if (e.key === "ArrowRight") next();
+    };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [onClose, prev, next]);
+
+  if (!entry) return null;
+  const kind = fileKind(entry);
+  const swipeable = kind === "image" || kind === "video" || kind === "audio";
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[60] flex flex-col bg-black text-white"
+      role="dialog"
+      aria-modal="true"
+      aria-label={entry.name}
+      onTouchStart={(e) => {
+        if (!swipeable) return;
+        touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }}
+      onTouchEnd={(e) => {
+        const s = touch.current;
+        touch.current = null;
+        if (!s) return;
+        const dx = e.changedTouches[0].clientX - s.x;
+        const dy = e.changedTouches[0].clientY - s.y;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)();
+        else if (dy > 120 && Math.abs(dy) > Math.abs(dx) * 1.5) onClose();
+      }}
+    >
+      {/* Top bar */}
+      <div
+        className={cn(
+          "absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-6 transition-opacity",
+          !chrome && "pointer-events-none opacity-0",
+        )}
+      >
+        <button onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label={t("common.close")}>
+          <X className="size-6" />
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[15px] font-semibold">{entry.name}</div>
+          <div className="text-[12px] text-white/60">
+            {formatBytes(entry.size, locale)} · {new Date(entry.mtime).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
+            {items.length > 1 && ` · ${index + 1}/${items.length}`}
+          </div>
+        </div>
+        {actions.onFavorite && (
+          <button onClick={() => actions.onFavorite!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.favorite")}>
+            <Star className={cn("size-5", entry.favorite && "fill-amber-400 text-amber-400")} />
+          </button>
+        )}
+        {actions.onShare && (
+          <button onClick={() => actions.onShare!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.share")}>
+            <Share2 className="size-5" />
+          </button>
+        )}
+        <a href={downloadUrl(entry.path)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
+          <Download className="size-5" />
+        </a>
+        {actions.onDetails && (
+          <button onClick={() => actions.onDetails!(entry)} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label={t("files.details")}>
+            <Info className="size-5" />
+          </button>
+        )}
+      </div>
+
+      {/* Content */}
+      <div className="relative flex min-h-0 flex-1 items-center justify-center" onClick={() => swipeable && setChrome((c) => !c)}>
+        <Content key={entry.path} entry={entry} actions={actions} />
+        {items.length > 1 && swipeable && (
+          <>
+            {index > 0 && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  prev();
+                }}
+                className={cn("absolute left-3 hidden rounded-full bg-white/10 p-2.5 backdrop-blur hover:bg-white/20 md:block", !chrome && "opacity-0")}
+                aria-label="previous"
+              >
+                <ChevronLeft className="size-6" />
+              </button>
+            )}
+            {index < items.length - 1 && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  next();
+                }}
+                className={cn("absolute right-3 hidden rounded-full bg-white/10 p-2.5 backdrop-blur hover:bg-white/20 md:block", !chrome && "opacity-0")}
+                aria-label="next"
+              >
+                <ChevronRight className="size-6" />
+              </button>
+            )}
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function Content({ entry, actions }: { entry: FileEntry; actions: ViewerActions }) {
+  const { t } = useT();
+  const kind = fileKind(entry);
+
+  if (kind === "image") return <ImageView entry={entry} />;
+  if (kind === "video")
+    return <video src={downloadUrl(entry.path, true)} controls playsInline autoPlay className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />;
+  if (kind === "audio")
+    return (
+      <div className="w-full max-w-md px-6" onClick={(e) => e.stopPropagation()}>
+        <FileTile entry={entry} className="mb-6 rounded-3xl" />
+        <audio src={downloadUrl(entry.path, true)} controls autoPlay className="w-full" />
+      </div>
+    );
+  if (kind === "pdf")
+    return <PdfView url={downloadUrl(entry.path, true)} className="absolute inset-0 overflow-y-auto pt-20 pb-[env(safe-area-inset-bottom)]" />;
+  if (kind === "text" || kind === "markdown") return <TextView entry={entry} />;
+
+  // Office documents and everything else.
+  const office = OFFICE_KINDS.includes(kind);
+  return (
+    <div className="flex w-full max-w-sm flex-col items-center gap-5 px-6 text-center">
+      <FileTile entry={entry} className="max-w-[220px] rounded-3xl" />
+      <p className="text-[14px] text-white/70">{office ? t("files.officeHint") : t("files.noPreview")}</p>
+      <div className="flex flex-wrap justify-center gap-2">
+        {office && actions.onOpenOffice && (
+          <Button variant="primary" icon={<ExternalLink className="size-4" />} onClick={() => actions.onOpenOffice!(entry)}>
+            {t("common.open")}
+          </Button>
+        )}
+        <a href={downloadUrl(entry.path)}>
+          <Button icon={<Download className="size-4" />}>{t("files.download")}</Button>
+        </a>
+      </div>
+    </div>
+  );
+}
+
+function ImageView({ entry }: { entry: FileEntry }) {
+  // Large server-side preview first (fast, converts HEIC etc.), the original as fallback.
+  const preview = entry.hasPreview ? previewUrl(entry, 2048, false) : null;
+  const [src, setSrc] = useState(preview ?? downloadUrl(entry.path, true));
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <>
+      {!loaded && <Spinner className="absolute text-white/60" />}
+      <img
+        src={src}
+        alt={entry.name}
+        onLoad={() => setLoaded(true)}
+        onError={() => src !== downloadUrl(entry.path, true) && setSrc(downloadUrl(entry.path, true))}
+        className={cn("max-h-full max-w-full object-contain transition-opacity select-none", loaded ? "opacity-100" : "opacity-0")}
+        draggable={false}
+      />
+    </>
+  );
+}
+
+function TextView({ entry }: { entry: FileEntry }) {
+  const { t } = useT();
+  const tooBig = entry.size > 2 * 1024 * 1024;
+  const q = useQuery({
+    queryKey: ["files", "text", entry.path, entry.etag],
+    queryFn: async () => {
+      const r = await fetch(downloadUrl(entry.path, true));
+      if (!r.ok) throw new Error(String(r.status));
+      return r.text();
+    },
+    enabled: !tooBig,
+  });
+  if (tooBig) return <p className="text-white/70">{t("files.tooBigToShow")}</p>;
+  if (q.isLoading) return <Spinner className="text-white/60" />;
+  if (q.isError) return <p className="text-white/70">{t("error.generic")}</p>;
+  return (
+    <div className="absolute inset-0 overflow-auto bg-[#0d1117] pt-20 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <pre className="mx-auto max-w-4xl px-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap text-[#e6edf3] sm:px-6">{q.data}</pre>
+    </div>
+  );
+}

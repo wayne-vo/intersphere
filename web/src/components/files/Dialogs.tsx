@@ -1,0 +1,380 @@
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Check, ChevronLeft, ChevronRight, Copy, Folder, Link2, Lock, Plus, Trash2 } from "lucide-react";
+import { api } from "@/lib/api";
+import { filesKey, joinPath, parentOf, sortEntries, useFolder, type FileEntry, type Share } from "@/lib/files";
+import { formatBytes } from "@/lib/format";
+import { errorMessage, useT } from "@/lib/i18n";
+import { Button, Input, Modal, Notice, Segmented, Spinner, Toggle, cn } from "@/components/ui";
+import { FileIcon } from "./FileThumb";
+
+// ---- Action sheet ----------------------------------------------------------------
+
+export interface SheetAction {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  danger?: boolean;
+  hidden?: boolean;
+}
+
+export function ActionSheet({ entry, actions, onClose }: { entry: FileEntry; actions: SheetAction[]; onClose: () => void }) {
+  const { locale } = useT();
+  return (
+    <Modal open onClose={onClose} title={entry.name}>
+      <div className="-mt-2 mb-4 flex items-center gap-3">
+        <FileIcon entry={entry} className="size-12" />
+        <div className="text-[13px] text-subtle">
+          {entry.type === "file" && <div>{formatBytes(entry.size, locale)}</div>}
+          <div>{new Date(entry.mtime).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}</div>
+        </div>
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-line">
+        {actions
+          .filter((a) => !a.hidden)
+          .map((a, i) => (
+            <button
+              key={a.key}
+              onClick={() => {
+                onClose();
+                a.onClick();
+              }}
+              className={cn(
+                "flex h-13 w-full items-center gap-3 px-4 text-left text-[15px] font-medium transition hover:bg-surface-2",
+                i > 0 && "border-t border-line",
+                a.danger ? "text-danger" : "text-fg",
+              )}
+            >
+              <span className={cn("[&>svg]:size-[18px]", a.danger ? "text-danger" : "text-muted")}>{a.icon}</span>
+              {a.label}
+            </button>
+          ))}
+      </div>
+    </Modal>
+  );
+}
+
+// ---- Name dialog (new folder / rename) -------------------------------------------
+
+export function NameDialog({
+  title,
+  initial = "",
+  submitLabel,
+  onSubmit,
+  onClose,
+}: {
+  title: string;
+  initial?: string;
+  submitLabel: string;
+  onSubmit: (name: string) => Promise<unknown>;
+  onClose: () => void;
+}) {
+  const { t } = useT();
+  const [name, setName] = useState(initial);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    // Preselect the name without the extension, like Finder.
+    const input = document.querySelector<HTMLInputElement>("#nexdesk-name-input");
+    if (input && initial) {
+      const dot = initial.lastIndexOf(".");
+      input.setSelectionRange(0, dot > 0 ? dot : initial.length);
+    }
+  }, [initial]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const n = name.trim();
+    if (!n || n.includes("/")) return setError(t("files.invalidName"));
+    setBusy(true);
+    setError(null);
+    try {
+      await onSubmit(n);
+      onClose();
+    } catch (err) {
+      setError((err as { code?: string }).code === "conflict" ? t("files.exists") : errorMessage(t, err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={title}>
+      <form onSubmit={submit} className="space-y-4">
+        <Input id="nexdesk-name-input" value={name} onChange={(e) => setName(e.target.value)} autoCapitalize="none" autoCorrect="off" required />
+        {error && <Notice tone="danger">{error}</Notice>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button type="submit" variant="primary" loading={busy}>
+            {submitLabel}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ---- Folder picker (move / copy) -------------------------------------------------
+
+export function MoveDialog({
+  entries,
+  mode,
+  onClose,
+  onDone,
+}: {
+  entries: FileEntry[];
+  mode: "move" | "copy";
+  onClose: () => void;
+  onDone: (targetDir: string) => void;
+}) {
+  const { t } = useT();
+  const start = parentOf(entries[0].path);
+  const [dir, setDir] = useState(start);
+  const folder = useFolder(dir);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const moving = new Set(entries.map((e) => e.path));
+  const dirs = sortEntries(folder.data?.items.filter((i) => i.type === "dir") ?? [], "name", 1);
+  const invalid = entries.some((e) => dir === e.path || dir.startsWith(e.path + "/")) || (mode === "move" && dir === start);
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      for (const e of entries) {
+        await api("/files/move", { body: { from: e.path, to: joinPath(dir, e.name), copy: mode === "copy" } });
+      }
+      onDone(dir);
+      onClose();
+    } catch (err) {
+      setError((err as { code?: string }).code === "conflict" ? t("files.exists") : errorMessage(t, err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const crumbs = dir.split("/").filter(Boolean);
+
+  return (
+    <Modal open onClose={onClose} title={mode === "move" ? t("files.moveTo") : t("files.copyTo")}>
+      <div className="mb-2 flex min-h-8 items-center gap-1 text-[13.5px]">
+        {dir !== "/" && (
+          <button onClick={() => setDir(parentOf(dir))} className="mr-1 rounded-lg p-1 text-accent hover:bg-surface-2" aria-label={t("common.back")}>
+            <ChevronLeft className="size-4" />
+          </button>
+        )}
+        <span className="truncate font-semibold">{crumbs.length ? crumbs[crumbs.length - 1] : t("files.root")}</span>
+      </div>
+      <div className="no-scrollbar h-72 overflow-y-auto rounded-2xl border border-line">
+        {folder.isLoading ? (
+          <div className="p-4">
+            <Spinner />
+          </div>
+        ) : dirs.length === 0 ? (
+          <div className="p-6 text-center text-[13.5px] text-subtle">{t("files.noSubfolders")}</div>
+        ) : (
+          dirs.map((d, i) => (
+            <button
+              key={d.path}
+              disabled={moving.has(d.path)}
+              onClick={() => setDir(d.path)}
+              className={cn("flex h-12 w-full items-center gap-3 px-3 text-left hover:bg-surface-2 disabled:opacity-40", i > 0 && "border-t border-line")}
+            >
+              <Folder className="size-5 text-accent" fill="currentColor" fillOpacity={0.2} />
+              <span className="min-w-0 flex-1 truncate text-[14.5px] font-medium">{d.name}</span>
+              <ChevronRight className="size-4 text-subtle" />
+            </button>
+          ))
+        )}
+      </div>
+      {error && (
+        <div className="mt-3">
+          <Notice tone="danger">{error}</Notice>
+        </div>
+      )}
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+        <Button variant="primary" loading={busy} disabled={invalid} onClick={submit}>
+          {mode === "move" ? t("files.moveHere") : t("files.copyHere")}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+// ---- Share dialog ----------------------------------------------------------------
+
+const PERM_READ = 1;
+const PERM_UPLOAD_ONLY = 4;
+const PERM_EDIT_FOLDER = 15; // read + update + create + delete
+
+export function ShareDialog({ entry, onClose }: { entry: FileEntry; onClose: () => void }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const shares = useQuery({
+    queryKey: filesKey.sharesFor(entry.path),
+    queryFn: () => api<Share[]>(`/files/shares?path=${encodeURIComponent(entry.path)}`),
+  });
+  const links = shares.data?.filter((s) => s.shareType === 3) ?? [];
+  const people = shares.data?.filter((s) => s.shareType !== 3) ?? [];
+  const [creating, setCreating] = useState(false);
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ["files", "shares"] });
+    void qc.invalidateQueries({ queryKey: ["files", "folder", parentOf(entry.path)] });
+  };
+
+  return (
+    <Modal open onClose={onClose} title={t("files.shareTitle", { name: entry.name })}>
+      {shares.isLoading ? (
+        <Spinner />
+      ) : (
+        <div className="space-y-4">
+          {links.map((s) => (
+            <LinkCard key={s.id} share={s} isFolder={entry.type === "dir"} onChange={refresh} />
+          ))}
+          {creating || links.length === 0 ? (
+            <NewLink entry={entry} onCreated={() => (setCreating(false), refresh())} onCancel={links.length ? () => setCreating(false) : undefined} />
+          ) : (
+            <Button icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>
+              {t("files.newLink")}
+            </Button>
+          )}
+          {people.length > 0 && (
+            <div>
+              <div className="mb-2 text-[12px] font-bold tracking-[0.08em] text-subtle uppercase">{t("files.sharedWith")}</div>
+              <ul className="space-y-1 text-[14px]">
+                {people.map((p) => (
+                  <li key={p.id} className="truncate">
+                    {p.shareWithName ?? p.shareWith}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+function permOptions(isFolder: boolean, t: ReturnType<typeof useT>["t"]) {
+  const opts = [{ value: String(PERM_READ), label: t("files.permView") }];
+  if (isFolder) {
+    opts.push({ value: String(PERM_EDIT_FOLDER), label: t("files.permEdit") });
+    opts.push({ value: String(PERM_UPLOAD_ONLY), label: t("files.permDrop") });
+  }
+  return opts;
+}
+
+function NewLink({ entry, onCreated, onCancel }: { entry: FileEntry; onCreated: () => void; onCancel?: () => void }) {
+  const { t } = useT();
+  const [perm, setPerm] = useState(String(PERM_READ));
+  const [usePw, setUsePw] = useState(false);
+  const [password, setPassword] = useState("");
+  const [useExp, setUseExp] = useState(false);
+  const [exp, setExp] = useState(() => new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10));
+  const create = useMutation({
+    mutationFn: () =>
+      api<Share>("/files/shares", {
+        body: {
+          path: entry.path,
+          permissions: Number(perm),
+          password: usePw && password ? password : undefined,
+          expireDate: useExp ? exp : undefined,
+        },
+      }),
+    onSuccess: async (s) => {
+      if (s.url) await navigator.clipboard?.writeText(s.url).catch(() => undefined);
+      onCreated();
+    },
+  });
+
+  return (
+    <div className="space-y-4 rounded-2xl border border-line p-4">
+      {entry.type === "dir" && (
+        <Segmented className="w-full" value={perm} onChange={setPerm} options={permOptions(true, t)} />
+      )}
+      <label className="flex items-center justify-between gap-3 text-[14.5px]">
+        <span className="flex items-center gap-2">
+          <Lock className="size-4 text-muted" />
+          {t("files.passwordProtect")}
+        </span>
+        <Toggle checked={usePw} onChange={setUsePw} />
+      </label>
+      {usePw && <Input type="text" autoComplete="off" placeholder={t("field.password")} value={password} onChange={(e) => setPassword(e.target.value)} />}
+      <label className="flex items-center justify-between gap-3 text-[14.5px]">
+        <span>{t("files.expires")}</span>
+        <Toggle checked={useExp} onChange={setUseExp} />
+      </label>
+      {useExp && <Input type="date" value={exp} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setExp(e.target.value)} />}
+      {create.error && <Notice tone="danger">{(create.error as { detail?: string }).detail || errorMessage(t, create.error)}</Notice>}
+      <div className="flex justify-end gap-2">
+        {onCancel && (
+          <Button variant="ghost" onClick={onCancel}>
+            {t("common.cancel")}
+          </Button>
+        )}
+        <Button variant="primary" icon={<Link2 className="size-4" />} loading={create.isPending} onClick={() => create.mutate()}>
+          {t("files.createLink")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function LinkCard({ share, isFolder, onChange }: { share: Share; isFolder: boolean; onChange: () => void }) {
+  const { t, locale } = useT();
+  const [copied, setCopied] = useState(false);
+  const update = useMutation({
+    mutationFn: (body: object) => api(`/files/shares/${share.id}`, { method: "PATCH", body }),
+    onSuccess: onChange,
+  });
+  const remove = useMutation({ mutationFn: () => api(`/files/shares/${share.id}`, { method: "DELETE" }), onSuccess: onChange });
+  const permValue = share.permissions === PERM_UPLOAD_ONLY ? PERM_UPLOAD_ONLY : share.permissions > PERM_READ ? PERM_EDIT_FOLDER : PERM_READ;
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-line bg-surface-2 p-4">
+      <div className="flex items-center gap-2">
+        <Link2 className="size-4 shrink-0 text-accent" />
+        <span className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-muted">{share.url}</span>
+        <Button
+          size="sm"
+          variant={copied ? "secondary" : "primary"}
+          icon={copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+          onClick={async () => {
+            if (share.url) await navigator.clipboard?.writeText(share.url).catch(() => undefined);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          }}
+        >
+          {copied ? t("files.copied") : t("files.copy")}
+        </Button>
+      </div>
+      {isFolder && (
+        <Segmented
+          className="w-full"
+          value={String(permValue)}
+          onChange={(v) => update.mutate({ permissions: Number(v) })}
+          options={permOptions(true, t)}
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-subtle">
+        {share.hasPassword && (
+          <span className="flex items-center gap-1">
+            <Lock className="size-3.5" /> {t("files.passwordSet")}
+          </span>
+        )}
+        {share.expiration && <span>{t("files.expiresOn", { date: new Date(share.expiration).toLocaleDateString(locale) })}</span>}
+        <button className="ml-auto flex items-center gap-1 font-semibold text-danger" onClick={() => remove.mutate()} disabled={remove.isPending}>
+          <Trash2 className="size-3.5" /> {t("files.removeLink")}
+        </button>
+      </div>
+    </div>
+  );
+}
