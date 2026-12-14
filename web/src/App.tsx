@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { lazy, Suspense, useMemo } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { useStatus } from "@/lib/api";
 import { detectLocale, I18nContext, makeT } from "@/lib/i18n";
@@ -7,17 +7,22 @@ import { Shell } from "@/components/Shell";
 import { Button, Spinner } from "@/components/ui";
 import { LoginPage, SetupPage } from "@/pages/Auth";
 import { TodayPage } from "@/pages/Today";
-import { FilesPage } from "@/pages/files/FilesPage";
-import { OfficePage } from "@/pages/OfficePage";
-import { DocumentsPage } from "@/pages/documents/DocumentsPage";
-import { DocumentDetailPage } from "@/pages/documents/DocumentDetail";
 import { PaperlessUploadProvider } from "@/components/documents/PaperlessUploads";
-import { AlbumPage, PersonPage, PhotosPage } from "@/pages/photos/PhotosPage";
 import { UploadProvider } from "@/components/files/Uploads";
 import { SettingsIndex, SettingsLayout } from "@/pages/settings/Layout";
 import { AboutPage, AppearancePage, ProfilePage, SecurityPage } from "@/pages/settings/Account";
-import { ConnectionsPage } from "@/pages/settings/Connections";
-import { ServicesPage, UsersPage } from "@/pages/settings/Admin";
+
+const FilesPage = lazy(() => import("@/pages/files/FilesPage").then((m) => ({ default: m.FilesPage })));
+const OfficePage = lazy(() => import("@/pages/OfficePage").then((m) => ({ default: m.OfficePage })));
+const DocumentsPage = lazy(() => import("@/pages/documents/DocumentsPage").then((m) => ({ default: m.DocumentsPage })));
+const DocumentDetailPage = lazy(() => import("@/pages/documents/DocumentDetail").then((m) => ({ default: m.DocumentDetailPage })));
+const SearchPage = lazy(() => import("@/pages/SearchPage").then((m) => ({ default: m.SearchPage })));
+const ConnectionsPage = lazy(() => import("@/pages/settings/Connections").then((m) => ({ default: m.ConnectionsPage })));
+const PhotosPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PhotosPage })));
+const AlbumPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.AlbumPage })));
+const PersonPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PersonPage })));
+const ServicesPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.ServicesPage })));
+const UsersPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.UsersPage })));
 
 export function App() {
   const status = useStatus();
@@ -51,10 +56,18 @@ export function App() {
     content = (
       <UploadProvider>
       <PaperlessUploadProvider>
+      <Suspense
+        fallback={
+          <div className="flex min-h-[50vh] items-center justify-center">
+            <Spinner />
+          </div>
+        }
+      >
       <Routes>
         <Route path="office" element={<OfficePage />} />
         <Route element={<Shell />}>
           <Route index element={<TodayPage />} />
+          <Route path="search" element={<SearchPage />} />
           <Route path="files/*" element={<FilesPage />} />
           <Route path="documents" element={<DocumentsPage />} />
           <Route path="documents/:id" element={<DocumentDetailPage />} />
@@ -74,6 +87,7 @@ export function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
+      </Suspense>
       </PaperlessUploadProvider>
       </UploadProvider>
     );

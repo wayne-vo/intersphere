@@ -1,27 +1,47 @@
-import { Link } from "react-router";
-import { ArrowRight, ChevronRight, Search, Settings2 } from "lucide-react";
+import { useRef, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
+import { ArrowRight, ChevronRight, FilePlus2, FolderClosed, Inbox, ScanLine, Search, Settings2, Upload } from "lucide-react";
 import { useConnections, useDashboard, useMe, type Connection, type Dashboard, type ServiceName } from "@/lib/api";
-import { useT } from "@/lib/i18n";
+import { folderRoute, useFolder, useRecent, type FileEntry } from "@/lib/files";
 import { formatBytes, formatNumber, greetingKey } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import { thumbUrl, useDocuments, emptyFilter } from "@/lib/paperless";
+import { thumb, useBucket, useBuckets } from "@/lib/photos";
 import { ServiceIcon, serviceColor } from "@/components/ServiceIcon";
 import { Button, Card, Section, Spinner, cn } from "@/components/ui";
+import { FileTile } from "@/components/files/FileThumb";
+import { useUploads } from "@/components/files/Uploads";
+import { useFileController } from "@/components/files/useFileController";
+import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
 
 const order: ServiceName[] = ["nextcloud", "paperless", "immich"];
 const routes: Record<ServiceName, string> = { nextcloud: "/files", paperless: "/documents", immich: "/photos" };
 
+/** Stable colour per folder name for the "areas" tiles. */
+const areaColors = ["#7c6cff", "#16a34a", "#3b82f6", "#e5484d", "#f59e0b", "#d946ef", "#0ea5e9", "#f97316", "#14b8a6", "#64748b"];
+function areaColor(name: string) {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return areaColors[h % areaColors.length];
+}
+
 export function TodayPage() {
   const { t, locale } = useT();
   const { user } = useMe();
+  const navigate = useNavigate();
   const connections = useConnections();
+  const conn = (s: ServiceName) => connections.data?.find((c) => c.service === s);
+  const nc = !!conn("nextcloud")?.connected;
+  const pl = !!conn("paperless")?.connected;
+  const im = !!conn("immich")?.connected;
   const anyEnabled = connections.data?.some((c) => c.enabled);
-  const anyConnected = connections.data?.some((c) => c.connected);
   const dashboard = useDashboard();
 
   const date = new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
   const firstName = user.displayName.split(" ")[0];
 
   return (
-    <div className="space-y-9">
+    <div className="space-y-10">
       <header className="animate-fade-up">
         <p className="text-[12.5px] font-bold tracking-[0.14em] text-subtle uppercase">{date}</p>
         <h1 className="mt-2 font-display text-[38px] leading-[1.02] font-extrabold tracking-tight md:text-[46px]">
@@ -29,13 +49,14 @@ export function TodayPage() {
           <br />
           <span className="text-gradient">{firstName}</span>.
         </h1>
-        <div
-          className="mt-6 flex h-13 max-w-2xl items-center gap-3 rounded-2xl border border-line bg-surface px-4 text-subtle shadow-card"
-          title={t("today.searchSoon")}
+        <button
+          onClick={() => navigate("/search")}
+          className="mt-6 flex h-13 w-full max-w-2xl items-center gap-3 rounded-2xl border border-line bg-surface px-4 text-left text-subtle shadow-card transition hover:border-line-strong"
         >
           <Search className="size-5" />
-          <span className="text-[15.5px]">{t("today.search")}</span>
-        </div>
+          <span className="min-w-0 flex-1 truncate text-[15.5px]">{t("today.search")}</span>
+          <kbd className="hidden rounded-md border border-line px-1.5 py-0.5 text-[11px] font-semibold md:inline">⌘K</kbd>
+        </button>
       </header>
 
       {connections.isLoading ? (
@@ -43,27 +64,229 @@ export function TodayPage() {
       ) : !anyEnabled ? (
         <SetupCard admin={user.role === "admin"} />
       ) : (
-        <Section
-          title={t("today.services")}
-          action={
-            <Link to="/settings/connections" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
-              {t("settings.connections")}
-              <ChevronRight className="size-4" />
-            </Link>
-          }
-        >
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-            {order.map((s) => {
-              const conn = connections.data?.find((c) => c.service === s);
-              if (!conn?.enabled) return null;
-              return <ServiceTile key={s} conn={conn} dashboard={anyConnected ? dashboard.data : undefined} loading={dashboard.isLoading} />;
-            })}
-          </div>
-        </Section>
+        <>
+          {(nc || pl) && <QuickActions nc={nc} pl={pl} />}
+          {nc && <Recent />}
+          {nc && <Areas />}
+          {pl && <InboxSection />}
+          {im && <PhotoStrip />}
+          <Section
+            title={t("today.services")}
+            action={
+              <Link to="/settings/connections" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
+                {t("settings.connections")}
+                <ChevronRight className="size-4" />
+              </Link>
+            }
+          >
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+              {order.map((s) => {
+                const c = conn(s);
+                if (!c?.enabled) return null;
+                return <ServiceTile key={s} conn={c} dashboard={dashboard.data} loading={dashboard.isLoading} />;
+              })}
+            </div>
+          </Section>
+        </>
       )}
     </div>
   );
 }
+
+// ---- Quick actions ---------------------------------------------------------------------
+
+function QuickActions({ nc, pl }: { nc: boolean; pl: boolean }) {
+  const { t } = useT();
+  const { upload } = useUploads();
+  const { send } = usePaperlessUpload();
+  const { services } = useMe();
+  const ctl = useFileController();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const scanInput = useRef<HTMLInputElement>(null);
+
+  const actions: { key: string; label: string; icon: ReactNode; color: string; onClick: () => void }[] = [];
+  if (nc) actions.push({ key: "upload", label: t("today.actionUpload"), icon: <Upload />, color: serviceColor.nextcloud, onClick: () => fileInput.current?.click() });
+  if (pl) actions.push({ key: "scan", label: t("today.actionScan"), icon: <ScanLine />, color: serviceColor.paperless, onClick: () => scanInput.current?.click() });
+  if (nc && services.office.enabled)
+    actions.push({ key: "doc", label: t("today.actionDocument"), icon: <FilePlus2 />, color: serviceColor.office, onClick: () => ctl.newDocument("/", "docx") });
+  if (nc) actions.push({ key: "folder", label: t("files.newFolder"), icon: <FolderClosed />, color: "#64748b", onClick: () => ctl.newFolder("/") });
+
+  return (
+    <div>
+      <input ref={fileInput} type="file" multiple hidden onChange={(e) => (upload(Array.from(e.target.files ?? []), "/"), (e.target.value = ""))} />
+      <input
+        ref={scanInput}
+        type="file"
+        accept="image/*,application/pdf"
+        capture="environment"
+        hidden
+        onChange={(e) => (send(Array.from(e.target.files ?? [])), (e.target.value = ""))}
+      />
+      <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 sm:mx-0 sm:grid sm:grid-cols-4 sm:px-0">
+        {actions.map((a) => (
+          <button
+            key={a.key}
+            onClick={a.onClick}
+            className="flex min-w-[118px] shrink-0 flex-col items-start gap-3 rounded-3xl border border-line bg-surface p-4 text-left shadow-card transition hover:-translate-y-0.5 hover:border-line-strong active:scale-[0.98]"
+          >
+            <span className="flex size-10 items-center justify-center rounded-2xl text-white [&>svg]:size-5" style={{ background: a.color }}>
+              {a.icon}
+            </span>
+            <span className="text-[14px] font-semibold">{a.label}</span>
+          </button>
+        ))}
+      </div>
+      {ctl.elements}
+    </div>
+  );
+}
+
+// ---- Recent files ----------------------------------------------------------------------
+
+function Recent() {
+  const { t } = useT();
+  const recent = useRecent();
+  const ctl = useFileController();
+  const items = (recent.data ?? []).slice(0, 12);
+  if (recent.isError || (!recent.isLoading && items.length === 0)) return null;
+  return (
+    <Section
+      title={t("today.continue")}
+      action={
+        <Link to="/files?view=recent" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
+          {t("today.all")}
+          <ChevronRight className="size-4" />
+        </Link>
+      }
+    >
+      <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        {recent.isLoading
+          ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="aspect-[4/3] w-44 shrink-0 animate-pulse rounded-2xl bg-surface-2" />)
+          : items.map((e) => <RecentCard key={e.path} entry={e} onOpen={() => ctl.open(e, items)} />)}
+      </div>
+      {ctl.elements}
+    </Section>
+  );
+}
+
+function RecentCard({ entry, onOpen }: { entry: FileEntry; onOpen: () => void }) {
+  const { t } = useT();
+  const parent = entry.path.split("/").slice(1, -1).join(" / ") || t("files.root");
+  return (
+    <button onClick={onOpen} className="group w-44 shrink-0 text-left sm:w-48">
+      <FileTile entry={entry} className="shadow-card transition group-hover:-translate-y-0.5" />
+      <div className="mt-2 truncate text-[13.5px] font-semibold">{entry.name}</div>
+      <div className="truncate text-[12px] text-subtle">{parent}</div>
+    </button>
+  );
+}
+
+// ---- Areas (top-level folders) -----------------------------------------------------------
+
+function Areas() {
+  const { t, locale } = useT();
+  const root = useFolder("/");
+  const dirs = (root.data?.items ?? []).filter((i) => i.type === "dir").sort((a, b) => a.name.localeCompare(b.name, locale));
+  if (!dirs.length) return null;
+  return (
+    <Section title={t("today.areas")}>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
+        {dirs.slice(0, 12).map((d) => {
+          const color = areaColor(d.name);
+          return (
+            <Link
+              key={d.path}
+              to={folderRoute(d.path)}
+              className="group relative overflow-hidden rounded-2xl border border-line bg-surface p-4 shadow-card transition hover:-translate-y-0.5 hover:border-line-strong"
+            >
+              <div className="pointer-events-none absolute -top-10 -right-10 size-28 rounded-full opacity-20 blur-2xl" style={{ background: color }} />
+              <span className="mb-3 block size-2.5 rounded-full" style={{ background: color }} />
+              <div className="truncate text-[14.5px] font-semibold">{d.name}</div>
+              <div className="text-[12px] text-subtle">{formatBytes(d.size, locale)}</div>
+            </Link>
+          );
+        })}
+      </div>
+    </Section>
+  );
+}
+
+// ---- Paperless inbox ------------------------------------------------------------------------
+
+function InboxSection() {
+  const { t, locale } = useT();
+  const docs = useDocuments({ ...emptyFilter, inbox: true });
+  const items = docs.data?.pages[0]?.results.slice(0, 8) ?? [];
+  const count = docs.data?.pages[0]?.count ?? 0;
+  if (docs.isError || (!docs.isLoading && items.length === 0)) return null;
+  return (
+    <Section
+      title={t("today.inboxTitle")}
+      description={count ? t("today.inboxCount", { n: count }) : undefined}
+      action={
+        <Link to="/documents?inbox=1" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
+          {t("today.all")}
+          <ChevronRight className="size-4" />
+        </Link>
+      }
+    >
+      <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        {items.map((d) => (
+          <Link key={d.id} to={`/documents/${d.id}`} className="group w-32 shrink-0 sm:w-36">
+            <div className="relative aspect-[3/4] overflow-hidden rounded-2xl border border-line bg-surface-2 shadow-card transition group-hover:-translate-y-0.5">
+              <img src={thumbUrl(d.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />
+              <span className="absolute top-2 left-2 rounded-full bg-[var(--svc-paperless)] p-1 text-white">
+                <Inbox className="size-3" />
+              </span>
+            </div>
+            <div className="mt-2 line-clamp-2 text-[13px] leading-snug font-semibold">{d.title}</div>
+            <div className="text-[11.5px] text-subtle">{d.created && new Date(d.created).toLocaleDateString(locale, { day: "numeric", month: "short" })}</div>
+          </Link>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+// ---- Photo strip --------------------------------------------------------------------------
+
+function PhotoStrip() {
+  const { t, locale } = useT();
+  const buckets = useBuckets();
+  const latest = buckets.data?.[0]?.bucket;
+  const assets = useBucket(latest ?? "", !!latest);
+  const items = (assets.data ?? []).filter((a) => a.type === "IMAGE").slice(0, 12);
+  if (!latest || (!assets.isLoading && items.length === 0)) return null;
+  const label = new Date(latest).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+  return (
+    <Section
+      title={t("today.photos")}
+      description={label}
+      action={
+        <Link to="/photos" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
+          {t("today.all")}
+          <ChevronRight className="size-4" />
+        </Link>
+      }
+    >
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        {assets.isLoading
+          ? Array.from({ length: 6 }).map((_, i) => <div key={i} className="size-28 shrink-0 animate-pulse rounded-2xl bg-surface-2 sm:size-36" />)
+          : items.map((a, i) => (
+              <Link
+                key={a.id}
+                to="/photos"
+                className={cn("shrink-0 overflow-hidden rounded-2xl bg-surface-2 shadow-card", i === 0 ? "h-28 w-44 sm:h-36 sm:w-56" : "size-28 sm:size-36")}
+              >
+                <img src={thumb(a.id, i === 0 ? "preview" : "thumbnail")} alt="" loading="lazy" className="size-full object-cover transition duration-300 hover:scale-[1.04]" />
+              </Link>
+            ))}
+      </div>
+    </Section>
+  );
+}
+
+// ---- Setup & service tiles --------------------------------------------------------------------
 
 function SetupCard({ admin }: { admin: boolean }) {
   const { t } = useT();
@@ -96,7 +319,7 @@ function ServiceTile({ conn, dashboard, loading }: { conn: Connection; dashboard
   const s = conn.service;
   const color = serviceColor[s];
 
-  let body: React.ReactNode;
+  let body: ReactNode;
   if (!conn.connected) {
     body = (
       <div className="flex items-center justify-between gap-3">
@@ -150,14 +373,9 @@ function ServiceTile({ conn, dashboard, loading }: { conn: Connection; dashboard
   return (
     <Link
       to={conn.connected ? routes[s] : "/settings/connections"}
-      className={cn(
-        "group relative block overflow-hidden rounded-3xl border border-line bg-surface p-5 shadow-card transition hover:-translate-y-0.5 hover:border-line-strong",
-      )}
+      className="group relative block overflow-hidden rounded-3xl border border-line bg-surface p-5 shadow-card transition hover:-translate-y-0.5 hover:border-line-strong"
     >
-      <div
-        className="pointer-events-none absolute -top-16 -right-16 size-40 rounded-full opacity-[0.16] blur-2xl transition group-hover:opacity-25"
-        style={{ background: color }}
-      />
+      <div className="pointer-events-none absolute -top-16 -right-16 size-40 rounded-full opacity-[0.16] blur-2xl transition group-hover:opacity-25" style={{ background: color }} />
       <div className="relative mb-5 flex items-center gap-3">
         <ServiceIcon service={s} />
         <div className="min-w-0">

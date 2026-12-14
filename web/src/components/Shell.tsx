@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useLocation } from "react-router";
+import { useEffect } from "react";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileText, FolderClosed, Home, Image, LogOut, MoreHorizontal, Settings } from "lucide-react";
 import { api, useMe } from "@/lib/api";
@@ -130,6 +131,17 @@ function TabBar() {
 
 export function Shell() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        navigate("/search");
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navigate]);
   return (
     <div className="min-h-dvh">
       <Sidebar />
