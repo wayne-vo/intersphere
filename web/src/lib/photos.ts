@@ -6,7 +6,8 @@ export interface Asset {
   type: "IMAGE" | "VIDEO";
   ratio: number;
   createdAt: string;
-  duration: string | null;
+  /** Seconds. */
+  duration: number | null;
   favorite: boolean;
 }
 
@@ -93,10 +94,10 @@ export function useAssetInfo(id: string | null) {
   return useQuery({ queryKey: ["photos", "asset", id], queryFn: () => api<AssetInfo>(`/photos/assets/${id}`), enabled: !!id, staleTime: 5 * 60_000 });
 }
 
-export function formatDuration(d: string | null) {
-  if (!d) return "";
-  const [h, m, s] = d.split(":");
-  const sec = Math.round(Number(s));
-  const mm = Number(h) * 60 + Number(m);
-  return `${mm}:${String(sec).padStart(2, "0")}`;
+export function formatDuration(seconds: unknown) {
+  const total = typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds) : 0;
+  if (total <= 0) return "";
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
 }

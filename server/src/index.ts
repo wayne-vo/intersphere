@@ -77,6 +77,9 @@ if (fs.existsSync(indexFile)) {
       onFound: (_p, c) => c.header("cache-control", "public, max-age=31536000, immutable"),
     }),
   );
+  // Missing build files must be a real 404, not the HTML fallback – otherwise an old
+  // tab that asks for a chunk from a previous version gets HTML and crashes.
+  app.get("/assets/*", (c) => c.text("Not found", 404));
   app.use("*", serveStatic({ root: rel, onFound: (_p, c) => c.header("cache-control", "no-cache") }));
   // SPA fallback.
   app.get("*", (c) => {

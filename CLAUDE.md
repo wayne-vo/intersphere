@@ -20,6 +20,11 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
 ## Testing without real services
 - There is no Nextcloud/Paperless/Immich in CI. For local UI work, small stand-ins that speak the same APIs were used (WebDAV + SEARCH + OCS shares, Paperless REST, Immich timeline/albums/people). Build them ad hoc if needed; do not commit them.
 
+## Upstream versions to keep working
+- Immich 1.x–3.x: timeline buckets may be objects (old) or column arrays (≥ 1.134); `duration` is "H:MM:SS" (< 3) or milliseconds/null (3.x) – always normalise via `toSeconds`; albums no longer embed `assets` in 3.x (use `search/metadata` with `albumIds`); `shared` → `isShared`; pass `visibility: "timeline"` to searches.
+- Paperless-ngx: do not pin an API version in `Accept` (new releases reject old ones with 406).
+- Errors inside a page must never blank the whole app: pages render inside `ErrorBoundary` (Shell). Stale lazy chunks after an update trigger one automatic reload.
+
 ## Conventions
 - Upstream credentials are per user, encrypted with `NEXDESK_SECRET` (`crypto.ts`). Never return them to the client.
 - Service errors are returned as HTTP 502 `{ error: code, service }` so the client never mistakes them for its own 401.

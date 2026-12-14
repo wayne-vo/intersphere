@@ -51,8 +51,24 @@ export interface Asset {
   type: "IMAGE" | "VIDEO";
   ratio: number;
   createdAt: string;
-  duration: string | null;
+  /** Video length in seconds. */
+  duration: number | null;
   favorite: boolean;
+}
+
+/**
+ * Immich < 3 sends durations as "H:MM:SS.ffffff" strings, Immich 3 as milliseconds (number) or null.
+ */
+export function toSeconds(d: unknown): number | null {
+  if (d === null || d === undefined || d === "") return null;
+  if (typeof d === "number") return d > 0 ? d / 1000 : null;
+  if (typeof d === "string") {
+    const parts = d.split(":").map(Number);
+    if (parts.some((n) => Number.isNaN(n))) return null;
+    const sec = parts.reduce((acc, n) => acc * 60 + n, 0);
+    return sec > 0 ? sec : null;
+  }
+  return null;
 }
 
 interface RawAsset {
@@ -60,7 +76,7 @@ interface RawAsset {
   type: string;
   fileCreatedAt?: string;
   localDateTime?: string;
-  duration?: string | null;
+  duration?: string | number | null;
   isFavorite?: boolean;
   exifInfo?: { exifImageWidth?: number | null; exifImageHeight?: number | null; orientation?: string | null } | null;
   thumbhash?: string | null;
@@ -82,7 +98,7 @@ export function toAsset(a: RawAsset): Asset {
     type: a.type === "VIDEO" ? "VIDEO" : "IMAGE",
     ratio: ratioOf(a),
     createdAt: a.localDateTime ?? a.fileCreatedAt ?? "",
-    duration: a.duration && a.duration !== "0:00:00.00000" ? a.duration : null,
+    duration: toSeconds(a.duration),
     favorite: !!a.isFavorite,
   };
 }
@@ -111,15 +127,16 @@ export async function bucket(ctx: Ctx, timeBucket: string): Promise<Asset[]> {
     ratio: number[];
     fileCreatedAt: string[];
     localOffsetHours?: number[];
-    duration: (string | null)[];
+    duration?: (string | number | null)[];
     isFavorite: boolean[];
   };
+  if (!c || !Array.isArray(c.id)) return [];
   return c.id.map((id, i) => ({
     id,
     type: c.isImage[i] ? "IMAGE" : "VIDEO",
     ratio: c.ratio?.[i] || 1,
     createdAt: c.fileCreatedAt[i],
-    duration: c.duration?.[i] ?? null,
+    duration: toSeconds(c.duration?.[i]),
     favorite: !!c.isFavorite?.[i],
   }));
 }
@@ -183,7 +200,7 @@ export async function setFavorite(ctx: Ctx, ids: string[], favorite: boolean) {
 
 export async function albums(ctx: Ctx) {
   const res = await callJson<
-    { id: string; albumName: string; albumThumbnailAssetId: string | null; assetCount: number; startDate?: string; endDate?: string; shared: boolean; updatedAt: string }[]
+    { id: string; albumName: string; albumThumbnailAssetId: string | null; assetCount: number; startDate?: string; endDate?: string; shared?: boolean; isShared?: boolean; updatedAt: string }[]
   >(S, ctx.target, "/api/albums", { headers: headers(ctx.creds) });
   return res
     .map((a) => ({
@@ -193,7 +210,7 @@ export async function albums(ctx: Ctx) {
       count: a.assetCount,
       start: a.startDate ?? null,
       end: a.endDate ?? null,
-      shared: a.shared,
+      shared: !!(a.isShared ?? a.shared),
       updatedAt: a.updatedAt,
     }))
     .sort((a, b) => (b.end ?? b.updatedAt).localeCompare(a.end ?? a.updatedAt));
@@ -206,7 +223,17 @@ export async function album(ctx: Ctx, id: string) {
     `/api/albums/${encodeURIComponent(id)}?withoutAssets=false`,
     { headers: headers(ctx.creds) },
   );
-  const assets = (a.assets ?? []).map(toAsset).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+  let raw = a.assets;
+  // Immich 3 no longer embeds the assets; they come from the metadata search.
+  if (!raw) {
+    raw = [];
+    for (let page = 1; page <= 20; page++) {
+      const res = await searchMetadata(ctx, { albumIds: [id] }, page, 250);
+      raw.push(...res.assets.items);
+      if (!res.assets.nextPage) break;
+    }
+  }
+  const assets = raw.map(toAsset).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
   return { id: a.id, name: a.albumName, description: a.description ?? "", count: a.assetCount, assets };
 }
 
@@ -221,29 +248,33 @@ interface SearchResult {
   assets: { items: RawAsset[]; nextPage: string | null };
 }
 
-export async function personAssets(ctx: Ctx, personId: string, page: number) {
-  const res = await callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
+/** Immich 3 searches every visibility unless told otherwise; NexDesk shows the timeline only. */
+async function searchMetadata(ctx: Ctx, filter: Record<string, unknown>, page: number, size = 120) {
+  return callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
     method: "POST",
     headers: { ...headers(ctx.creds), "content-type": "application/json" },
-    body: JSON.stringify({ personIds: [personId], page, size: 120, order: "desc", withExif: true }),
+    body: JSON.stringify({ ...filter, page, size, order: "desc", withExif: true, visibility: "timeline" }),
   });
-  return { items: res.assets.items.map(toAsset), nextPage: res.assets.nextPage ? Number(res.assets.nextPage) : null };
+}
+
+const paged = (res: SearchResult) => ({
+  items: (res.assets?.items ?? []).map(toAsset),
+  nextPage: res.assets?.nextPage ? Number(res.assets.nextPage) : null,
+});
+
+export async function personAssets(ctx: Ctx, personId: string, page: number) {
+  return paged(await searchMetadata(ctx, { personIds: [personId] }, page));
 }
 
 export async function favoriteAssets(ctx: Ctx, page: number) {
-  const res = await callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
-    method: "POST",
-    headers: { ...headers(ctx.creds), "content-type": "application/json" },
-    body: JSON.stringify({ isFavorite: true, page, size: 120, order: "desc", withExif: true }),
-  });
-  return { items: res.assets.items.map(toAsset), nextPage: res.assets.nextPage ? Number(res.assets.nextPage) : null };
+  return paged(await searchMetadata(ctx, { isFavorite: true }, page));
 }
 
 export async function smartSearch(ctx: Ctx, query: string, page: number) {
   const res = await callJson<SearchResult>(S, ctx.target, "/api/search/smart", {
     method: "POST",
     headers: { ...headers(ctx.creds), "content-type": "application/json" },
-    body: JSON.stringify({ query, page, size: 100, withExif: true }),
+    body: JSON.stringify({ query, page, size: 100, withExif: true, visibility: "timeline" }),
   });
-  return { items: res.assets.items.map(toAsset), nextPage: res.assets.nextPage ? Number(res.assets.nextPage) : null };
+  return paged(res);
 }
