@@ -47,7 +47,8 @@ export async function connectSmb(cfg: DriveConfig): Promise<Driver> {
   if (!cfg.host || !cfg.share) throw new ServiceError("invalid", S, "missing_share");
   if (!/^[\w.\-:[\]]+$/.test(cfg.host) || !/^[^\\/"';\r\n]+$/.test(cfg.share)) throw new ServiceError("invalid", S, "invalid_host");
 
-  const args = [`//${cfg.host}/${cfg.share}`, "-m", "SMB3", "--option=client min protocol=SMB2"];
+  // "-s /dev/null": no smb.conf needed in the container.
+  const args = [`//${cfg.host}/${cfg.share}`, "-s", "/dev/null", "-m", "SMB3", "--option=client min protocol=SMB2"];
   if (cfg.port) args.push("-p", String(cfg.port));
   if (cfg.username) {
     args.push("-U", cfg.username);

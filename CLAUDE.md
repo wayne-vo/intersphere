@@ -10,13 +10,17 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
   - `settings.ts` – admin service config (encrypted in `settings`), zod schema.
   - `services/` – one module per upstream service. All upstream calls go through `services/http.ts` (`call`/`callJson`), which maps failures to `ServiceError` codes. Never call upstream services from the browser.
   - `routes/` – `auth`, `me`, `admin`, `connections`, `dashboard`, `files` (Nextcloud WebDAV/OCS), `office` (Euro-Office integrator: signed file links + save callback, exempt from CSRF), `paperless`, `photos` (Immich), `areas` (per-user “Bereiche”: NC folder + Paperless tag + Immich album, suggestions from tags, filing inbox documents).
+  - `services/drives/` – external drives (`sftp` via ssh2-sftp-client with TOFU host key, `ftp` via basic-ftp, `webdav` via `http.ts`, `smb` via the `smbclient` CLI from `samba-client` – password only in the `PASSWD` env, names with `"`/`;` rejected). `DriveSession` maps paths below the drive's root and returns the same `FileEntry` shape as Nextcloud (plus `drive`). Routes in `routes/drives.ts` (`/api/drives`, `/api/drives/:id/fs/*`, `to-nextcloud`).
+  - Avatars live in their own table (`avatars`), `users.avatar_version` busts caches; `/api/avatars/:id?v=`.
   - `templates/` – blank docx/xlsx/pptx for “new document”.
 - `web/` – React 19 + Vite + Tailwind 4 + TanStack Query + react-router 7.
   - Design tokens are CSS variables in `src/index.css` (light default, `.dark` override). Use `bg-surface`, `text-muted`, `border-line`, `text-accent` etc. – no hard-coded colours outside the service palette.
   - All UI strings go through `useT()` (`src/lib/i18n.ts`); add keys to both `de` and `en` (typecheck enforces this).
   - Mobile: floating tab bar. `md+`: sidebar (icon-only until `lg`).
   - Pages are lazy-loaded in `App.tsx`. Files logic lives in `components/files/useFileController.tsx` (open/viewer/menu/dialogs), shared by Files, Today and Search.
-  - `PdfView` (pdf.js) is used for Nextcloud PDFs and Paperless previews.
+  - `PdfView` (pdf.js) is used for Nextcloud PDFs and Paperless previews. `lib/print.ts` renders pages to images and prints from the page (iframes are unreliable on iOS).
+  - File entries with `drive` set belong to an external drive: use `fsBase(drive)`, `downloadUrl(path, inline, drive)`, `folderRoute(path, drive)`, `useFolder(path, enabled, drive)`. Cross-place moves are not supported (only “copy to Nextcloud”).
+  - Sidebar shortcuts are `prefs.sidebar` (`lib/sidebar.ts`); drag payload `DRAG_ENTRIES` carries path/name/type/drive. `components/SidebarPlaces.tsx` handles pin, reorder, move-onto-shortcut.
 
 ## Testing without real services
 - There is no Nextcloud/Paperless/Immich in CI. For local UI work, small stand-ins that speak the same APIs were used (WebDAV + SEARCH + OCS shares, Paperless REST, Immich timeline/albums/people). Build them ad hoc if needed; do not commit them.
