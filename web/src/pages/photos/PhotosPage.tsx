@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Clock, Heart, Images, Sparkles, UserRound, X } from "lucide-react";
+import { ChevronLeft, Clock, Heart, Images, Sparkles, Upload, UserRound, X } from "lucide-react";
+import { useUploads } from "@/components/files/Uploads";
 import { useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
 import { bucketKey, personThumb, placeholderUrl, thumb, useAlbum, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
 import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
 import { serviceColor } from "@/components/ServiceIcon";
-import { Card, Notice, Segmented, Spinner, cn } from "@/components/ui";
+import { Button, Card, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
 import { PinButton } from "@/components/PinButton";
@@ -53,11 +54,14 @@ function PhotosInner() {
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
-    <div className="-mx-4 sm:mx-0">
+    <PhotoDropZone className="-mx-4 sm:mx-0">
       <div className="px-4 sm:px-0">
-        <div className="mb-4 animate-fade-up">
-          <div className="mb-3 h-1 w-7 rounded-full" style={{ background: serviceColor.immich }} />
-          <h1 className="font-display text-[34px] leading-tight font-extrabold tracking-tight md:text-[40px]">{t("nav.photos")}</h1>
+        <div className="mb-4 flex items-end justify-between gap-3 animate-fade-up">
+          <div>
+            <div className="mb-3 h-1 w-7 rounded-full" style={{ background: serviceColor.immich }} />
+            <h1 className="font-display text-[34px] leading-tight font-extrabold tracking-tight md:text-[40px]">{t("nav.photos")}</h1>
+          </div>
+          <PhotoUploadButton />
         </div>
         <label className="mb-3 flex h-12 items-center gap-2.5 rounded-2xl border border-line bg-surface px-4 shadow-card">
           <Sparkles className="size-5 shrink-0 text-[var(--svc-immich)]" />
@@ -102,6 +106,68 @@ function PhotosInner() {
         <People />
       ) : (
         <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} />
+      )}
+    </PhotoDropZone>
+  );
+}
+
+/** Picks photos/videos (the photo library on iPhone/iPad) and uploads them to Immich. */
+function PhotoUploadButton({ albumId }: { albumId?: string }) {
+  const { t } = useT();
+  const { uploadPhotos } = useUploads();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={input}
+        type="file"
+        multiple
+        hidden
+        accept="image/*,video/*"
+        onChange={(e) => {
+          uploadPhotos(Array.from(e.target.files ?? []), albumId);
+          e.target.value = "";
+        }}
+      />
+      <Button size="sm" icon={<Upload className="size-4" />} onClick={() => input.current?.click()}>
+        {t("photos.upload")}
+      </Button>
+    </>
+  );
+}
+
+/** Drop photos and videos from the desktop anywhere on the page. */
+function PhotoDropZone({ children, className, albumId }: { children: React.ReactNode; className?: string; albumId?: string }) {
+  const { t } = useT();
+  const { uploadPhotos } = useUploads();
+  const [over, setOver] = useState(false);
+  return (
+    <div
+      className={className}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setOver(false);
+        uploadPhotos(
+          Array.from(e.dataTransfer.files).filter((f) => /^(image|video)\//.test(f.type) || /\.(heic|heif|dng|mov)$/i.test(f.name)),
+          albumId,
+        );
+      }}
+    >
+      {children}
+      {over && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-accent/15 backdrop-blur-[2px]">
+          <div className="rounded-3xl border-2 border-dashed border-accent bg-surface px-8 py-6 text-center shadow-float">
+            <Upload className="mx-auto mb-2 size-8 text-accent" />
+            <div className="font-display text-lg font-bold">{t("photos.dropHere")}</div>
+          </div>
+        </div>
       )}
     </div>
   );
@@ -444,9 +510,12 @@ export function AlbumPage() {
   if (isLoading) return <Spinner />;
   if (!connected) return <ComingSoonPage service="immich" />;
   return (
-    <div className="-mx-4 sm:mx-0">
+    <PhotoDropZone className="-mx-4 sm:mx-0" albumId={id}>
       <div className="px-4 sm:px-0">
-        <BackTo to="/photos?tab=albums" label={t("photos.albums")} />
+        <div className="flex items-center justify-between">
+          <BackTo to="/photos?tab=albums" label={t("photos.albums")} />
+          <PhotoUploadButton albumId={id} />
+        </div>
         <div className="mt-2 mb-1 flex items-center gap-2">
           <h1 className="font-display text-[30px] leading-tight font-extrabold tracking-tight md:text-[38px]">{album.data?.name ?? " "}</h1>
           {album.data && <PinButton spec={{ kind: "album", target: id, label: album.data.name }} />}
@@ -469,7 +538,7 @@ export function AlbumPage() {
         <GridSkeleton />
       )}
       {viewer !== null && album.data && <PhotoViewer assets={album.data.assets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
-    </div>
+    </PhotoDropZone>
   );
 }
 
