@@ -696,7 +696,11 @@ export function useT() {
 
 /** Translate an API error code to a human message. */
 export function errorMessage(t: T, err: unknown) {
-  const code = (err as { code?: string } | null)?.code;
+  const e = err as { code?: string; detail?: string } | null;
+  const code = e?.code;
   const key = `error.${code}` as MessageKey;
-  return code && key in de ? t(key) : t("error.generic");
+  const msg = code && key in de ? t(key) : t("error.generic");
+  // Upstream HTTP status helps when something unexpected comes back.
+  const status = code === "bad_response" && e?.detail ? /HTTP \d{3}/.exec(e.detail)?.[0] : null;
+  return status ? `${msg} (${status})` : msg;
 }
