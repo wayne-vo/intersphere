@@ -148,6 +148,15 @@ export async function stat(ctx: Ctx, path: string) {
   return entry;
 }
 
+/** Reads a whole file into memory (for handing it to another service). */
+export async function readFile(ctx: Ctx, path: string, maxBytes: number) {
+  const res = await call(S, ctx.target, davUrl(ctx, path), { headers: auth(ctx), raw: true, timeoutMs: 120000 });
+  if (!res.ok) throw new ServiceError(res.status === 404 ? "not_found" : "bad_response", S, `HTTP ${res.status}`, res.status);
+  const data = Buffer.from(await res.arrayBuffer());
+  if (data.length > maxBytes) throw new ServiceError("invalid", S, "too_large");
+  return { name: cleanPath(path).split("/").pop() ?? "document", type: res.headers.get("content-type") ?? "", data };
+}
+
 export async function mkdir(ctx: Ctx, path: string) {
   const res = await call(S, ctx.target, davUrl(ctx, path), { method: "MKCOL", headers: auth(ctx), raw: true });
   if (res.status === 405) throw new ServiceError("conflict", S, "exists", 409);

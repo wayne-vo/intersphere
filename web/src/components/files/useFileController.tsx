@@ -1,19 +1,21 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, ExternalLink, FileInput, FolderInput, PencilLine, Share2, Star, Trash2, Eye } from "lucide-react";
+import { Archive, Copy, Download, ExternalLink, FileInput, FolderInput, PencilLine, Share2, Star, Trash2, Eye } from "lucide-react";
 import { api, useConnections, useMe } from "@/lib/api";
 import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
 import { downloadUrl, fileKind, folderRoute, joinPath, OFFICE_KINDS, parentOf, zipUrl, type FileEntry } from "@/lib/files";
 import { errorMessage, useT } from "@/lib/i18n";
 import { ActionSheet, MoveDialog, NameDialog, ShareDialog } from "./Dialogs";
 import { Viewer } from "./Viewer";
+import { AreaPicker } from "@/components/areas/AreaPicker";
 
 type Dialog =
   | { kind: "menu"; entry: FileEntry }
   | { kind: "rename"; entry: FileEntry }
   | { kind: "move"; entry: FileEntry; mode: "move" | "copy" }
   | { kind: "share"; entry: FileEntry }
+  | { kind: "fileInto"; entry: FileEntry }
   | { kind: "mkdir"; dir: string }
   | { kind: "newdoc"; dir: string; type: "docx" | "xlsx" | "pptx" }
   | null;
@@ -30,7 +32,7 @@ export function useFileController() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const connections = useConnections();
   const paperlessConnected = !!connections.data?.find((c) => c.service === "paperless" && c.connected);
-  const { sendFromNextcloud } = usePaperlessUpload();
+  const { sendFromNextcloud, fileIntoArea } = usePaperlessUpload();
   const [viewer, setViewer] = useState<{ items: FileEntry[]; index: number } | null>(null);
 
   const refresh = useCallback(
@@ -129,6 +131,13 @@ export function useFileController() {
         },
       },
       {
+        key: "fileInto",
+        label: t("areas.fileInto"),
+        icon: <Archive />,
+        hidden: !paperlessConnected || !(kind === "pdf" || kind === "image" || isOffice),
+        onClick: () => setDialog({ kind: "fileInto", entry: e }),
+      },
+      {
         key: "paperless",
         label: t("documents.sendToPaperless"),
         icon: <FileInput />,
@@ -155,6 +164,13 @@ export function useFileController() {
 
   const elements = (
     <>
+      {dialog?.kind === "fileInto" && (
+        <AreaPicker
+          name={dialog.entry.name}
+          onPick={(a) => fileIntoArea(dialog.entry.path, { id: a.id, name: a.name, color: a.color })}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog?.kind === "menu" && <ActionSheet entry={dialog.entry} actions={menuActions(dialog.entry)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "rename" && (
         <NameDialog
