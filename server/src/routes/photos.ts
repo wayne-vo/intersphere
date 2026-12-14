@@ -5,6 +5,8 @@ import { resolve } from "../services/connections.js";
 import { call, ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
 import * as files from "../services/files.js";
+import { getServices } from "../settings.js";
+import { expiry, shareSchema } from "./share.js";
 
 function ctxFor(c: Context<AppEnv>): immich.Ctx {
   const r = resolve(c.get("user").id, "immich");
@@ -49,6 +51,47 @@ export const photoRoutes = new Hono<AppEnv>()
 
   .get("/albums", async (c) => c.json(await immich.albums(ctxFor(c))))
   .get("/albums/:id", async (c) => c.json(await immich.album(ctxFor(c), uuid.parse(c.req.param("id")))))
+
+  .post("/albums", async (c) => {
+    const body = z.object({ name: z.string().trim().min(1).max(200), assetIds: z.array(uuid).max(5000).default([]) }).parse(await c.req.json());
+    return c.json(await immich.createAlbum(ctxFor(c), body.name, body.assetIds), 201);
+  })
+  .patch("/albums/:id", async (c) => {
+    const body = z.object({ name: z.string().trim().min(1).max(200).optional(), description: z.string().max(2000).optional() }).parse(await c.req.json());
+    await immich.updateAlbum(ctxFor(c), uuid.parse(c.req.param("id")), body);
+    return c.json({ ok: true });
+  })
+  .delete("/albums/:id", async (c) => {
+    await immich.deleteAlbum(ctxFor(c), uuid.parse(c.req.param("id")));
+    return c.json({ ok: true });
+  })
+  .put("/albums/:id/assets", async (c) => {
+    const body = z.object({ ids: z.array(uuid).min(1).max(5000) }).parse(await c.req.json());
+    await immich.addToAlbum(ctxFor(c), uuid.parse(c.req.param("id")), body.ids);
+    return c.json({ ok: true });
+  })
+  .post("/albums/:id/remove", async (c) => {
+    const body = z.object({ ids: z.array(uuid).min(1).max(5000) }).parse(await c.req.json());
+    await immich.removeFromAlbum(ctxFor(c), uuid.parse(c.req.param("id")), body.ids);
+    return c.json({ ok: true });
+  })
+  .post("/assets/trash", async (c) => {
+    const body = z.object({ ids: z.array(uuid).min(1).max(5000) }).parse(await c.req.json());
+    await immich.trashAssets(ctxFor(c), body.ids);
+    return c.json({ ok: true });
+  })
+
+  /** Public share link (Immich's own share page). */
+  .post("/share", async (c) => {
+    const body = shareSchema
+      .extend({ assetIds: z.array(uuid).min(1).max(5000).optional(), albumId: uuid.optional() })
+      .refine((b) => !!b.assetIds !== !!b.albumId, "assetIds_or_albumId")
+      .parse(await c.req.json());
+    const base = getServices().immich.url;
+    if (!base) throw new ServiceError("not_configured", "immich");
+    const link = await immich.createShareLink(ctxFor(c), { ...body, expiresAt: expiry(body.expiresDays) });
+    return c.json({ url: `${base}/share/${link.key}` });
+  })
 
   .get("/people", async (c) => c.json(await immich.people(ctxFor(c))))
   .get("/people/:id/assets", async (c) => c.json(await immich.personAssets(ctxFor(c), uuid.parse(c.req.param("id")), pageQ(c))))

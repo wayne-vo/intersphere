@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Heart, Minus, Play, Plus, RectangleHorizontal, Square } from "lucide-react";
+import { Check, Heart, Minus, Play, Plus, RectangleHorizontal, Square } from "lucide-react";
+import { usePhotoSelection } from "./Selection";
 import { formatDuration, placeholderUrl, thumb, type Asset } from "@/lib/photos";
 import { setPhotoGrid, useGridCols, usePhotoGrid } from "@/lib/photoGrid";
 import { useT } from "@/lib/i18n";
@@ -82,6 +83,36 @@ export function Tile({
     if (!want && !fast) setWant(true);
   }, [want, fast]);
   const blur = placeholderUrl(asset.thumbhash);
+  // Selection (if the page offers it): tap while selecting, long press, ⌘/Strg/Shift-click, or the circle.
+  const sel = usePhotoSelection();
+  const picked = !!sel?.selected.has(asset.id);
+  const press = useRef<{ timer: number; fired: boolean }>({ timer: 0, fired: false });
+  const click = (e: React.MouseEvent) => {
+    if (press.current.fired) {
+      press.current.fired = false;
+      return;
+    }
+    if (sel && (sel.active || e.metaKey || e.ctrlKey || e.shiftKey)) {
+      e.preventDefault();
+      sel.toggle(asset.id);
+      return;
+    }
+    onClick();
+  };
+  const touch = sel
+    ? {
+        onTouchStart: () => {
+          press.current.fired = false;
+          press.current.timer = window.setTimeout(() => {
+            press.current.fired = true;
+            navigator.vibrate?.(10);
+            sel.toggle(asset.id);
+          }, 450);
+        },
+        onTouchMove: () => window.clearTimeout(press.current.timer),
+        onTouchEnd: () => window.clearTimeout(press.current.timer),
+      }
+    : {};
   const imgRef = useCallback((el: HTMLImageElement | null) => {
     if (!el) return;
     // Cached thumbnails are complete before React attaches onLoad.
@@ -91,9 +122,17 @@ export function Tile({
     };
   }, []);
   return (
-    <button
-      onClick={onClick}
-      className={cn("group relative aspect-square overflow-hidden bg-cover bg-center", square ? "bg-surface-2" : "bg-transparent", rounded && "sm:rounded-lg")}
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={click}
+      onKeyDown={(e) => e.key === "Enter" && onClick()}
+      {...touch}
+      className={cn(
+        "group relative aspect-square cursor-pointer overflow-hidden bg-cover bg-center outline-none select-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-accent",
+        square ? "bg-surface-2" : "bg-transparent",
+        rounded && "sm:rounded-lg",
+      )}
       style={blur && !loaded && square ? { backgroundImage: `url(${blur})` } : undefined}
     >
       {want && (
@@ -120,7 +159,25 @@ export function Tile({
         </span>
       )}
       {asset.favorite && <Heart className="absolute bottom-1.5 left-1.5 size-3.5 fill-white text-white drop-shadow" />}
-    </button>
+      {picked && <span className="pointer-events-none absolute inset-0 bg-white/25 ring-[3px] ring-accent ring-inset" />}
+      {sel && (
+        <button
+          type="button"
+          aria-label="select"
+          onClick={(e) => {
+            e.stopPropagation();
+            sel.toggle(asset.id);
+          }}
+          className={cn(
+            "absolute top-1.5 left-1.5 flex size-6 items-center justify-center rounded-full border-2 transition",
+            picked ? "border-accent bg-accent text-white" : "border-white/90 bg-black/15 text-transparent shadow",
+            sel.active || picked ? "opacity-100" : "opacity-0 group-hover:opacity-100 [@media(hover:none)]:hidden",
+          )}
+        >
+          <Check className="size-3.5" strokeWidth={3} />
+        </button>
+      )}
+    </div>
   );
 }
 

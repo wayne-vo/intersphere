@@ -1,0 +1,214 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, Download, FolderMinus, Heart, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
+import { api } from "@/lib/api";
+import { download } from "@/lib/download";
+import { errorMessage, useT } from "@/lib/i18n";
+import { original, thumb, useAlbums } from "@/lib/photos";
+import { Button, Input, Modal, Notice, Spinner, cn } from "@/components/ui";
+import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
+
+/**
+ * Selecting photos: a provider per page; tiles read it (components/photos/PhotoGrid.tsx Tile).
+ * Phones: "Auswählen" or a long press starts it. Desktop: also ⌘/Strg/Shift-click or the
+ * circle on a tile.
+ */
+interface Ctx {
+  active: boolean;
+  selected: Set<string>;
+  toggle: (id: string) => void;
+  start: () => void;
+  clear: () => void;
+}
+
+const SelectionContext = createContext<Ctx | null>(null);
+export const usePhotoSelection = () => useContext(SelectionContext);
+
+export function PhotoSelectionProvider({ children, albumId }: { children: ReactNode; albumId?: string }) {
+  const [active, setActive] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const clear = useCallback(() => {
+    setActive(false);
+    setSelected(new Set());
+  }, []);
+  const toggle = useCallback((id: string) => {
+    setActive(true);
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const ctx = useMemo<Ctx>(() => ({ active, selected, toggle, start: () => setActive(true), clear }), [active, selected, toggle, clear]);
+
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[role=dialog]") && clear();
+    // Capture phase: runs before a dialog's own Escape handler closes it.
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [active, clear]);
+
+  return (
+    <SelectionContext.Provider value={ctx}>
+      {children}
+      {active && <SelectionBar albumId={albumId} />}
+      {/* Room so the bar never covers the last photos. */}
+      {active && <div className="h-36" aria-hidden />}
+    </SelectionContext.Provider>
+  );
+}
+
+/** "Auswählen" / "Fertig" in the page header. */
+export function SelectButton() {
+  const { t } = useT();
+  const sel = usePhotoSelection();
+  if (!sel) return null;
+  return (
+    <Button size="sm" variant={sel.active ? "primary" : "secondary"} icon={<CheckCircle2 className="size-4" />} onClick={() => (sel.active ? sel.clear() : sel.start())}>
+      {sel.active ? t("common.done") : t("files.select")}
+    </Button>
+  );
+}
+
+function SelectionBar({ albumId }: { albumId?: string }) {
+  const { t } = useT();
+  const sel = usePhotoSelection()!;
+  const qc = useQueryClient();
+  const ids = [...sel.selected];
+  const n = ids.length;
+  const [dialog, setDialog] = useState<"album" | "share" | "delete" | null>(null);
+  const done = () => {
+    void qc.invalidateQueries({ queryKey: ["photos"] });
+    sel.clear();
+  };
+  const fav = useMutation({ mutationFn: () => api("/photos/favorite", { method: "PUT", body: { ids, favorite: true } }), onSuccess: done });
+  const remove = useMutation({ mutationFn: () => api(`/photos/albums/${albumId}/remove`, { body: { ids } }), onSuccess: done });
+
+  const actions: { key: string; label: string; icon: ReactNode; onClick: () => void; danger?: boolean; hidden?: boolean; busy?: boolean }[] = [
+    { key: "album", label: t("photos.addToAlbum"), icon: <ImagePlus />, onClick: () => setDialog("album") },
+    { key: "share", label: t("share.link"), icon: <Link2 />, onClick: () => setDialog("share") },
+    { key: "download", label: t("files.download"), icon: <Download />, onClick: () => download(ids.map((id) => ({ url: original(id) }))) },
+    { key: "fav", label: t("files.favorite"), icon: <Heart />, onClick: () => fav.mutate(), busy: fav.isPending },
+    { key: "remove", label: t("photos.removeFromAlbum"), icon: <FolderMinus />, onClick: () => remove.mutate(), hidden: !albumId, busy: remove.isPending },
+    { key: "delete", label: t("common.delete"), icon: <Trash2 />, onClick: () => setDialog("delete"), danger: true },
+  ];
+
+  return (
+    <>
+      <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] z-30 mx-auto max-w-2xl rounded-3xl border border-line glass p-2 shadow-float animate-fade-up md:bottom-6">
+        <div className="flex items-center justify-between px-2 pb-1.5 text-[13px]">
+          <button onClick={sel.clear} className="flex items-center gap-1 font-semibold text-accent">
+            <X className="size-4" />
+            {t("common.cancel")}
+          </button>
+          <span className="font-semibold">{n ? t("files.selectedCount", { n }) : t("photos.tapToSelect")}</span>
+          <span className="w-16" />
+        </div>
+        <div className="no-scrollbar flex justify-center gap-1 overflow-x-auto">
+          {actions
+            .filter((a) => !a.hidden)
+            .map((a) => (
+              <button
+                key={a.key}
+                disabled={n === 0 || a.busy}
+                onClick={a.onClick}
+                className={cn(
+                  "flex min-w-[4.6rem] shrink-0 flex-col items-center gap-1 rounded-2xl px-2 py-2 text-[11.5px] font-medium hover:bg-surface-2 disabled:opacity-40 [&>svg]:size-5",
+                  a.danger ? "text-danger" : "text-fg",
+                )}
+              >
+                {a.icon}
+                <span className="whitespace-nowrap">{a.label}</span>
+              </button>
+            ))}
+        </div>
+      </div>
+      {dialog === "album" && <AlbumPickerDialog ids={ids} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "share" && (
+        <ShareLinkDialog
+          title={t("share.link")}
+          subject={t("photos.items", { n })}
+          create={(opts: ShareOptions) => api<{ url: string }>("/photos/share", { body: { ...opts, assetIds: ids } })}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === "delete" && <DeleteDialog ids={ids} onClose={() => setDialog(null)} onDone={done} />}
+    </>
+  );
+}
+
+function DeleteDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
+  const { t } = useT();
+  const del = useMutation({ mutationFn: () => api("/photos/assets/trash", { body: { ids } }), onSuccess: () => (onDone(), onClose()) });
+  return (
+    <Modal open onClose={onClose} title={t("common.delete")}>
+      <p className="mb-5 text-[14.5px] text-muted">{t("photos.deleteConfirm", { n: ids.length })}</p>
+      {del.error && <Notice tone="danger">{errorMessage(t, del.error)}</Notice>}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+        <Button variant="danger" loading={del.isPending} onClick={() => del.mutate()}>
+          {t("common.delete")}
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Pick an album for the selected photos – or create a new one with them. */
+export function AlbumPickerDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
+  const { t, locale } = useT();
+  const albums = useAlbums();
+  const [name, setName] = useState("");
+  const add = useMutation({
+    mutationFn: (albumId: string) => api(`/photos/albums/${albumId}/assets`, { method: "PUT", body: { ids } }),
+    onSuccess: () => (onDone(), onClose()),
+  });
+  const create = useMutation({
+    mutationFn: () => api("/photos/albums", { body: { name: name.trim(), assetIds: ids } }),
+    onSuccess: () => (onDone(), onClose()),
+  });
+  return (
+    <Modal open onClose={onClose} title={t("photos.addToAlbum")}>
+      <form
+        className="mb-4 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) create.mutate();
+        }}
+      >
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("photos.newAlbumName")} />
+        <Button type="submit" variant="primary" icon={<Plus className="size-4" />} loading={create.isPending} disabled={!name.trim()}>
+          {t("photos.newAlbum")}
+        </Button>
+      </form>
+      {(add.error || create.error) && <Notice tone="danger">{errorMessage(t, add.error ?? create.error)}</Notice>}
+      {albums.isLoading ? (
+        <Spinner />
+      ) : (
+        <div className="-mx-2 max-h-[45vh] overflow-y-auto">
+          {(albums.data ?? []).map((a) => (
+            <button
+              key={a.id}
+              disabled={add.isPending}
+              onClick={() => add.mutate(a.id)}
+              className="flex w-full items-center gap-3 rounded-2xl px-2 py-1.5 text-left hover:bg-surface-2 disabled:opacity-50"
+            >
+              <span className="size-11 shrink-0 overflow-hidden rounded-xl bg-surface-2">
+                {a.cover && <img src={thumb(a.cover)} alt="" loading="lazy" className="size-full object-cover" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14.5px] font-semibold">{a.name}</span>
+                <span className="block text-[12px] text-subtle">{t("photos.items", { n: a.count.toLocaleString(locale) })}</span>
+              </span>
+              {add.isPending && add.variables === a.id && <Spinner className="size-4" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </Modal>
+  );
+}
