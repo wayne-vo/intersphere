@@ -1,0 +1,147 @@
+import { useSyncExternalStore } from "react";
+
+/**
+ * Downloads without leaving the app.
+ *
+ * In an installed PWA on iPhone/iPad, following a link to a file (even with
+ * `download`) replaces the app with iOS' file preview, which has no way back
+ * because a standalone app has no browser chrome. There we fetch the file and
+ * hand it to the share sheet instead ("Save Image", "Save to Files", …).
+ * Everywhere else a hidden `<a download>` is enough and never navigates.
+ */
+
+export interface DownloadItem {
+  url: string;
+  /** Used when the server sends no file name. */
+  name?: string;
+}
+
+/** Above this the file is not loaded into memory for the share sheet. */
+const SHARE_LIMIT = 500 * 1024 * 1024;
+
+export function isIOS() {
+  const ua = navigator.userAgent;
+  return /iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+export function isStandalone() {
+  return (navigator as Navigator & { standalone?: boolean }).standalone === true || window.matchMedia?.("(display-mode: standalone)").matches;
+}
+
+/** True where a plain link to a file would strand the user. */
+export function needsShareSheet() {
+  return isIOS() && isStandalone();
+}
+
+// ---- Status shown by <DownloadStatus /> ---------------------------------------
+
+export type DownloadState =
+  | { kind: "idle" }
+  | { kind: "loading"; label: string }
+  /** The share sheet needs a fresh tap after a long fetch. */
+  | { kind: "ready"; files: File[] }
+  | { kind: "error"; label: string };
+
+let state: DownloadState = { kind: "idle" };
+const listeners = new Set<() => void>();
+function set(next: DownloadState) {
+  state = next;
+  listeners.forEach((l) => l());
+}
+export function useDownloadState() {
+  return useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => state,
+  );
+}
+export function dismissDownload() {
+  set({ kind: "idle" });
+}
+
+// ---- Public API --------------------------------------------------------------
+
+export function download(items: DownloadItem | DownloadItem[]) {
+  const list = Array.isArray(items) ? items : [items];
+  if (!list.length) return;
+  if (needsShareSheet() && typeof navigator.share === "function") void viaShareSheet(list);
+  else viaLinks(list);
+}
+
+/** Browsers allow several downloads in a row after one confirmation. */
+function viaLinks(list: DownloadItem[]) {
+  list.forEach((it, i) =>
+    window.setTimeout(() => {
+      const a = document.createElement("a");
+      a.href = it.url;
+      a.download = it.name ?? "";
+      a.rel = "noopener";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }, i * 400),
+  );
+}
+
+async function viaShareSheet(list: DownloadItem[]) {
+  const label = list.length === 1 ? (list[0].name ?? "") : String(list.length);
+  set({ kind: "loading", label });
+  let files: File[];
+  try {
+    files = await Promise.all(list.map(fetchFile));
+  } catch (err) {
+    if ((err as Error)?.message === "too large") {
+      // Too big to hold in memory: a separate browser sheet that has a "Done" button.
+      set({ kind: "idle" });
+      list.forEach((it) => window.open(it.url, "_blank", "noopener"));
+    } else set({ kind: "error", label });
+    return;
+  }
+  if (!navigator.canShare?.({ files })) {
+    // Very old iOS: last resort, a separate browser sheet that has a "Done" button.
+    set({ kind: "idle" });
+    list.forEach((it) => window.open(it.url, "_blank", "noopener"));
+    return;
+  }
+  await shareFiles(files);
+}
+
+/** Called from the "Save" button when the first attempt lost the tap. */
+export async function shareFiles(files: File[]) {
+  try {
+    await navigator.share({ files });
+    set({ kind: "idle" });
+  } catch (err) {
+    const name = (err as DOMException)?.name;
+    if (name === "AbortError") set({ kind: "idle" });
+    // The tap that started the download has expired while loading – ask for another.
+    else if (name === "NotAllowedError") set({ kind: "ready", files });
+    else set({ kind: "error", label: files[0]?.name ?? "" });
+  }
+}
+
+async function fetchFile(it: DownloadItem): Promise<File> {
+  const res = await fetch(it.url, { credentials: "same-origin" });
+  if (!res.ok) throw new Error(String(res.status));
+  const size = Number(res.headers.get("content-length") ?? 0);
+  if (size > SHARE_LIMIT) throw new Error("too large");
+  const blob = await res.blob();
+  const name = fileNameFrom(res.headers.get("content-disposition")) ?? it.name ?? "download";
+  return new File([blob], name, { type: blob.type || res.headers.get("content-type") || "application/octet-stream" });
+}
+
+export function fileNameFrom(disposition: string | null): string | undefined {
+  if (!disposition) return undefined;
+  const star = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(disposition);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim().replace(/^"|"$/g, ""));
+    } catch {
+      /* fall through */
+    }
+  }
+  const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/.exec(disposition);
+  return plain ? (plain[2] ?? plain[1]).trim() : undefined;
+}

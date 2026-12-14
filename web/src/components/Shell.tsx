@@ -6,6 +6,7 @@ import { api, useMe } from "@/lib/api";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { cn } from "./ui";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { DownloadStatus } from "./DownloadStatus";
 
 const mainNav: { to: string; key: MessageKey; icon: typeof Home; end?: boolean }[] = [
   { to: "/", key: "nav.today", icon: Home, end: true },
@@ -155,6 +156,7 @@ export function Shell() {
         </div>
       </main>
       <TabBar />
+      <DownloadStatus />
     </div>
   );
 }

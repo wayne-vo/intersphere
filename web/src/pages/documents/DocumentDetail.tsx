@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Download, ExternalLink, FileDown, Plus, Send, Trash2, X } from "lucide-react";
 import { api, useMe } from "@/lib/api";
 import { errorMessage, useT } from "@/lib/i18n";
+import { download } from "@/lib/download";
 import { downloadDocUrl, previewDocUrl, useDocument, usePaperlessMeta, type PDocDetail, type PTag } from "@/lib/paperless";
 import { PdfView } from "@/components/PdfView";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
@@ -186,16 +187,12 @@ function DetailsCard({ doc }: { doc: PDocDetail }) {
         </div>
       )}
       <div className="flex flex-wrap gap-2 border-t border-line p-4">
-        <a href={downloadDocUrl(doc.id)}>
-          <Button size="sm" icon={<Download className="size-3.5" />}>
-            {t("files.download")}
-          </Button>
-        </a>
-        <a href={downloadDocUrl(doc.id, true)}>
-          <Button size="sm" icon={<FileDown className="size-3.5" />}>
-            {t("documents.downloadOriginal")}
-          </Button>
-        </a>
+        <Button size="sm" icon={<Download className="size-3.5" />} onClick={() => download({ url: downloadDocUrl(doc.id) })}>
+          {t("files.download")}
+        </Button>
+        <Button size="sm" icon={<FileDown className="size-3.5" />} onClick={() => download({ url: downloadDocUrl(doc.id, true) })}>
+          {t("documents.downloadOriginal")}
+        </Button>
         {services.paperless.url && (
           <a href={`${services.paperless.url}/documents/${doc.id}/details`} target="_blank" rel="noreferrer">
             <Button size="sm" icon={<ExternalLink className="size-3.5" />}>
