@@ -32,7 +32,7 @@ export function useTileLook() {
   const sm = vw >= 640;
   const gap = cols > 5 ? (sm ? 4 : 2) : sm ? 6 : 4;
   // Big tiles get the larger preview so they stay sharp (Immich thumbnails are ~250 px).
-  const tilePx = ((wide ? vw - 320 : vw) / cols) * (window.devicePixelRatio || 1);
+  const tilePx = ((wide ? Math.min(vw - 320, 1840) : vw) / cols) * (window.devicePixelRatio || 1);
   const size: "thumbnail" | "preview" = tilePx > 520 ? "preview" : "thumbnail";
   return { wide, cols, gap, square, size, rounded: cols <= 10 };
 }

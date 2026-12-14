@@ -247,10 +247,10 @@ export function Shell() {
       <main className="pt-safe md:pl-[76px] lg:pl-[248px]">
         <div
           key={pathname.split("/")[1]}
-          // File manager and tables use the full width of big screens; reading pages stay narrower.
+          // File manager, tables and photos use the full width of big screens; reading pages stay narrower.
           className={cn(
             "mx-auto w-full px-4 pt-6 pb-32 sm:px-6 md:px-8 md:pt-10 md:pb-12",
-            /^\/(files|drives|documents|areas|inbox)(\/|$)/.test(pathname) ? "max-w-[1920px] xl:px-10" : "max-w-7xl",
+            /^\/(files|drives|documents|areas|inbox|photos)(\/|$)/.test(pathname) ? "max-w-[1920px] xl:px-10" : "max-w-7xl",
           )}
         >
           {/* Keyed by path: navigating elsewhere clears an error. */}

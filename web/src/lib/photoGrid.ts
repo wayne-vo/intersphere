@@ -49,11 +49,55 @@ export function usePhotoGrid() {
 
 const clamp = (n: number, r: { min: number; max: number }) => Math.max(r.min, Math.min(r.max, Math.round(n)));
 
-/** Tiles per row for the current layout, and a setter that respects the limits. */
+/**
+ * Content width the wide column count refers to (the old max-w-7xl page minus padding).
+ * Photos use the full width of big screens; to keep tiles the same size there, the saved
+ * column count is scaled by how much wider the content area is than this.
+ */
+const BASE_WIDTH = 1216;
+const MAX_WIDTH = 1920;
+
+let vw = typeof window === "undefined" ? 1280 : window.innerWidth;
+const vwListeners = new Set<() => void>();
+if (typeof window !== "undefined") {
+  window.addEventListener("resize", () => {
+    if (window.innerWidth === vw) return;
+    vw = window.innerWidth;
+    vwListeners.forEach((l) => l());
+  });
+}
+function useViewportWidth() {
+  return useSyncExternalStore(
+    (l) => (vwListeners.add(l), () => vwListeners.delete(l)),
+    () => vw,
+    () => vw,
+  );
+}
+
+/** How much wider the photo content area is than BASE_WIDTH (≥ 1); matches Shell's layout. */
+export function wideFactor(width: number) {
+  const sidebar = width >= 1024 ? 248 : 76;
+  const padding = width >= 1280 ? 80 : 64;
+  const content = Math.min(width - sidebar, MAX_WIDTH) - padding;
+  return Math.max(1, content / BASE_WIDTH);
+}
+
+/**
+ * Tiles per row for the current layout, and a setter that respects the limits.
+ * On wide screens the saved value is “columns at normal width” (kept unrounded, so ± always
+ * moves by one visible column); what is shown grows with the available width.
+ */
 export function useGridCols(wide: boolean) {
   const p = usePhotoGrid();
-  const range = wide ? COLS_WIDE : COLS_PHONE;
-  const cols = clamp(wide ? p.colsWide : p.colsPhone, range);
-  const setCols = (n: number) => setPhotoGrid(wide ? { colsWide: clamp(n, range) } : { colsPhone: clamp(n, range) });
+  const width = useViewportWidth();
+  if (!wide) {
+    const cols = clamp(p.colsPhone, COLS_PHONE);
+    const setCols = (n: number) => setPhotoGrid({ colsPhone: clamp(n, COLS_PHONE) });
+    return { cols, setCols, range: COLS_PHONE };
+  }
+  const f = wideFactor(width);
+  const range = { min: COLS_WIDE.min, max: Math.round(COLS_WIDE.max * f) };
+  const cols = clamp(p.colsWide * f, range);
+  const setCols = (n: number) => setPhotoGrid({ colsWide: clamp(n, range) / f });
   return { cols, setCols, range };
 }
