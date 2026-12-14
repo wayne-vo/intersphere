@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Heart, Minus, Play, Plus, RectangleHorizontal, Square } from "lucide-react";
 import { formatDuration, placeholderUrl, thumb, type Asset } from "@/lib/photos";
 import { setPhotoGrid, useGridCols, usePhotoGrid } from "@/lib/photoGrid";
 import { useT } from "@/lib/i18n";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { cn } from "@/components/ui";
+import { useFastScroll } from "@/lib/scrollSpeed";
+
+/** Assigned to an image that leaves the screen before it has loaded: WebKit then drops the request. */
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
 /** Wide layout for photo grids (same breakpoint as the rest of the desktop layout). */
 function useWide() {
@@ -15,65 +19,100 @@ function useWide() {
  * `eager`: number of leading tiles loaded at once with high priority (the ones on screen
  * when the page opens); the rest load lazily while scrolling.
  */
-export function PhotoGrid({ assets, onOpen, className, eager = 0 }: { assets: Asset[]; onOpen: (index: number) => void; className?: string; eager?: number }) {
+/**
+ * Everything a photo grid needs to look the same everywhere: tiles per row, gap in px
+ * (matches the gap classes), thumbnail size, square or original aspect, rounded corners.
+ */
+export function useTileLook() {
   const wide = useWide();
   const { cols } = useGridCols(wide);
   const { square } = usePhotoGrid();
+  const vw = window.innerWidth;
+  const sm = vw >= 640;
+  const gap = cols > 5 ? (sm ? 4 : 2) : sm ? 6 : 4;
   // Big tiles get the larger preview so they stay sharp (Immich thumbnails are ~250 px).
-  const tilePx = ((wide ? window.innerWidth - 320 : window.innerWidth) / cols) * (window.devicePixelRatio || 1);
-  const size = tilePx > 520 ? "preview" : "thumbnail";
+  const tilePx = ((wide ? vw - 320 : vw) / cols) * (window.devicePixelRatio || 1);
+  const size: "thumbnail" | "preview" = tilePx > 520 ? "preview" : "thumbnail";
+  return { wide, cols, gap, square, size, rounded: cols <= 10 };
+}
+
+/**
+ * `eager`: number of leading tiles loaded at once with high priority (the ones on screen
+ * when the page opens); the rest load lazily while scrolling.
+ */
+export function PhotoGrid({ assets, onOpen, className, eager = 0 }: { assets: Asset[]; onOpen: (index: number) => void; className?: string; eager?: number }) {
+  const { cols, square, size, rounded } = useTileLook();
   return (
     <div
       className={cn("grid", cols > 5 ? "gap-0.5 sm:gap-1" : "gap-1 sm:gap-1.5", className)}
       style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {assets.map((a, i) => (
-        <Tile key={a.id} asset={a} eager={i < eager} square={square} size={size} rounded={cols <= 10} onClick={() => onOpen(i)} />
+        <Tile key={a.id} asset={a} eager={i < eager} square={square} size={size} rounded={rounded} onClick={() => onOpen(i)} />
       ))}
     </div>
   );
 }
 
-function Tile({
+/**
+ * `defer`: the tile belongs to the virtual timeline – it only asks for its thumbnail once
+ * scrolling has calmed down, and cancels the request when it leaves the screen unfinished.
+ */
+export function Tile({
   asset,
   onClick,
-  eager,
+  eager = false,
+  defer = false,
   square,
   size,
   rounded,
 }: {
   asset: Asset;
   onClick: () => void;
-  eager: boolean;
+  eager?: boolean;
+  defer?: boolean;
   square: boolean;
   size: "thumbnail" | "preview";
   rounded: boolean;
 }) {
+  const fast = useFastScroll();
+  const [want, setWant] = useState(!defer || eager || !fast);
   const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!want && !fast) setWant(true);
+  }, [want, fast]);
   const blur = placeholderUrl(asset.thumbhash);
+  const imgRef = useCallback((el: HTMLImageElement | null) => {
+    if (!el) return;
+    // Cached thumbnails are complete before React attaches onLoad.
+    if (el.complete && el.naturalWidth) setLoaded(true);
+    return () => {
+      if (!el.complete) el.src = BLANK;
+    };
+  }, []);
   return (
     <button
       onClick={onClick}
       className={cn("group relative aspect-square overflow-hidden bg-cover bg-center", square ? "bg-surface-2" : "bg-transparent", rounded && "sm:rounded-lg")}
       style={blur && !loaded && square ? { backgroundImage: `url(${blur})` } : undefined}
     >
-      <img
-        src={thumb(asset.id, size)}
-        alt=""
-        loading={eager ? "eager" : "lazy"}
-        fetchPriority={eager ? "high" : "auto"}
-        decoding="async"
-        // Cached thumbnails are complete before React attaches onLoad.
-        ref={(el) => {
-          if (el?.complete && el.naturalWidth) setLoaded(true);
-        }}
-        onLoad={() => setLoaded(true)}
-        className={cn(
-          "absolute inset-0 size-full transition",
-          square ? "object-cover group-hover:scale-[1.03]" : "object-contain",
-          loaded ? "opacity-100 duration-150" : "opacity-0 duration-0",
-        )}
-      />
+      {want && (
+        <img
+          ref={imgRef}
+          src={thumb(asset.id, size)}
+          alt=""
+          loading={eager || defer ? "eager" : "lazy"}
+          fetchPriority={eager ? "high" : "auto"}
+          decoding="async"
+          draggable={false}
+          onLoad={() => setLoaded(true)}
+          className={cn(
+            "absolute inset-0 size-full transition",
+            square ? "object-cover group-hover:scale-[1.03]" : "object-contain",
+            loaded ? "opacity-100 duration-150" : "opacity-0 duration-0",
+          )}
+        />
+      )}
       {asset.type === "VIDEO" && (
         <span className="absolute top-1 right-1 flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur">
           <Play className="size-2.5 fill-white" />

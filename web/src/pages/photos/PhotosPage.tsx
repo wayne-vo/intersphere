@@ -12,6 +12,7 @@ import { serviceColor } from "@/components/ServiceIcon";
 import { Button, Card, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
+import { VirtualTimeline, monthId } from "@/components/photos/Timeline";
 import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 
@@ -176,7 +177,6 @@ function PhotoDropZone({ children, className, albumId }: { children: React.React
 // ---- Timeline -----------------------------------------------------------------------
 
 type Bucket = { bucket: string; count: number };
-const monthId = (bucket: string) => `m-${bucket.slice(0, 7)}`;
 const yearId = (year: string) => `y-${year}`;
 
 /** Becomes true once the element is near the viewport (and stays true). */
@@ -253,77 +253,12 @@ function Timeline() {
       ) : view === "months" ? (
         <MonthsView buckets={buckets.data} onPick={(b) => show("days", monthId(b))} />
       ) : (
-        <GridZoom className="space-y-6">
-          {buckets.data.map((b, i) => (
-            <Month key={b.bucket} bucket={b.bucket} count={b.count} byDay={view === "days"} first={i < 2} eager={i === 0} onOpen={(i) => open(b.bucket, i)} />
-          ))}
+        <GridZoom>
+          <VirtualTimeline buckets={buckets.data} byDay={view === "days"} onOpen={open} />
         </GridZoom>
       )}
       {viewer && <PhotoViewer assets={viewer.list} index={viewer.index} onIndex={(index) => setViewer({ ...viewer, index })} onClose={() => setViewer(null)} />}
     </div>
-  );
-}
-
-/** Assets grouped by calendar day (createdAt is local wall time expressed in UTC, like Immich). */
-function groupByDay(assets: Asset[]) {
-  const groups: { day: string; start: number; items: Asset[] }[] = [];
-  assets.forEach((a, i) => {
-    const day = a.createdAt.slice(0, 10);
-    const last = groups[groups.length - 1];
-    if (last && last.day === day) last.items.push(a);
-    else groups.push({ day, start: i, items: [a] });
-  });
-  return groups;
-}
-
-function Month({
-  bucket,
-  count,
-  onOpen,
-  first,
-  eager,
-  byDay,
-}: {
-  bucket: string;
-  count: number;
-  onOpen: (i: number) => void;
-  first: boolean;
-  eager: boolean;
-  byDay: boolean;
-}) {
-  const { t, locale } = useT();
-  // The newest months load straight away instead of waiting for the observer.
-  const [ref, visible] = useNearViewport<HTMLElement>(first, "1200px");
-  const q = useBucket(bucket, visible);
-  const label = new Date(bucket).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" });
-  const days = useMemo(() => (byDay && q.data ? groupByDay(q.data) : null), [byDay, q.data]);
-
-  return (
-    <section ref={ref} id={monthId(bucket)} className="scroll-mt-2">
-      <div className="sticky top-0 z-10 -mb-px flex items-baseline justify-between bg-gradient-to-b from-bg via-bg/90 to-transparent px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-1">
-        <h2 className="font-display text-[19px] font-bold tracking-tight">{label}</h2>
-        <span className="text-[12.5px] text-subtle">{t("photos.items", { n: formatNumber(count, locale) })}</span>
-      </div>
-      {!q.data ? (
-        <GridSkeleton count={Math.min(count, 24)} />
-      ) : days ? (
-        <div className="space-y-4">
-          {days.map((d, gi) => (
-            <div key={d.day}>
-              <div className="flex items-baseline justify-between px-4 pb-1.5 sm:px-1">
-                <h3 className="text-[13.5px] font-semibold text-muted">
-                  {new Date(d.day + "T12:00:00Z").toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}
-                </h3>
-                <span className="text-[12px] text-subtle">{formatNumber(d.items.length, locale)}</span>
-              </div>
-              <PhotoGrid assets={d.items} onOpen={(i) => onOpen(d.start + i)} eager={eager && gi === 0 ? 30 : 0} />
-            </div>
-          ))}
-        </div>
-      ) : (
-        <PhotoGrid assets={q.data} onOpen={onOpen} eager={eager ? 30 : 0} />
-      )}
-    </section>
   );
 }
 
