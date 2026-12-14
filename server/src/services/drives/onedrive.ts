@@ -288,6 +288,26 @@ export async function connectOnedrive(cfg: DriveConfig, onUpdate?: (cfg: DriveCo
         if (st.status === "failed") throw new ServiceError("bad_response", S, "copy_failed");
       }
     },
+    async thumbnail(p, size) {
+      // Graph answers with a redirect to the image (or the image itself).
+      const res = await graph(`${item(p)}/thumbnails/0/${size === "large" ? "large" : "medium"}/content`, { redirect: "manual" });
+      let img = res;
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        await res.body?.cancel();
+        if (!loc) throw new ServiceError("not_found", S);
+        img = await fetch(loc, { signal: AbortSignal.timeout(30000) }).catch(() => {
+          throw new ServiceError("unreachable", S);
+        });
+      }
+      if (!img.ok) await fail(img);
+      const len = Number(img.headers.get("content-length") ?? NaN);
+      return {
+        stream: Readable.fromWeb(img.body as never),
+        size: Number.isFinite(len) ? len : null,
+        type: img.headers.get("content-type") ?? "image/jpeg",
+      };
+    },
     close: async () => undefined,
   };
 }
