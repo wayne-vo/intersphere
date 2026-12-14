@@ -170,6 +170,16 @@ export async function deleteDocument(ctx: Ctx, id: number) {
   if (!res.ok && res.status !== 204) throw new ServiceError("bad_response", S, `HTTP ${res.status}`, res.status);
 }
 
+/** Public share link (Paperless ≥ 1.18): /share/<slug> on the Paperless address, no login needed. */
+export async function createShareLink(ctx: Ctx, id: number, expiration: string | null, original: boolean) {
+  const res = await callJson<{ slug: string }>(S, ctx.target, "/api/share_links/", {
+    method: "POST",
+    headers: { ...headers(ctx.creds), "content-type": "application/json" },
+    body: JSON.stringify({ document: id, expiration, file_version: original ? "original" : "archive" }),
+  });
+  return res.slug;
+}
+
 export async function addNote(ctx: Ctx, id: number, note: string) {
   await callJson(S, ctx.target, `/api/documents/${id}/notes/`, {
     method: "POST",

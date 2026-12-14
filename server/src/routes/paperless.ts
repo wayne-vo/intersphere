@@ -5,6 +5,8 @@ import { resolve } from "../services/connections.js";
 import * as files from "../services/files.js";
 import { call, ServiceError } from "../services/http.js";
 import * as paperless from "../services/paperless.js";
+import { getServices } from "../settings.js";
+import { expiry, shareSchema } from "./share.js";
 
 const MAX_UPLOAD = 200 * 1024 * 1024;
 
@@ -87,6 +89,14 @@ export const paperlessRoutes = new Hono<AppEnv>()
   .delete("/documents/:id", async (c) => {
     await paperless.deleteDocument(ctxFor(c), idParam(c));
     return c.json({ ok: true });
+  })
+
+  .post("/documents/:id/share", async (c) => {
+    const body = shareSchema.extend({ original: z.boolean().default(false) }).parse(await c.req.json());
+    const base = getServices().paperless.url;
+    if (!base) throw new ServiceError("not_configured", "paperless");
+    const slug = await paperless.createShareLink(ctxFor(c), idParam(c), expiry(body.expiresDays), body.original);
+    return c.json({ url: `${base}/share/${slug}` });
   })
 
   .post("/documents/:id/notes", async (c) => {

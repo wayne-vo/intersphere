@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Download, ExternalLink, FileDown, Plus, Send, Trash2, X } from "lucide-react";
+import { ChevronLeft, Download, ExternalLink, FileDown, Link2, Plus, Send, Trash2, X } from "lucide-react";
+import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { api, useMe } from "@/lib/api";
 import { errorMessage, useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
@@ -89,6 +90,7 @@ function DetailsCard({ doc }: { doc: PDocDetail }) {
   const [title, setTitle] = useState(doc.title);
   const [tagOpen, setTagOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [sharing, setSharing] = useState(false);
   useEffect(() => setTitle(doc.title), [doc.title]);
 
   const save = useMutation({
@@ -201,6 +203,19 @@ function DetailsCard({ doc }: { doc: PDocDetail }) {
         <Button size="sm" icon={<FileDown className="size-3.5" />} onClick={() => download({ url: downloadDocUrl(doc.id, true) })}>
           {t("documents.downloadOriginal")}
         </Button>
+        <Button size="sm" icon={<Link2 className="size-3.5" />} onClick={() => setSharing(true)}>
+          {t("share.link")}
+        </Button>
+        {sharing && (
+          <ShareLinkDialog
+            title={t("share.link")}
+            subject={doc.title}
+            passwordSupported={false}
+            downloadOption={false}
+            create={(opts: ShareOptions) => api<{ url: string }>(`/paperless/documents/${doc.id}/share`, { body: { expiresDays: opts.expiresDays } })}
+            onClose={() => setSharing(false)}
+          />
+        )}
         {services.paperless.url && (
           <a href={`${services.paperless.url}/documents/${doc.id}/details`} target="_blank" rel="noreferrer">
             <Button size="sm" icon={<ExternalLink className="size-3.5" />}>
