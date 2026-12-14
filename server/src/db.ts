@@ -69,6 +69,22 @@ const migrations: string[] = [
     attempts INTEGER NOT NULL DEFAULT 0
   );
   `,
+  // 3: areas ("Bereiche") – one place that bundles a folder, a Paperless tag and a photo album
+  `
+  CREATE TABLE areas (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    nc_path TEXT,
+    paperless_tag INTEGER,
+    immich_album TEXT,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX areas_user ON areas(user_id, position);
+  `,
 ];
 
 function migrate() {

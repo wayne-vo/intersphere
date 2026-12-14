@@ -62,12 +62,13 @@ export function useBucket(b: string, enabled: boolean) {
   });
 }
 
-export function useAlbums() {
-  return useQuery({ queryKey: ["photos", "albums"], queryFn: () => api<Album[]>("/photos/albums"), staleTime: 60_000 });
+export function useAlbums(enabled = true) {
+  return useQuery({ enabled, queryKey: ["photos", "albums"], queryFn: () => api<Album[]>("/photos/albums"), staleTime: 60_000 });
 }
 
-export function useAlbum(id: string) {
+export function useAlbum(id: string, enabled = true) {
   return useQuery({
+    enabled: enabled && !!id,
     queryKey: ["photos", "album", id],
     queryFn: () => api<{ id: string; name: string; description: string; count: number; assets: Asset[] }>(`/photos/albums/${id}`),
   });
