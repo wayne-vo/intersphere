@@ -4,11 +4,15 @@ import { requireUser, type AppEnv } from "../auth.js";
 import { resolve } from "../services/connections.js";
 import { call, ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
+import * as files from "../services/files.js";
 
 function ctxFor(c: Context<AppEnv>): immich.Ctx {
   const r = resolve(c.get("user").id, "immich");
   return { target: r.target, creds: r.creds };
 }
+
+/** Files are passed through memory; large videos are better uploaded with the Immich app. */
+const MAX_MEDIA = 1024 * 1024 * 1024;
 
 const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
 const pageQ = (c: Context) => z.coerce.number().int().min(1).max(1000).default(1).parse(c.req.query("page"));
@@ -68,4 +72,32 @@ export const photoRoutes = new Hono<AppEnv>()
     const body = z.object({ ids: z.array(uuid).min(1).max(500), favorite: z.boolean() }).parse(await c.req.json());
     await immich.setFavorite(ctxFor(c), body.ids, body.favorite);
     return c.json({ ok: true });
+  })
+
+  /**
+   * "Zu Fotos": moves a picture or video from Nextcloud into Immich (optionally into an album).
+   * The original goes to the Nextcloud trash only after Immich has confirmed the asset
+   * (also when Immich already had it – then it is a true duplicate).
+   */
+  .post("/from-nextcloud", async (c) => {
+    const body = z
+      .object({ path: z.string().min(2).max(2000), albumId: uuid.nullable().optional(), keepOriginal: z.boolean().default(false) })
+      .parse(await c.req.json());
+    const uid = c.get("user").id;
+    const ctx = ctxFor(c);
+    const nc = resolve(uid, "nextcloud");
+    const ncCtx = { target: nc.target, creds: nc.creds };
+    const entry = await files.stat(ncCtx, body.path);
+    if (!entry || entry.type !== "file") throw new ServiceError("not_found", "nextcloud");
+    if (!/^(image|video)\//.test(entry.mime)) throw new ServiceError("invalid", "immich", "not_media");
+    const file = await files.readFile(ncCtx, entry.path, MAX_MEDIA);
+    const res = await immich.upload(ctx, { ...file, mtime: entry.mtime });
+    if (body.albumId) await immich.addToAlbum(ctx, body.albumId, [res.id]);
+    let trashed = false;
+    if (!body.keepOriginal) {
+      await files.remove(ncCtx, entry.path);
+      trashed = true;
+    }
+    return c.json({ id: res.id, duplicate: res.duplicate, trashed });
   });
+

@@ -1,4 +1,5 @@
-import { call, callJson, type Target } from "./http.js";
+import { FormData } from "undici";
+import { call, callJson, ServiceError, type Target } from "./http.js";
 import type { ImmichCreds } from "./connections.js";
 
 const S = "immich";
@@ -278,3 +279,37 @@ export async function smartSearch(ctx: Ctx, query: string, page: number) {
   });
   return paged(res);
 }
+
+// ---- Upload ----------------------------------------------------------------------
+
+/** Uploads one file. Immich answers "duplicate" if it already has the same content. */
+export async function upload(ctx: Ctx, file: { name: string; type: string; data: Buffer; mtime: number }) {
+  const when = new Date(file.mtime || Date.now()).toISOString();
+  const form = new FormData();
+  form.append("deviceAssetId", `nexdesk-${file.name}-${file.mtime}-${file.data.length}`);
+  form.append("deviceId", "NexDesk");
+  form.append("fileCreatedAt", when);
+  form.append("fileModifiedAt", when);
+  form.append("filename", file.name);
+  form.append("assetData", new Blob([new Uint8Array(file.data)], { type: file.type || "application/octet-stream" }), file.name);
+  const res = await call(S, ctx.target, "/api/assets", {
+    method: "POST",
+    headers: headers(ctx.creds),
+    body: form,
+    raw: true,
+    timeoutMs: 600000,
+  });
+  const text = await res.text();
+  if (!res.ok) throw new ServiceError("bad_response", S, text.slice(0, 200) || `HTTP ${res.status}`, res.status);
+  const body = JSON.parse(text) as { id: string; status?: string; duplicate?: boolean };
+  return { id: body.id, duplicate: body.status === "duplicate" || !!body.duplicate };
+}
+
+export async function addToAlbum(ctx: Ctx, albumId: string, ids: string[]) {
+  await call(S, ctx.target, `/api/albums/${encodeURIComponent(albumId)}/assets`, {
+    method: "PUT",
+    headers: { ...headers(ctx.creds), "content-type": "application/json" },
+    body: JSON.stringify({ ids }),
+  });
+}
+

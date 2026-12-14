@@ -201,13 +201,16 @@ function xmlEscape(s: string) {
   return s.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]!);
 }
 
-/** DAV SEARCH (basicsearch) across the user's files. */
+/**
+ * DAV SEARCH (basicsearch) across the user's files. The scope is relative to the DAV root
+ * ("/files/<user>"), as in the Nextcloud documentation.
+ */
 async function search(ctx: Ctx, where: string, orderBy: string, limit: number) {
   const body = `<?xml version="1.0" encoding="UTF-8"?>
 <d:searchrequest ${NS}>
   <d:basicsearch>
     <d:select>${PROPS}</d:select>
-    <d:from><d:scope><d:href>${davRoot(ctx)}</d:href><d:depth>infinity</d:depth></d:scope></d:from>
+    <d:from><d:scope><d:href>/files/${xmlEscape(ctx.creds.userId)}</d:href><d:depth>infinity</d:depth></d:scope></d:from>
     <d:where>${where}</d:where>
     <d:orderby>${orderBy}</d:orderby>
     <d:limit><d:nresults>${limit}</d:nresults></d:limit>

@@ -1,21 +1,23 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, Copy, Download, ExternalLink, FileInput, FolderInput, PencilLine, Share2, Star, Trash2, Eye } from "lucide-react";
+import { Archive, Copy, Download, ImageUp, ExternalLink, FileInput, FolderInput, PencilLine, Share2, Star, Trash2, Eye } from "lucide-react";
 import { api, useConnections, useMe } from "@/lib/api";
 import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
 import { downloadUrl, fileKind, folderRoute, joinPath, OFFICE_KINDS, parentOf, zipUrl, type FileEntry } from "@/lib/files";
 import { errorMessage, useT } from "@/lib/i18n";
-import { ActionSheet, MoveDialog, NameDialog, ShareDialog } from "./Dialogs";
+import { ActionSheet, ContextMenu, MoveDialog, NameDialog, PhotoTargetDialog, ShareDialog, type SheetAction } from "./Dialogs";
 import { Viewer } from "./Viewer";
 import { AreaPicker } from "@/components/areas/AreaPicker";
 
 type Dialog =
   | { kind: "menu"; entry: FileEntry }
   | { kind: "rename"; entry: FileEntry }
-  | { kind: "move"; entry: FileEntry; mode: "move" | "copy" }
+  | { kind: "move"; entries: FileEntry[]; mode: "move" | "copy" }
   | { kind: "share"; entry: FileEntry }
-  | { kind: "fileInto"; entry: FileEntry }
+  | { kind: "fileInto"; entries: FileEntry[] }
+  | { kind: "photos"; entries: FileEntry[] }
+  | { kind: "context"; entry: FileEntry; x: number; y: number }
   | { kind: "mkdir"; dir: string }
   | { kind: "newdoc"; dir: string; type: "docx" | "xlsx" | "pptx" }
   | null;
@@ -32,7 +34,8 @@ export function useFileController() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const connections = useConnections();
   const paperlessConnected = !!connections.data?.find((c) => c.service === "paperless" && c.connected);
-  const { sendFromNextcloud, fileIntoArea } = usePaperlessUpload();
+  const { sendFromNextcloud, fileIntoArea, toPhotos } = usePaperlessUpload();
+  const immichConnected = !!connections.data?.find((c) => c.service === "immich" && c.connected);
   const [viewer, setViewer] = useState<{ items: FileEntry[]; index: number } | null>(null);
 
   const refresh = useCallback(
@@ -87,25 +90,81 @@ export function useFileController() {
     [qc, refresh],
   );
 
-  const remove = useCallback(
-    async (e: FileEntry) => {
-      if (!confirm(t("files.deleteConfirm", { name: e.name }))) return;
+  const removeMany = useCallback(
+    async (entries: FileEntry[]) => {
+      if (!entries.length) return false;
+      const question = entries.length === 1 ? t("files.deleteConfirm", { name: entries[0].name }) : t("files.deleteManyConfirm", { n: entries.length });
+      if (!confirm(question)) return false;
+      const gone = new Set(entries.map((e) => e.path));
       try {
-        await api("/files/delete", { body: { paths: [e.path] } });
+        await api("/files/delete", { body: { paths: entries.map((e) => e.path) } });
         setViewer((v) => {
           if (!v) return v;
-          const items = v.items.filter((x) => x.path !== e.path);
+          const items = v.items.filter((x) => !gone.has(x.path));
           return items.length ? { items, index: Math.min(v.index, items.length - 1) } : null;
         });
+        return true;
       } catch (err) {
         alert(errorMessage(t, err));
+        return false;
       } finally {
-        refresh(parentOf(e.path));
+        refresh(...new Set(entries.map((e) => parentOf(e.path))));
         void qc.invalidateQueries({ queryKey: ["files", "trash"] });
       }
     },
     [qc, refresh, t],
   );
+  const remove = useCallback((e: FileEntry) => removeMany([e]), [removeMany]);
+
+  const favoriteMany = useCallback(
+    async (entries: FileEntry[]) => {
+      // All on if any is off, otherwise all off – like most file managers.
+      const favorite = entries.some((e) => !e.favorite);
+      for (const e of entries) if (e.favorite !== favorite) await api("/files/favorite", { body: { path: e.path, favorite } }).catch(() => undefined);
+      refresh(...new Set(entries.map((e) => parentOf(e.path))));
+    },
+    [refresh],
+  );
+
+  /** Browsers allow several downloads in a row after one confirmation; folders come as ZIP. */
+  const downloadMany = useCallback((entries: FileEntry[]) => {
+    entries.forEach((e, i) =>
+      window.setTimeout(() => {
+        const a = document.createElement("a");
+        a.href = e.type === "dir" ? zipUrl(e.path) : downloadUrl(e.path);
+        a.download = "";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }, i * 400),
+    );
+  }, []);
+
+  const isDoc = (e: FileEntry) => e.type === "file" && ["pdf", "image", ...OFFICE_KINDS].includes(fileKind(e));
+  const isMedia = (e: FileEntry) => e.type === "file" && (e.mime.startsWith("image/") || e.mime.startsWith("video/"));
+
+  /** Actions for a selection of several items (toolbar on desktop, bar at the bottom on phones). */
+  const bulkActions = (entries: FileEntry[], done: () => void): SheetAction[] => [
+    { key: "move", label: t("files.move"), icon: <FolderInput />, onClick: () => setDialog({ kind: "move", entries, mode: "move" }) },
+    { key: "copy", label: t("files.copyAction"), icon: <Copy />, onClick: () => setDialog({ kind: "move", entries, mode: "copy" }) },
+    { key: "download", label: t("files.download"), icon: <Download />, onClick: () => downloadMany(entries) },
+    { key: "fav", label: t("files.favorite"), icon: <Star />, onClick: () => void favoriteMany(entries).then(done) },
+    {
+      key: "fileInto",
+      label: t("areas.fileInto"),
+      icon: <Archive />,
+      hidden: !paperlessConnected || !entries.every(isDoc),
+      onClick: () => setDialog({ kind: "fileInto", entries }),
+    },
+    {
+      key: "photos",
+      label: t("photos.toPhotos"),
+      icon: <ImageUp />,
+      hidden: !immichConnected || !entries.every(isMedia),
+      onClick: () => setDialog({ kind: "photos", entries }),
+    },
+    { key: "delete", label: t("common.delete"), icon: <Trash2 />, danger: true, onClick: () => void removeMany(entries).then((ok) => ok && done()) },
+  ];
 
   const menuActions = (e: FileEntry) => {
     const kind = fileKind(e);
@@ -120,8 +179,8 @@ export function useFileController() {
         onClick: () => void toggleFavorite(e),
       },
       { key: "rename", label: t("files.rename"), icon: <PencilLine />, onClick: () => setDialog({ kind: "rename", entry: e }) },
-      { key: "move", label: t("files.move"), icon: <FolderInput />, onClick: () => setDialog({ kind: "move", entry: e, mode: "move" }) },
-      { key: "copy", label: t("files.copyAction"), icon: <Copy />, onClick: () => setDialog({ kind: "move", entry: e, mode: "copy" }) },
+      { key: "move", label: t("files.move"), icon: <FolderInput />, onClick: () => setDialog({ kind: "move", entries: [e], mode: "move" }) },
+      { key: "copy", label: t("files.copyAction"), icon: <Copy />, onClick: () => setDialog({ kind: "move", entries: [e], mode: "copy" }) },
       {
         key: "download",
         label: e.type === "dir" ? t("files.downloadZip") : t("files.download"),
@@ -135,7 +194,14 @@ export function useFileController() {
         label: t("areas.fileInto"),
         icon: <Archive />,
         hidden: !paperlessConnected || !(kind === "pdf" || kind === "image" || isOffice),
-        onClick: () => setDialog({ kind: "fileInto", entry: e }),
+        onClick: () => setDialog({ kind: "fileInto", entries: [e] }),
+      },
+      {
+        key: "photos",
+        label: t("photos.toPhotos"),
+        icon: <ImageUp />,
+        hidden: !immichConnected || !isMedia(e),
+        onClick: () => setDialog({ kind: "photos", entries: [e] }),
       },
       {
         key: "paperless",
@@ -166,10 +232,20 @@ export function useFileController() {
     <>
       {dialog?.kind === "fileInto" && (
         <AreaPicker
-          name={dialog.entry.name}
-          onPick={(a) => fileIntoArea(dialog.entry.path, { id: a.id, name: a.name, color: a.color })}
+          name={dialog.entries.length === 1 ? dialog.entries[0].name : t("files.selectedCount", { n: dialog.entries.length })}
+          onPick={(a) => dialog.entries.forEach((e) => fileIntoArea(e.path, { id: a.id, name: a.name, color: a.color }))}
           onClose={() => setDialog(null)}
         />
+      )}
+      {dialog?.kind === "photos" && (
+        <PhotoTargetDialog
+          name={dialog.entries.length === 1 ? dialog.entries[0].name : t("files.selectedCount", { n: dialog.entries.length })}
+          onPick={(albumId) => dialog.entries.forEach((e) => toPhotos(e.path, albumId))}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog?.kind === "context" && (
+        <ContextMenu x={dialog.x} y={dialog.y} actions={menuActions(dialog.entry)} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "menu" && <ActionSheet entry={dialog.entry} actions={menuActions(dialog.entry)} onClose={() => setDialog(null)} />}
       {dialog?.kind === "rename" && (
@@ -212,10 +288,10 @@ export function useFileController() {
       )}
       {dialog?.kind === "move" && (
         <MoveDialog
-          entries={[dialog.entry]}
+          entries={dialog.entries}
           mode={dialog.mode}
           onClose={() => setDialog(null)}
-          onDone={(target) => refresh(parentOf(dialog.entry.path), target)}
+          onDone={(target) => refresh(...new Set(dialog.entries.map((e) => parentOf(e.path))), target)}
         />
       )}
       {dialog?.kind === "share" && <ShareDialog entry={dialog.entry} onClose={() => setDialog(null)} />}
@@ -240,6 +316,23 @@ export function useFileController() {
     open,
     openOffice,
     showMenu: (entry: FileEntry) => setDialog({ kind: "menu", entry }),
+    /** Desktop: a small menu at the mouse pointer instead of the sheet. */
+    showContextMenu: (entry: FileEntry, x: number, y: number) => setDialog({ kind: "context", entry, x, y }),
+    rename: (entry: FileEntry) => setDialog({ kind: "rename", entry }),
+    bulkActions,
+    removeMany,
+    /** Moves items into a folder (drag and drop). */
+    moveInto: async (entries: FileEntry[], target: string) => {
+      const list = entries.filter((e) => e.path !== target && !target.startsWith(e.path + "/") && parentOf(e.path) !== target);
+      for (const e of list) {
+        try {
+          await api("/files/move", { body: { from: e.path, to: joinPath(target, e.name) } });
+        } catch (err) {
+          alert(`${e.name}: ${(err as { code?: string }).code === "conflict" ? t("files.exists") : errorMessage(t, err)}`);
+        }
+      }
+      refresh(...new Set(list.map((e) => parentOf(e.path))), target);
+    },
     newFolder: (dir: string) => setDialog({ kind: "mkdir", dir }),
     newDocument: (dir: string, type: "docx" | "xlsx" | "pptx") => setDialog({ kind: "newdoc", dir, type }),
     officeEnabled: services.office.enabled,

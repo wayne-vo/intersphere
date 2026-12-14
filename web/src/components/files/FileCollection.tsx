@@ -1,6 +1,6 @@
-import { useRef, type MouseEvent, type ReactNode } from "react";
-import { MoreHorizontal, Share2, Star } from "lucide-react";
-import { type FileEntry } from "@/lib/files";
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, Check, MoreHorizontal, Share2, Star } from "lucide-react";
+import { type FileEntry, type SortKey } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/components/ui";
@@ -8,23 +8,52 @@ import { FileIcon, FileTile } from "./FileThumb";
 
 export type ViewMode = "grid" | "list";
 
+/** Drag payload for moving items inside NexDesk (never confused with files from the desktop). */
+export const DRAG_TYPE = "application/x-nexdesk-paths";
+
+export interface Selection {
+  selected: Set<string>;
+  /** Phones: selection mode switched on, a tap selects instead of opening. */
+  active: boolean;
+  toggle: (e: FileEntry, mods: { shift: boolean; meta: boolean }) => void;
+  toggleAll: () => void;
+}
+
 interface Props {
   items: FileEntry[];
   mode: ViewMode;
   onOpen: (e: FileEntry) => void;
   onMenu: (e: FileEntry) => void;
+  /** Desktop right-click: menu at the pointer. Falls back to onMenu. */
+  onContextMenu?: (e: FileEntry, x: number, y: number) => void;
   /** Show the parent folder under the name (recent, favourites, search). */
   showPath?: boolean;
+  selection?: Selection;
+  /** Drag and drop of items onto a folder (desktop). */
+  onDropInto?: (paths: string[], target: FileEntry) => void;
+  sort?: { key: SortKey; dir: 1 | -1; onSort: (key: SortKey) => void };
 }
 
-/** Long-press (touch) and right-click both open the item menu. */
-function usePressMenu(onMenu: () => void) {
+export function useIsDesktop() {
+  const query = "(min-width: 768px) and (pointer: fine)";
+  const [match, setMatch] = useState(() => typeof window !== "undefined" && window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setMatch(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return match;
+}
+
+/** Long-press (touch) opens the item menu; right-click goes to onContext. */
+function usePressMenu(onMenu: () => void, onContext: (x: number, y: number) => void) {
   const timer = useRef<number | null>(null);
   const fired = useRef(false);
   return {
     onContextMenu: (e: MouseEvent) => {
       e.preventDefault();
-      onMenu();
+      onContext(e.clientX, e.clientY);
     },
     onTouchStart: () => {
       fired.current = false;
@@ -60,7 +89,105 @@ function parentLabel(path: string, rootLabel: string) {
   return parts.length ? parts.join(" / ") : rootLabel;
 }
 
-export function FileCollection({ items, mode, onOpen, onMenu, showPath }: Props) {
+// ---- Shared item behaviour ---------------------------------------------------------------
+
+interface ItemProps {
+  entry: FileEntry;
+  p: Props;
+  desktop: boolean;
+}
+
+/** Click, selection, context menu and drag & drop – the same for every view. */
+function useItem({ entry, p, desktop }: ItemProps) {
+  const sel = p.selection;
+  const selected = !!sel?.selected.has(entry.path);
+  const [over, setOver] = useState(false);
+  const press = usePressMenu(
+    () => p.onMenu(entry),
+    (x, y) => (desktop && p.onContextMenu ? p.onContextMenu(entry, x, y) : p.onMenu(entry)),
+  );
+
+  const onClick = (e: MouseEvent) => {
+    if (press.wasLongPress()) return;
+    if (sel && (e.shiftKey || e.metaKey || e.ctrlKey || (!desktop && sel.active))) {
+      e.preventDefault();
+      sel.toggle(entry, { shift: e.shiftKey, meta: e.metaKey || e.ctrlKey });
+      return;
+    }
+    p.onOpen(entry);
+  };
+
+  const dragProps = desktop && p.onDropInto
+    ? {
+        draggable: true,
+        onDragStart: (e: DragEvent) => {
+          // Dragging a selected item drags the whole selection.
+          const paths = selected && sel ? [...sel.selected] : [entry.path];
+          e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(paths));
+          e.dataTransfer.effectAllowed = "move";
+        },
+        ...(entry.type === "dir"
+          ? {
+              onDragOver: (e: DragEvent) => {
+                if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+                e.preventDefault();
+                e.stopPropagation();
+                e.dataTransfer.dropEffect = "move";
+                setOver(true);
+              },
+              onDragLeave: () => setOver(false),
+              onDrop: (e: DragEvent) => {
+                const raw = e.dataTransfer.getData(DRAG_TYPE);
+                setOver(false);
+                if (!raw) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const paths = (JSON.parse(raw) as string[]).filter((x) => x !== entry.path);
+                if (paths.length) p.onDropInto?.(paths, entry);
+              },
+            }
+          : {}),
+      }
+    : {};
+
+  return {
+    selected,
+    over,
+    onClick,
+    dragProps,
+    touch: { onTouchStart: press.onTouchStart, onTouchMove: press.onTouchMove, onTouchEnd: press.onTouchEnd },
+    onContextMenu: press.onContextMenu,
+    toggle: (e: MouseEvent) => {
+      e.stopPropagation();
+      sel?.toggle(entry, { shift: e.shiftKey, meta: true });
+    },
+  };
+}
+
+function Checkbox({ checked, onClick, className, label }: { checked: boolean; onClick: (e: MouseEvent) => void; className?: string; label: string }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={onClick}
+      className={cn(
+        "flex size-5 shrink-0 items-center justify-center rounded-md border-2 transition",
+        checked ? "border-accent bg-accent text-white" : "border-line-strong bg-surface hover:border-accent",
+        className,
+      )}
+    >
+      {checked && <Check className="size-3.5" strokeWidth={3} />}
+    </button>
+  );
+}
+
+// ---- Collection ---------------------------------------------------------------------------
+
+export function FileCollection(props: Props) {
+  const { items, mode } = props;
+  const desktop = useIsDesktop();
   if (mode === "grid") {
     const dirs = items.filter((i) => i.type === "dir");
     const files = items.filter((i) => i.type !== "dir");
@@ -69,24 +196,25 @@ export function FileCollection({ items, mode, onOpen, onMenu, showPath }: Props)
         {dirs.length > 0 && (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {dirs.map((e) => (
-              <FolderCard key={e.path} entry={e} onOpen={onOpen} onMenu={onMenu} />
+              <FolderCard key={e.path} entry={e} p={props} desktop={desktop} />
             ))}
           </div>
         )}
         {files.length > 0 && (
           <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {files.map((e) => (
-              <GridItem key={e.path} entry={e} onOpen={onOpen} onMenu={onMenu} showPath={showPath} />
+              <GridItem key={e.path} entry={e} p={props} desktop={desktop} />
             ))}
           </div>
         )}
       </div>
     );
   }
+  if (desktop) return <Table {...props} />;
   return (
     <div className="overflow-hidden rounded-3xl border border-line bg-surface shadow-card">
       {items.map((e, i) => (
-        <ListItem key={e.path} entry={e} onOpen={onOpen} onMenu={onMenu} showPath={showPath} first={i === 0} />
+        <ListItem key={e.path} entry={e} p={props} desktop={false} first={i === 0} />
       ))}
     </div>
   );
@@ -110,19 +238,28 @@ function Meta({ entry, showPath }: { entry: FileEntry; showPath?: boolean }): Re
   return parts.join(" · ");
 }
 
-function FolderCard({ entry, onOpen, onMenu }: { entry: FileEntry; onOpen: Props["onOpen"]; onMenu: Props["onMenu"] }) {
+function FolderCard({ entry, p, desktop }: ItemProps) {
   const { t, locale } = useT();
-  const press = usePressMenu(() => onMenu(entry));
+  const it = useItem({ entry, p, desktop });
+  const showBox = !!p.selection && (desktop || p.selection.active);
   return (
-    <div className="group relative flex min-w-0 items-center rounded-2xl border border-line bg-surface shadow-card transition hover:border-line-strong">
-      <button
-        className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left active:scale-[0.99]"
-        onClick={() => !press.wasLongPress() && onOpen(entry)}
-        onContextMenu={press.onContextMenu}
-        onTouchStart={press.onTouchStart}
-        onTouchMove={press.onTouchMove}
-        onTouchEnd={press.onTouchEnd}
-      >
+    <div
+      {...it.dragProps}
+      className={cn(
+        "group relative flex min-w-0 items-center rounded-2xl border bg-surface shadow-card transition",
+        it.selected ? "border-accent ring-2 ring-accent/30" : "border-line hover:border-line-strong",
+        it.over && "border-accent bg-accent-soft",
+      )}
+    >
+      {showBox && (
+        <Checkbox
+          checked={it.selected}
+          onClick={it.toggle}
+          label={t("files.select")}
+          className={cn("ml-3", desktop && !it.selected && !p.selection?.selected.size && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100")}
+        />
+      )}
+      <button className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left active:scale-[0.99]" onClick={it.onClick} onContextMenu={it.onContextMenu} {...it.touch}>
         <FileIcon entry={entry} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
@@ -132,71 +269,57 @@ function FolderCard({ entry, onOpen, onMenu }: { entry: FileEntry; onOpen: Props
           <div className="truncate text-[12px] text-subtle">{formatBytes(entry.size, locale)}</div>
         </div>
       </button>
-      <button onClick={() => onMenu(entry)} className="mr-1.5 hidden rounded-lg p-1 text-subtle hover:bg-surface-2 hover:text-fg sm:block" aria-label={t("files.actions")}>
+      <button onClick={() => p.onMenu(entry)} className="mr-1.5 hidden rounded-lg p-1 text-subtle hover:bg-surface-2 hover:text-fg sm:block" aria-label={t("files.actions")}>
         <MoreHorizontal className="size-4" />
       </button>
     </div>
   );
 }
 
-function GridItem({ entry, onOpen, onMenu, showPath }: { entry: FileEntry; onOpen: Props["onOpen"]; onMenu: Props["onMenu"]; showPath?: boolean }) {
+function GridItem({ entry, p, desktop }: ItemProps) {
   const { t } = useT();
-  const press = usePressMenu(() => onMenu(entry));
+  const it = useItem({ entry, p, desktop });
+  const showBox = !!p.selection && (desktop || p.selection.active);
   return (
-    <div className="group relative min-w-0">
-      <button
-        className="block w-full text-left"
-        onClick={() => !press.wasLongPress() && onOpen(entry)}
-        onContextMenu={press.onContextMenu}
-        onTouchStart={press.onTouchStart}
-        onTouchMove={press.onTouchMove}
-        onTouchEnd={press.onTouchEnd}
-      >
-        <FileTile entry={entry} className="transition group-hover:brightness-[1.03] group-active:scale-[0.98]" />
+    <div {...it.dragProps} className="group relative min-w-0">
+      <button className="block w-full text-left" onClick={it.onClick} onContextMenu={it.onContextMenu} {...it.touch}>
+        <FileTile
+          entry={entry}
+          className={cn("transition group-hover:brightness-[1.03] group-active:scale-[0.98]", it.selected && "ring-[3px] ring-accent ring-offset-2 ring-offset-bg")}
+        />
         <div className="mt-2 flex items-center gap-1.5 pr-7">
           <span className="truncate text-[14px] font-semibold">{entry.name}</span>
           <Badges entry={entry} />
         </div>
         <div className="truncate pr-7 text-[12px] text-subtle">
-          <Meta entry={entry} showPath={showPath} />
+          <Meta entry={entry} showPath={p.showPath} />
         </div>
       </button>
-      <button
-        onClick={() => onMenu(entry)}
-        className="absolute right-0 bottom-1 rounded-lg p-1 text-subtle hover:bg-surface-2 hover:text-fg"
-        aria-label={t("files.actions")}
-      >
+      {showBox && (
+        <Checkbox
+          checked={it.selected}
+          onClick={it.toggle}
+          label={t("files.select")}
+          className={cn(
+            "absolute top-2 left-2 shadow",
+            desktop && !it.selected && !p.selection?.selected.size && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+          )}
+        />
+      )}
+      <button onClick={() => p.onMenu(entry)} className="absolute right-0 bottom-1 rounded-lg p-1 text-subtle hover:bg-surface-2 hover:text-fg" aria-label={t("files.actions")}>
         <MoreHorizontal className="size-4" />
       </button>
     </div>
   );
 }
 
-function ListItem({
-  entry,
-  onOpen,
-  onMenu,
-  showPath,
-  first,
-}: {
-  entry: FileEntry;
-  onOpen: Props["onOpen"];
-  onMenu: Props["onMenu"];
-  showPath?: boolean;
-  first: boolean;
-}) {
+function ListItem({ entry, p, desktop, first }: ItemProps & { first: boolean }) {
   const { t } = useT();
-  const press = usePressMenu(() => onMenu(entry));
+  const it = useItem({ entry, p, desktop });
   return (
-    <div className={cn("flex items-center gap-1 pr-2 transition hover:bg-surface-2", !first && "border-t border-line")}>
-      <button
-        className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 text-left"
-        onClick={() => !press.wasLongPress() && onOpen(entry)}
-        onContextMenu={press.onContextMenu}
-        onTouchStart={press.onTouchStart}
-        onTouchMove={press.onTouchMove}
-        onTouchEnd={press.onTouchEnd}
-      >
+    <div className={cn("flex items-center gap-1 pr-2 transition hover:bg-surface-2", !first && "border-t border-line", it.selected && "bg-accent-soft")}>
+      {p.selection?.active && <Checkbox checked={it.selected} onClick={it.toggle} label={t("files.select")} className="ml-3" />}
+      <button className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 text-left" onClick={it.onClick} onContextMenu={it.onContextMenu} {...it.touch}>
         <FileIcon entry={entry} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -204,13 +327,100 @@ function ListItem({
             <Badges entry={entry} />
           </div>
           <div className="truncate text-[12.5px] text-subtle">
-            <Meta entry={entry} showPath={showPath} />
+            <Meta entry={entry} showPath={p.showPath} />
           </div>
         </div>
       </button>
-      <button onClick={() => onMenu(entry)} className="rounded-lg p-2 text-subtle hover:bg-surface hover:text-fg" aria-label={t("files.actions")}>
-        <MoreHorizontal className="size-4" />
+      {!p.selection?.active && (
+        <button onClick={() => p.onMenu(entry)} className="rounded-lg p-2 text-subtle hover:bg-surface hover:text-fg" aria-label={t("files.actions")}>
+          <MoreHorizontal className="size-4" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---- Desktop table -----------------------------------------------------------------------
+
+const cols = "grid-cols-[2.75rem_minmax(0,1fr)_7rem_10rem_2.75rem]";
+
+function Table(p: Props) {
+  const { t } = useT();
+  const sel = p.selection;
+  const all = !!sel && p.items.length > 0 && p.items.every((e) => sel.selected.has(e.path));
+  const some = !!sel && !all && p.items.some((e) => sel.selected.has(e.path));
+  const head = (key: SortKey, label: string, align = "") => {
+    const active = p.sort?.key === key;
+    return (
+      <button
+        onClick={() => p.sort?.onSort(key)}
+        className={cn("flex items-center gap-1 text-[12.5px] font-semibold text-subtle hover:text-fg", align, active && "text-fg")}
+      >
+        {label}
+        {active && (p.sort!.dir === 1 ? <ArrowUp className="size-3.5" /> : <ArrowDown className="size-3.5" />)}
       </button>
+    );
+  };
+  return (
+    <div className="overflow-hidden rounded-3xl border border-line bg-surface shadow-card">
+      <div className={cn("grid h-11 items-center border-b border-line bg-surface-2/60 pr-2", cols)}>
+        <div className="flex justify-center">
+          {sel && (
+            <Checkbox
+              checked={all}
+              onClick={(e) => (e.stopPropagation(), sel.toggleAll())}
+              label={t("files.selectAll")}
+              className={some ? "border-accent" : undefined}
+            />
+          )}
+        </div>
+        {head("name", t("files.sortName"))}
+        <div className="flex justify-end">{head("size", t("files.sortSize"))}</div>
+        <div className="flex justify-end">{head("mtime", t("files.sortDate"))}</div>
+        <div />
+      </div>
+      {p.items.map((e, i) => (
+        <TableRow key={e.path} entry={e} p={p} desktop first={i === 0} />
+      ))}
+    </div>
+  );
+}
+
+function TableRow({ entry, p, first }: ItemProps & { first: boolean }) {
+  const { t, locale } = useT();
+  const it = useItem({ entry, p, desktop: true });
+  return (
+    <div
+      {...it.dragProps}
+      onContextMenu={it.onContextMenu}
+      className={cn(
+        "group grid h-12 items-center pr-2 transition",
+        cols,
+        !first && "border-t border-line",
+        it.selected ? "bg-accent-soft" : "hover:bg-surface-2",
+        it.over && "bg-accent-soft outline-2 -outline-offset-2 outline-accent",
+      )}
+    >
+      <div className="flex justify-center">
+        {p.selection && <Checkbox checked={it.selected} onClick={it.toggle} label={t("files.select")} />}
+      </div>
+      <button onClick={it.onClick} className="flex min-w-0 items-center gap-3 text-left">
+        <FileIcon entry={entry} className="size-8 rounded-lg" />
+        <span className="truncate text-[14px] font-medium group-hover:text-fg">{entry.name}</span>
+        <Badges entry={entry} />
+        {p.showPath && <span className="truncate text-[12px] text-subtle">{parentLabel(entry.path, t("files.root"))}</span>}
+      </button>
+      <div className="text-right text-[13px] text-muted tabular-nums">{entry.type === "file" || entry.size > 0 ? formatBytes(entry.size, locale) : "–"}</div>
+      <div className="text-right text-[13px] text-muted">{relativeDate(entry.mtime, locale)}</div>
+      <div className="flex justify-end">
+        <button
+          onClick={(e) => (p.onContextMenu ? p.onContextMenu(entry, e.clientX, e.clientY) : p.onMenu(entry))}
+          className="rounded-lg p-1.5 text-subtle opacity-60 hover:bg-surface hover:text-fg group-hover:opacity-100"
+          aria-label={t("files.actions")}
+        >
+          <MoreHorizontal className="size-4" />
+        </button>
+      </div>
     </div>
   );
 }

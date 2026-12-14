@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownUp,
+  CheckSquare,
   ChevronRight,
   Clock,
   FileSpreadsheet,
@@ -40,7 +41,8 @@ import { formatBytes, formatRelative } from "@/lib/format";
 import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
 import { serviceColor } from "@/components/ServiceIcon";
 import { Button, Card, Modal, Notice, Spinner, cn } from "@/components/ui";
-import { FileCollection, type ViewMode } from "@/components/files/FileCollection";
+import { DRAG_TYPE, FileCollection, useIsDesktop, type Selection, type ViewMode } from "@/components/files/FileCollection";
+import type { SheetAction } from "@/components/files/Dialogs";
 import { FileIcon } from "@/components/files/FileThumb";
 import { useUploads } from "@/components/files/Uploads";
 import { useFileController } from "@/components/files/useFileController";
@@ -137,7 +139,12 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
   const navigate = useNavigate();
   const folder = useFolder(path);
   const { upload } = useUploads();
-  const [mode, setMode] = useStored<ViewMode>("nexdesk.files.view", "grid");
+  const desktop = useIsDesktop();
+  // Separate view preference per device type: the table on the desktop, tiles on the phone.
+  const [modeDesktop, setModeDesktop] = useStored<ViewMode>("nexdesk.files.view.desktop", "list");
+  const [modeMobile, setModeMobile] = useStored<ViewMode>("nexdesk.files.view", "grid");
+  const mode = desktop ? modeDesktop : modeMobile;
+  const setMode = desktop ? setModeDesktop : setModeMobile;
   const [sort, setSort] = useStored<SortKey>("nexdesk.files.sort", "name");
   const [dir, setDir] = useStored<"1" | "-1">("nexdesk.files.dir", "1");
   const [filter, setFilter] = useState("");
@@ -148,11 +155,79 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
 
   useEffect(() => setFilter(""), [path]);
 
+  // ---- Selection ----
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selectMode, setSelectMode] = useState(false);
+  const anchor = useRef<string | null>(null);
+  useEffect(() => {
+    setSelected(new Set());
+    setSelectMode(false);
+    anchor.current = null;
+  }, [path]);
+  const clearSelection = () => {
+    setSelected(new Set());
+    setSelectMode(false);
+  };
+
   const items = useMemo(() => {
     const all = sortEntries(folder.data?.items ?? [], sort, Number(dir) as 1 | -1);
     const f = filter.trim().toLowerCase();
     return f ? all.filter((i) => i.name.toLowerCase().includes(f)) : all;
   }, [folder.data, sort, dir, filter]);
+  const selectedEntries = items.filter((i) => selected.has(i.path));
+  const selection: Selection = {
+    selected,
+    active: selectMode || selected.size > 0,
+    toggle: (e, { shift }) => {
+      setSelected((prev) => {
+        const next = new Set(prev);
+        if (shift && anchor.current) {
+          const a = items.findIndex((x) => x.path === anchor.current);
+          const b = items.findIndex((x) => x.path === e.path);
+          if (a >= 0 && b >= 0) {
+            for (let i = Math.min(a, b); i <= Math.max(a, b); i++) next.add(items[i].path);
+            return next;
+          }
+        }
+        if (next.has(e.path)) next.delete(e.path);
+        else next.add(e.path);
+        anchor.current = e.path;
+        return next;
+      });
+    },
+    toggleAll: () => setSelected((prev) => (items.every((i) => prev.has(i.path)) ? new Set() : new Set(items.map((i) => i.path)))),
+  };
+  const dropInto = (paths: string[], target: { path: string }) => {
+    const entries = (folder.data?.items ?? []).filter((i) => paths.includes(i.path));
+    void ctl.moveInto(entries, target.path).then(() => setSelected(new Set()));
+  };
+
+  // ---- Keyboard (desktop) ----
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.closest("input, textarea, select, [contenteditable=true]") || el.closest("[role=dialog], [role=menu]"))) return;
+      if (document.querySelector("[role=dialog]")) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setSelected(new Set(items.map((i) => i.path)));
+      } else if (e.key === "Escape" && selected.size) {
+        clearSelection();
+      } else if ((e.key === "Delete" || (e.key === "Backspace" && mod)) && selectedEntries.length) {
+        e.preventDefault();
+        void ctl.removeMany(selectedEntries).then((ok) => ok && setSelected(new Set()));
+      } else if (e.key === "F2" && selectedEntries.length === 1) {
+        e.preventDefault();
+        ctl.rename(selectedEntries[0]);
+      } else if (e.key === "Enter" && selectedEntries.length === 1) {
+        ctl.open(selectedEntries[0], items);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const global = useFileSearch(filter.trim());
   const globalHits = (global.data ?? []).filter((g) => !items.some((i) => i.path === g.path));
 
@@ -194,15 +269,15 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
 
       {/* Breadcrumbs */}
       <nav className="no-scrollbar mb-2 flex items-center gap-1 overflow-x-auto text-[13.5px] font-medium whitespace-nowrap text-subtle" aria-label="breadcrumb">
-        <Link to="/files" className="hover:text-fg">
+        <CrumbLink to="/" onDropPaths={desktop ? dropInto : undefined}>
           {t("nav.files")}
-        </Link>
+        </CrumbLink>
         {crumbs.map((c, i) => (
           <span key={i} className="flex items-center gap-1">
             <ChevronRight className="size-3.5" />
-            <Link to={folderRoute("/" + crumbs.slice(0, i + 1).join("/"))} className={cn("hover:text-fg", i === crumbs.length - 1 && "text-fg")}>
+            <CrumbLink to={"/" + crumbs.slice(0, i + 1).join("/")} current={i === crumbs.length - 1} onDropPaths={desktop ? dropInto : undefined}>
               {c}
-            </Link>
+            </CrumbLink>
           </span>
         ))}
       </nav>
@@ -239,7 +314,16 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
               </button>
             )}
           </label>
-          <SortButton sort={sort} dir={dir} onChange={(s, d) => (setSort(s), setDir(d))} />
+          {(!desktop || mode === "grid") && <SortButton sort={sort} dir={dir} onChange={(s, d) => (setSort(s), setDir(d))} />}
+          {!desktop && (
+            <button
+              onClick={() => (selection.active ? clearSelection() : setSelectMode(true))}
+              className={cn("rounded-xl border p-2.5", selection.active ? "border-accent bg-accent-soft text-accent" : "border-line bg-surface text-muted hover:text-fg")}
+              aria-label={t("files.select")}
+            >
+              <CheckSquare className="size-4" />
+            </button>
+          )}
           <div className="flex rounded-xl border border-line bg-surface p-0.5">
             {(["grid", "list"] as const).map((m) => (
               <button
@@ -267,7 +351,30 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
       ) : items.length === 0 && !filter ? (
         <EmptyFolder onUpload={pickFiles} onFolder={() => ctl.newFolder(path)} />
       ) : (
-        <FileCollection items={items} mode={mode} onOpen={(e) => ctl.open(e, items)} onMenu={ctl.showMenu} />
+        <>
+          {desktop && selected.size > 0 && (
+            <SelectionBar count={selected.size} actions={ctl.bulkActions(selectedEntries, clearSelection)} onClear={clearSelection} onAll={selection.toggleAll} desktop />
+          )}
+          <FileCollection
+            items={items}
+            mode={mode}
+            onOpen={(e) => ctl.open(e, items)}
+            onMenu={ctl.showMenu}
+            onContextMenu={ctl.showContextMenu}
+            selection={selection}
+            onDropInto={dropInto}
+            sort={{
+              key: sort,
+              dir: Number(dir) as 1 | -1,
+              onSort: (k) => (k === sort ? setDir(dir === "1" ? "-1" : "1") : (setSort(k), setDir(k === "name" ? "1" : "-1"))),
+            }}
+          />
+        </>
+      )}
+      {/* Room below the list so the bar never covers the last items. */}
+      {!desktop && selection.active && <div className="h-40" aria-hidden />}
+      {!desktop && selection.active && (
+        <SelectionBar count={selected.size} actions={ctl.bulkActions(selectedEntries, clearSelection)} onClear={clearSelection} onAll={selection.toggleAll} />
       )}
 
       {filter.trim().length >= 2 && (
@@ -291,6 +398,7 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
 
       {/* Mobile FAB */}
       <button
+        hidden={selection.active}
         onClick={() => setNewOpen(true)}
         className="fixed right-5 bottom-[calc(env(safe-area-inset-bottom)+6.4rem)] z-20 flex size-14 items-center justify-center rounded-full bg-accent-gradient text-white shadow-[0_14px_30px_-10px_var(--accent)] active:scale-95 md:hidden"
         aria-label={t("files.new")}
@@ -320,6 +428,102 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
           )}
         </div>
       </Modal>
+    </div>
+  );
+}
+
+/** Breadcrumb that also accepts dragged items (desktop). */
+function CrumbLink({ to, current, onDropPaths, children }: { to: string; current?: boolean; onDropPaths?: (paths: string[], target: { path: string }) => void; children: ReactNode }) {
+  const [over, setOver] = useState(false);
+  return (
+    <Link
+      to={folderRoute(to)}
+      className={cn("rounded-md px-1 hover:text-fg", current && "text-fg", over && "bg-accent-soft text-accent")}
+      onDragOver={(e) => {
+        if (!onDropPaths || current || !e.dataTransfer.types.includes(DRAG_TYPE)) return;
+        e.preventDefault();
+        setOver(true);
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        setOver(false);
+        const raw = e.dataTransfer.getData(DRAG_TYPE);
+        if (!raw || !onDropPaths) return;
+        e.preventDefault();
+        onDropPaths(JSON.parse(raw) as string[], { path: to });
+      }}
+    >
+      {children}
+    </Link>
+  );
+}
+
+/** Actions for everything selected: a toolbar on the desktop, a bar above the tab bar on phones. */
+function SelectionBar({
+  count,
+  actions,
+  onClear,
+  onAll,
+  desktop,
+}: {
+  count: number;
+  actions: SheetAction[];
+  onClear: () => void;
+  onAll: () => void;
+  desktop?: boolean;
+}) {
+  const { t } = useT();
+  const visible = actions.filter((a) => !a.hidden);
+  if (desktop) {
+    return (
+      <div className="sticky top-2 z-20 mb-3 flex flex-wrap items-center gap-1 rounded-2xl border border-accent/40 bg-surface/95 p-1.5 shadow-float backdrop-blur animate-fade-up">
+        <button onClick={onClear} className="rounded-xl p-2 text-muted hover:bg-surface-2 hover:text-fg" aria-label={t("common.close")}>
+          <X className="size-4" />
+        </button>
+        <span className="mr-2 text-[14px] font-semibold">{t("files.selectedCount", { n: count })}</span>
+        {visible.map((a) => (
+          <button
+            key={a.key}
+            onClick={a.onClick}
+            className={cn(
+              "flex h-9 items-center gap-1.5 rounded-xl px-3 text-[13.5px] font-medium transition hover:bg-surface-2 [&>svg]:size-4",
+              a.danger ? "ml-auto text-danger hover:bg-danger-soft" : "text-fg",
+            )}
+          >
+            {a.icon}
+            {a.label}
+          </button>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className="fixed inset-x-3 bottom-[calc(env(safe-area-inset-bottom)+5.6rem)] z-30 mx-auto max-w-lg rounded-3xl border border-line glass p-2 shadow-float animate-fade-up">
+      <div className="flex items-center justify-between px-2 pb-1.5 text-[13px]">
+        <button onClick={onAll} className="font-semibold text-accent">
+          {t("files.selectAll")}
+        </button>
+        <span className="font-semibold">{t("files.selectedCount", { n: count })}</span>
+        <button onClick={onClear} className="font-semibold text-accent">
+          {t("common.done")}
+        </button>
+      </div>
+      <div className="no-scrollbar flex gap-1 overflow-x-auto">
+        {visible.map((a) => (
+          <button
+            key={a.key}
+            disabled={count === 0}
+            onClick={a.onClick}
+            className={cn(
+              "flex min-w-[4.4rem] shrink-0 flex-col items-center gap-1 rounded-2xl px-2 py-2 text-[11.5px] font-medium disabled:opacity-40 [&>svg]:size-5",
+              a.danger ? "text-danger" : "text-fg",
+            )}
+          >
+            {a.icon}
+            <span className="whitespace-nowrap">{a.label}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
