@@ -76,6 +76,28 @@ export const photoRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
+  /** Direct upload from the browser (photo library on iPhone/iPad, files on the desktop). */
+  .put("/upload", async (c) => {
+    const q = z
+      .object({ name: z.string().trim().min(1).max(250), mtime: z.coerce.number().int().nonnegative().optional(), albumId: uuid.optional() })
+      .parse(c.req.query());
+    const type = c.req.header("content-type") ?? "application/octet-stream";
+    if (!/^(image|video)\//.test(type)) throw new ServiceError("invalid", "immich", "not_media");
+    const size = Number(c.req.header("content-length") ?? NaN);
+    if (!Number.isFinite(size) || size <= 0) throw new ServiceError("invalid", "immich", "length_required");
+    if (!c.req.raw.body) throw new ServiceError("invalid", "immich", "empty");
+    const ctx = ctxFor(c);
+    const res = await immich.uploadStream(ctx, {
+      name: q.name,
+      type,
+      size,
+      mtime: q.mtime ?? Date.now(),
+      stream: c.req.raw.body as unknown as AsyncIterable<Uint8Array>,
+    });
+    if (q.albumId) await immich.addToAlbum(ctx, q.albumId, [res.id]);
+    return c.json(res);
+  })
+
   /**
    * "Zu Fotos": moves a picture or video from Nextcloud into Immich (optionally into an album).
    * The original goes to the Nextcloud trash only after Immich has confirmed the asset

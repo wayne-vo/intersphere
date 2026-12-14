@@ -16,13 +16,58 @@ interface Job {
   status: "queued" | "uploading" | "done" | "error";
   error?: string;
   finalName?: string;
+  /** Goes to Immich instead of a folder (optionally into an album). */
+  photos?: { albumId?: string };
+  note?: string;
 }
 
 interface Ctx {
   upload: (files: File[], dir: string, drive?: string) => void;
+  uploadPhotos: (files: File[], albumId?: string) => void;
 }
 
-const UploadContext = createContext<Ctx>({ upload: () => undefined });
+const UploadContext = createContext<Ctx>({ upload: () => undefined, uploadPhotos: () => undefined });
+
+/** Resolves with the HTTP status and the JSON answer (Immich says whether it was a duplicate). */
+function putPhoto(file: File, albumId: string | undefined, onProgress: (loaded: number) => void): Promise<{ status: number; duplicate: boolean }> {
+  return new Promise((resolve) => {
+    const q = new URLSearchParams({ name: file.name, mtime: String(file.lastModified || Date.now()), ...(albumId ? { albumId } : {}) });
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", `/api/photos/upload?${q}`);
+    xhr.setRequestHeader("x-nexdesk", "1");
+    xhr.setRequestHeader("content-type", file.type || guessMediaType(file.name));
+    xhr.upload.onprogress = (e) => onProgress(e.loaded);
+    xhr.onload = () => {
+      let duplicate = false;
+      try {
+        duplicate = !!(JSON.parse(xhr.responseText) as { duplicate?: boolean }).duplicate;
+      } catch {
+        /* ignore */
+      }
+      resolve({ status: xhr.status, duplicate });
+    };
+    xhr.onerror = () => resolve({ status: 0, duplicate: false });
+    xhr.send(file);
+  });
+}
+
+/** Some browsers leave the type empty for HEIC/RAW files. */
+function guessMediaType(name: string) {
+  const ext = name.toLowerCase().split(".").pop() ?? "";
+  const map: Record<string, string> = {
+    heic: "image/heic",
+    heif: "image/heif",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    png: "image/png",
+    webp: "image/webp",
+    dng: "image/x-adobe-dng",
+    mov: "video/quicktime",
+    mp4: "video/mp4",
+    m4v: "video/x-m4v",
+  };
+  return map[ext] ?? "application/octet-stream";
+}
 
 export function useUploads() {
   return useContext(UploadContext);
@@ -66,6 +111,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     while (queue.current.length) {
       const { job, file } = queue.current.shift()!;
       patch(job.id, { status: "uploading" });
+      if (job.photos) {
+        const r = await putPhoto(file, job.photos.albumId, (loaded) => patch(job.id, { loaded }));
+        if (r.status >= 200 && r.status < 300) patch(job.id, { status: "done", loaded: file.size, note: r.duplicate ? t("photos.wasDuplicate") : undefined });
+        else patch(job.id, { status: "error", error: r.status === 400 ? t("photos.notMedia") : t("files.uploadFailed") });
+        void qc.invalidateQueries({ queryKey: ["photos"] });
+        continue;
+      }
       let name = file.name;
       let status = 0;
       for (let attempt = 0; attempt < 25; attempt++) {
@@ -103,13 +155,28 @@ export function UploadProvider({ children }: { children: ReactNode }) {
     [pump],
   );
 
+  const uploadPhotos = useCallback(
+    (files: File[], albumId?: string) => {
+      if (!files.length) return;
+      const newJobs = files.map((f) => ({
+        job: { id: nextId.current++, name: f.name, dir: "", size: f.size, loaded: 0, status: "queued" as const, photos: { albumId } },
+        file: f,
+      }));
+      queue.current.push(...newJobs);
+      setJobs((js) => [...js.filter((j) => j.status !== "done"), ...newJobs.map((n) => n.job)]);
+      setCollapsed(false);
+      void pump();
+    },
+    [pump],
+  );
+
   const active = jobs.filter((j) => j.status === "queued" || j.status === "uploading");
   const total = jobs.reduce((s, j) => s + j.size, 0);
   const loaded = jobs.reduce((s, j) => s + Math.min(j.loaded, j.size), 0);
   const pct = total ? Math.round((loaded / total) * 100) : 100;
 
   return (
-    <UploadContext.Provider value={{ upload }}>
+    <UploadContext.Provider value={{ upload, uploadPhotos }}>
       {children}
       {jobs.length > 0 && (
         <div className="fixed right-3 bottom-[calc(env(safe-area-inset-bottom)+4.9rem)] left-3 z-40 mx-auto max-w-sm md:right-6 md:bottom-6 md:left-auto md:w-96">
@@ -146,7 +213,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                     )}
                     <span className="min-w-0 flex-1 truncate">{j.finalName ?? j.name}</span>
                     <span className="shrink-0 text-subtle">
-                      {j.status === "error" ? <span className="text-danger">{j.error}</span> : formatBytes(j.size, locale)}
+                      {j.status === "error" ? <span className="text-danger">{j.error}</span> : (j.note ?? formatBytes(j.size, locale))}
                     </span>
                   </li>
                 ))}

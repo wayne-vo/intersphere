@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import { FormData } from "undici";
 import { call, callJson, ServiceError, type Target } from "./http.js";
 import type { ImmichCreds } from "./connections.js";
@@ -315,6 +316,57 @@ export async function upload(ctx: Ctx, file: { name: string; type: string; data:
   if (!res.ok) throw new ServiceError("bad_response", S, text.slice(0, 200) || `HTTP ${res.status}`, res.status);
   const body = JSON.parse(text) as { id: string; status?: string; duplicate?: boolean };
   return { id: body.id, duplicate: body.status === "duplicate" || !!body.duplicate };
+}
+
+/**
+ * Uploads a file streamed from the browser without holding it in memory: the multipart body
+ * is put together around the incoming stream.
+ */
+export async function uploadStream(
+  ctx: Ctx,
+  file: { name: string; type: string; size: number; mtime: number; stream: AsyncIterable<Uint8Array> },
+) {
+  const when = new Date(file.mtime || Date.now()).toISOString();
+  const boundary = `----nexdesk${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  const safeName = file.name.replace(/["\r\n]/g, "_");
+  const field = (name: string, value: string) => `--${boundary}\r\ncontent-disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
+  const head =
+    field("deviceAssetId", `nexdesk-${safeName}-${file.mtime}-${file.size}`) +
+    field("deviceId", "NexDesk") +
+    field("fileCreatedAt", when) +
+    field("fileModifiedAt", when) +
+    field("filename", safeName) +
+    `--${boundary}\r\ncontent-disposition: form-data; name="assetData"; filename="${safeName}"\r\ncontent-type: ${file.type || "application/octet-stream"}\r\n\r\n`;
+  const tail = `\r\n--${boundary}--\r\n`;
+  const enc = new TextEncoder();
+  const headBytes = enc.encode(head);
+  const tailBytes = enc.encode(tail);
+  let sent = 0;
+  async function* body() {
+    yield headBytes;
+    for await (const chunk of file.stream) {
+      sent += chunk.byteLength;
+      yield chunk;
+    }
+    yield tailBytes;
+  }
+  const res = await call(S, ctx.target, "/api/assets", {
+    method: "POST",
+    headers: {
+      ...headers(ctx.creds),
+      "content-type": `multipart/form-data; boundary=${boundary}`,
+      "content-length": String(headBytes.length + file.size + tailBytes.length),
+    },
+    body: Readable.toWeb(Readable.from(body())) as never,
+    duplex: "half",
+    raw: true,
+    timeoutMs: 60 * 60 * 1000,
+  } as never);
+  const text = await res.text();
+  if (!res.ok) throw new ServiceError("bad_response", S, text.slice(0, 200) || `HTTP ${res.status}`, res.status);
+  if (sent !== file.size) throw new ServiceError("invalid", S, "size_mismatch");
+  const json = JSON.parse(text) as { id: string; status?: string; duplicate?: boolean };
+  return { id: json.id, duplicate: json.status === "duplicate" || !!json.duplicate };
 }
 
 export async function addToAlbum(ctx: Ctx, albumId: string, ids: string[]) {
