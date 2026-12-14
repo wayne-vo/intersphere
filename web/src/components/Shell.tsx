@@ -147,7 +147,7 @@ export function Shell() {
     <div className="min-h-dvh">
       <Sidebar />
       <main className="pt-safe md:pl-[76px] lg:pl-[248px]">
-        <div key={pathname.split("/")[1]} className="mx-auto w-full max-w-6xl px-4 pt-6 pb-32 sm:px-6 md:px-8 md:pt-10 md:pb-12">
+        <div key={pathname.split("/")[1]} className="mx-auto w-full max-w-7xl px-4 pt-6 pb-32 sm:px-6 md:px-8 md:pt-10 md:pb-12">
           {/* Keyed by path: navigating elsewhere clears an error. */}
           <ErrorBoundary key={pathname}>
             <Outlet />

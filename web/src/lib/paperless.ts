@@ -49,7 +49,7 @@ export interface DocFilter {
   correspondent: number | null;
   documentType: number | null;
   inbox: boolean;
-  ordering: "-created" | "created" | "-added" | "title";
+  ordering: "-created" | "created" | "-added" | "added" | "title" | "-title";
 }
 
 export const emptyFilter: DocFilter = { query: "", tags: [], correspondent: null, documentType: null, inbox: false, ordering: "-created" };
@@ -58,13 +58,13 @@ export function usePaperlessMeta(enabled = true) {
   return useQuery({ enabled, queryKey: ["paperless", "meta"], queryFn: () => api<PMeta>("/paperless/meta"), staleTime: 5 * 60_000 });
 }
 
-export function useDocuments(f: DocFilter, enabled = true) {
+export function useDocuments(f: DocFilter, enabled = true, pageSize = 30) {
   return useInfiniteQuery({
     enabled,
-    queryKey: ["paperless", "documents", f],
+    queryKey: ["paperless", "documents", f, pageSize],
     initialPageParam: 1,
     queryFn: ({ pageParam }) => {
-      const p = new URLSearchParams({ page: String(pageParam), pageSize: "30" });
+      const p = new URLSearchParams({ page: String(pageParam), pageSize: String(pageSize) });
       if (f.query.trim()) p.set("query", f.query.trim());
       else p.set("ordering", f.ordering);
       if (f.tags.length) p.set("tags", f.tags.join(","));

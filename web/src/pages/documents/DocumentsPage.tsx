@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowDownUp, Building2, Check, ChevronDown, FileStack, Inbox, Plus, Search, Tag as TagIcon, X } from "lucide-react";
+import { ArrowDownUp, Building2, Check, ChevronDown, FileStack, Inbox, LayoutGrid, List, Plus, Search, Tag as TagIcon, X } from "lucide-react";
+import { useNavigate } from "react-router";
+import { dash, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
+import { useIsDesktop } from "@/components/files/FileCollection";
 import { useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
@@ -53,6 +56,17 @@ function DocumentsInner() {
   const fileInput = useRef<HTMLInputElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
   const [picker, setPicker] = useState<null | "tags" | "corr" | "type" | "sort">(null);
+  const desktop = useIsDesktop();
+  const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("nexdesk.documents.view.desktop") as "grid" | "list" | null) ?? "list");
+  const changeView = (v: "grid" | "list") => {
+    setView(v);
+    try {
+      localStorage.setItem("nexdesk.documents.view.desktop", v);
+    } catch {
+      /* ignore */
+    }
+  };
+  const asTable = desktop && view === "list";
 
   // Debounced search.
   useEffect(() => {
@@ -99,7 +113,19 @@ function DocumentsInner() {
             {docs.isLoading ? t("common.loading") : total === 1 ? t("documents.countOne") : t("documents.count", { n: formatNumber(total, locale) })}
           </p>
         </div>
-        <div className="hidden md:block">
+        <div className="hidden items-center gap-2 md:flex">
+          <div className="flex rounded-xl border border-line bg-surface p-0.5">
+            {(["grid", "list"] as const).map((m) => (
+              <button
+                key={m}
+                onClick={() => changeView(m)}
+                className={cn("rounded-[10px] p-2", view === m ? "bg-surface-2 text-fg" : "text-subtle hover:text-fg")}
+                aria-label={m === "grid" ? t("files.gridView") : t("files.listView")}
+              >
+                {m === "grid" ? <LayoutGrid className="size-4" /> : <List className="size-4" />}
+              </button>
+            ))}
+          </div>
           <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => fileInput.current?.click()}>
             {t("documents.upload")}
           </Button>
@@ -135,7 +161,7 @@ function DocumentsInner() {
         <Chip active={!!filter.documentType} icon={<FileStack className="size-4" />} onClick={() => setPicker("type")} dropdown>
           {filter.documentType ? typeMap.get(filter.documentType) : t("documents.type")}
         </Chip>
-        {!filter.query && (
+        {!filter.query && !asTable && (
           <Chip icon={<ArrowDownUp className="size-4" />} onClick={() => setPicker("sort")} dropdown>
             {t(sortLabels[filter.ordering])}
           </Chip>
@@ -160,6 +186,8 @@ function DocumentsInner() {
         </Grid>
       ) : items.length === 0 ? (
         <Card className="px-6 py-14 text-center text-[14.5px] text-muted">{active ? t("documents.noResults") : t("documents.empty")}</Card>
+      ) : asTable ? (
+        <DocTable items={items} tagMap={tagMap} corrMap={corrMap} typeMap={typeMap} ordering={filter.query ? null : filter.ordering} onOrdering={(o) => setFilter({ ordering: o })} />
       ) : (
         <Grid>
           {items.map((d) => (
@@ -196,7 +224,9 @@ const sortLabels: Record<DocFilter["ordering"], MessageKey> = {
   "-created": "documents.sortNewest",
   created: "documents.sortOldest",
   "-added": "documents.sortAdded",
+  added: "documents.sortAddedOld",
   title: "documents.sortTitle",
+  "-title": "documents.sortTitleDesc",
 };
 
 function Grid({ children }: { children: React.ReactNode }) {
@@ -332,3 +362,100 @@ function FilterPicker({
     </Modal>
   );
 }
+
+// ---- Desktop table -------------------------------------------------------------------------
+
+/** Header sort maps onto Paperless' server-side ordering, so it covers all documents, not just the loaded ones. */
+const orderFor: Record<string, [DocFilter["ordering"], DocFilter["ordering"]]> = {
+  title: ["title", "-title"],
+  created: ["created", "-created"],
+  added: ["added", "-added"],
+};
+
+function DocTable({
+  items,
+  tagMap,
+  corrMap,
+  typeMap,
+  ordering,
+  onOrdering,
+}: {
+  items: PDoc[];
+  tagMap: Map<number, PTag>;
+  corrMap: Map<number, string>;
+  typeMap: Map<number, string>;
+  ordering: DocFilter["ordering"] | null;
+  onOrdering: (o: DocFilter["ordering"]) => void;
+}) {
+  const { t, locale } = useT();
+  const navigate = useNavigate();
+  const date = (v: string) => (v ? new Date(v).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }) : "");
+  const defs: Column<PDoc>[] = [
+    {
+      id: "title",
+      label: t("table.title"),
+      width: "minmax(16rem,1fr)",
+      sort: "title",
+      required: true,
+      render: (d) => (
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="relative h-9 w-7 shrink-0 overflow-hidden rounded-md border border-line bg-surface-2">
+            <img src={thumbUrl(d.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />
+          </span>
+          <span className="truncate text-[14px] font-medium text-fg">{d.title}</span>
+        </span>
+      ),
+    },
+    { id: "corr", label: t("documents.correspondent"), width: "minmax(8rem,0.55fr)", render: (d) => (d.correspondent && corrMap.get(d.correspondent)) || dash },
+    { id: "type", label: t("documents.type"), width: "minmax(7rem,0.4fr)", render: (d) => (d.documentType && typeMap.get(d.documentType)) || dash },
+    {
+      id: "tags",
+      label: t("documents.tags"),
+      width: "minmax(9rem,0.7fr)",
+      render: (d) => {
+        const tags = d.tags.map((x) => tagMap.get(x)).filter(Boolean);
+        return tags.length ? <span className="flex flex-wrap gap-1 overflow-hidden">{tags.slice(0, 3).map((x) => <TagPill key={x!.id} tag={x!} />)}</span> : dash;
+      },
+    },
+    { id: "created", label: t("table.date"), width: "8.5rem", align: "right", sort: "created", render: (d) => date(d.created) || dash },
+    { id: "added", label: t("table.added"), width: "8.5rem", align: "right", sort: "added", defaultVisible: false, render: (d) => date(d.added) || dash },
+    { id: "pages", label: t("table.pages"), width: "5rem", align: "right", defaultVisible: false, render: (d) => d.pageCount || dash },
+    { id: "asn", label: t("table.asn"), width: "5rem", align: "right", defaultVisible: false, render: (d) => d.asn ?? dash },
+    { id: "file", label: t("table.originalName"), width: "minmax(8rem,0.5fr)", defaultVisible: false, render: (d) => <span className="block truncate">{d.originalName || "–"}</span> },
+  ];
+  const table = useTableColumns("documents", defs);
+  const current = ordering ? Object.entries(orderFor).find(([, v]) => v.includes(ordering)) : undefined;
+  return (
+    <Card className="overflow-hidden">
+      <TableHead
+        table={table}
+        sort={
+          ordering
+            ? {
+                key: current?.[0] ?? "",
+                dir: current && current[1][0] === ordering ? 1 : -1,
+                onSort: (k) => {
+                  const [asc, desc] = orderFor[k];
+                  // Dates start newest first, the title A–Z.
+                  onOrdering(current?.[0] === k ? (ordering === asc ? desc : asc) : k === "title" ? asc : desc);
+                },
+              }
+            : undefined
+        }
+      />
+      {items.map((d, i) => (
+        <div
+          key={d.id}
+          onClick={() => navigate(`/documents/${d.id}`)}
+          style={{ gridTemplateColumns: table.template }}
+          className={cn("grid h-12 cursor-pointer items-center pr-1 transition hover:bg-surface-2", i > 0 && "border-t border-line")}
+        >
+          <div />
+          <TableCells table={table} row={d} />
+          <div />
+        </div>
+      ))}
+    </Card>
+  );
+}
+
