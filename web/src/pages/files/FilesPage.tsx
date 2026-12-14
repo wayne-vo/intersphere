@@ -8,6 +8,7 @@ import {
   Clock,
   FileSpreadsheet,
   FileText,
+  FileCode,
   FolderPlus,
   Presentation,
   FolderOpen,
@@ -559,6 +560,7 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
         <div className="grid grid-cols-2 gap-3">
           <NewTile icon={<Upload className="size-6" />} label={t("files.upload")} onClick={() => (setNewOpen(false), pickFiles())} />
           <NewTile icon={<FolderPlus className="size-6" />} label={t("files.newFolder")} onClick={() => (setNewOpen(false), ctl.newFolder(path, drive?.id))} />
+          <NewTile icon={<FileCode className="size-6 text-[#8b5cf6]" />} label={t("files.newText")} onClick={() => (setNewOpen(false), ctl.newTextFile(path, drive?.id))} />
           {ctl.officeEnabled && !drive && (
             <>
               <NewTile icon={<FileText className="size-6 text-[#3b82f6]" />} label={t("office.new.docx")} onClick={() => (setNewOpen(false), ctl.newDocument(path, "docx"))} />

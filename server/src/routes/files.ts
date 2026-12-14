@@ -134,7 +134,7 @@ export const fileRoutes = new Hono<AppEnv>()
   })
 
   .put("/upload", async (c) => {
-    const q = z.object({ path: z.string(), overwrite: z.enum(["0", "1"]).default("0"), mtime: z.coerce.number().optional() }).parse(c.req.query());
+    const q = z.object({ path: z.string(), overwrite: z.enum(["0", "1"]).default("0"), mtime: z.coerce.number().optional(), ifMatch: z.string().max(200).optional() }).parse(c.req.query());
     const ctx = ctxFor(c);
     const path = files.cleanPath(q.path);
     if (path === "/") throw new ServiceError("invalid", "nextcloud", "invalid_path");
@@ -145,6 +145,8 @@ export const fileRoutes = new Hono<AppEnv>()
     const len = c.req.header("content-length");
     if (len) headers["content-length"] = len;
     if (q.overwrite === "0") headers["if-none-match"] = "*";
+    // Editor saves: only overwrite the version that was opened (etags are stored without quotes).
+    if (q.ifMatch) headers["if-match"] = `"${q.ifMatch.replace(/"/g, "")}"`;
     if (q.mtime) headers["x-oc-mtime"] = String(Math.floor(q.mtime / 1000));
     const res = await call("nextcloud", ctx.target, files.davUrl(ctx, path), {
       method: "PUT",
@@ -155,7 +157,7 @@ export const fileRoutes = new Hono<AppEnv>()
       timeoutMs: 60 * 60 * 1000,
     } as never);
     await res.body?.cancel();
-    if (res.status === 412) throw new ServiceError("conflict", "nextcloud", "exists", 412);
+    if (res.status === 412) throw new ServiceError("conflict", "nextcloud", q.ifMatch ? "changed" : "exists", 412);
     if (res.status === 507) throw new ServiceError("bad_response", "nextcloud", "quota_exceeded", 507);
     if (!res.ok) throw new ServiceError(res.status === 409 ? "not_found" : "bad_response", "nextcloud", `HTTP ${res.status}`, res.status);
     return c.json(await files.stat(ctx, path));

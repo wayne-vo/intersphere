@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Info, Link2, SlidersHorizontal, Star, X } from "lucide-react";
 import { downloadUrl, fileKind, OFFICE_KINDS, previewUrl, type FileEntry } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
@@ -11,8 +10,11 @@ import { Zoomable, zoomBlocksSwipe } from "@/components/Zoomable";
 import { Button, Spinner, cn } from "@/components/ui";
 import { PrintButton } from "@/components/PrintButton";
 import { printKindOf } from "@/lib/print";
+import { confirmLeave } from "@/lib/unsaved";
 import { FileTile } from "./FileThumb";
 import { isEditableImage, isEditorOpen } from "@/lib/editSave";
+
+const TextEditor = lazy(() => import("./TextEditor"));
 
 export interface ViewerActions {
   onShare?: (e: FileEntry) => void;
@@ -34,7 +36,7 @@ export function Viewer({
   items,
   index,
   onIndex,
-  onClose,
+  onClose: close,
   actions,
 }: {
   items: FileEntry[];
@@ -48,12 +50,17 @@ export function Viewer({
   const [chrome, setChrome] = useState(true);
   const touch = useRef<{ x: number; y: number } | null>(null);
 
-  const prev = useCallback(() => index > 0 && onIndex(index - 1), [index, onIndex]);
-  const next = useCallback(() => index < items.length - 1 && onIndex(index + 1), [index, items.length, onIndex]);
+  // The text editor may hold unsaved changes: ask before leaving the file.
+  const onClose = useCallback(() => confirmLeave(t("textEditor.discard")) && close(), [close, t]);
+  const prev = useCallback(() => index > 0 && confirmLeave(t("textEditor.discard")) && onIndex(index - 1), [index, onIndex, t]);
+  const next = useCallback(() => index < items.length - 1 && confirmLeave(t("textEditor.discard")) && onIndex(index + 1), [index, items.length, onIndex, t]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isEditorOpen()) return;
+      // Keys typed in the editor (arrows, Escape for its search bar) belong to the editor.
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.(".cm-editor, input, textarea")) return;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft") prev();
       else if (e.key === "ArrowRight") next();
@@ -187,7 +194,12 @@ function Content({ entry, actions, onTap }: { entry: FileEntry; actions: ViewerA
     );
   if (kind === "pdf")
     return <PdfView url={downloadUrl(entry.path, true, entry.drive)} className="absolute inset-0" scrollClassName="pt-20 pb-[env(safe-area-inset-bottom)]" />;
-  if (kind === "text" || kind === "markdown") return <TextView entry={entry} />;
+  if (kind === "text" || kind === "markdown")
+    return (
+      <Suspense fallback={<Spinner className="text-white/60" />}>
+        <TextEditor entry={entry} />
+      </Suspense>
+    );
 
   // Office documents and everything else.
   const office = OFFICE_KINDS.includes(kind);
@@ -248,27 +260,5 @@ function SharpLayer({ src }: { src: string }) {
       className={cn("absolute max-h-full max-w-full object-contain select-none", !ok && "invisible")}
       draggable={false}
     />
-  );
-}
-
-function TextView({ entry }: { entry: FileEntry }) {
-  const { t } = useT();
-  const tooBig = entry.size > 2 * 1024 * 1024;
-  const q = useQuery({
-    queryKey: ["files", "text", entry.drive ?? "", entry.path, entry.etag],
-    queryFn: async () => {
-      const r = await fetch(downloadUrl(entry.path, true, entry.drive));
-      if (!r.ok) throw new Error(String(r.status));
-      return r.text();
-    },
-    enabled: !tooBig,
-  });
-  if (tooBig) return <p className="text-white/70">{t("files.tooBigToShow")}</p>;
-  if (q.isLoading) return <Spinner className="text-white/60" />;
-  if (q.isError) return <p className="text-white/70">{t("error.generic")}</p>;
-  return (
-    <div className="absolute inset-0 overflow-auto bg-[#0d1117] pt-20 pb-[max(1rem,env(safe-area-inset-bottom))]">
-      <pre className="mx-auto max-w-4xl px-4 font-mono text-[13px] leading-relaxed whitespace-pre-wrap text-[#e6edf3] sm:px-6">{q.data}</pre>
-    </div>
   );
 }
