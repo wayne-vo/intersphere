@@ -281,7 +281,7 @@ function YearsView({ buckets, onPick }: { buckets: Bucket[]; onPick: (year: stri
     return [...m.values()];
   }, [buckets]);
   return (
-    <div className="grid grid-cols-1 gap-3 px-4 sm:grid-cols-2 sm:px-0 lg:grid-cols-3 2xl:grid-cols-4">
+    <div className="grid grid-cols-1 gap-3 px-4 sm:grid-cols-2 sm:px-0 lg:grid-cols-3 2xl:grid-cols-4 min-[1900px]:grid-cols-5">
       {years.map((y, i) => (
         <CoverCard key={y.year} bucket={y.latest} eager={i < 3} big title={y.year} subtitle={y.count} onClick={() => onPick(y.year)} />
       ))}
@@ -306,7 +306,7 @@ function MonthsView({ buckets, onPick }: { buckets: Bucket[]; onPick: (bucket: s
       {byYear.map((y, yi) => (
         <section key={y.year} id={yearId(y.year)} className="scroll-mt-2">
           <h2 className="mb-3 px-4 font-display text-[24px] font-extrabold tracking-tight sm:px-1">{y.year}</h2>
-          <div className="grid grid-cols-2 gap-2.5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 2xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-2.5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1900px]:grid-cols-8">
             {y.months.map((b, i) => (
               <CoverCard
                 key={b.bucket}
@@ -425,7 +425,7 @@ function Albums() {
   if (albums.isLoading) return <Spinner className="mx-4" />;
   if (albums.isError) return <Notice tone="danger">{errorMessage(t, albums.error)}</Notice>;
   return (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 xl:grid-cols-5">
+    <div className="grid grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1900px]:grid-cols-8">
       <NewAlbumTile />
       {(albums.data ?? []).map((a) => (
         <Link key={a.id} to={`/photos/albums/${a.id}`} className="group min-w-0">
@@ -624,7 +624,7 @@ function People() {
   if (!people.data?.length) return <Empty text={t("photos.noPeople")} />;
   const list = [...named, ...unnamed];
   return (
-    <div className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-5 sm:px-0 lg:grid-cols-7 xl:grid-cols-8">
+    <div className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-5 sm:px-0 lg:grid-cols-7 xl:grid-cols-8 2xl:grid-cols-10 min-[1900px]:grid-cols-12">
       {list.map((p) => (
         <Link key={p.id} to={`/photos/people/${p.id}`} className="group flex min-w-0 flex-col items-center text-center">
           <div className="aspect-square w-full max-w-[120px] overflow-hidden rounded-full bg-surface-2 shadow-card ring-2 ring-transparent transition group-hover:ring-[var(--svc-immich)]">
