@@ -15,10 +15,29 @@ NexDesk is a mobile-first web app (PWA) for people who self-host their digital l
 
 NexDesk does not store your data. It talks to the services you already run, with each user's own account.
 
-> **Status:** early development. Stage 1 (accounts, service setup, connections, app shell) is done. File browsing, office editing, Paperless and Immich views follow stage by stage. See the [roadmap](#roadmap).
+> **Status:** early, but usable: files, office editing, Paperless and Immich are in. See the [roadmap](#roadmap).
+
+<p align="center">
+  <img src="docs/today-phone.jpg" width="260" alt="Today on iPhone" />
+  &nbsp;
+  <img src="docs/today-desktop.jpg" width="520" alt="Today on desktop" />
+</p>
+
+| Files | Documents | Photos |
+|---|---|---|
+| ![Files](docs/files.jpg) | ![Document](docs/document.jpg) | ![Photos](docs/photos.jpg) |
+
+<sub>Screenshots use demo data.</sub>
 
 ## Features
 
+- **Today**: quick actions (upload, scan to Paperless, new document), “continue where you left off”, your top-level folders as areas, the Paperless inbox, latest photos and service statistics.
+- **Search everything** (⌘K): Nextcloud files, Paperless full text and Immich smart search in one place.
+- **Files (Nextcloud)**: gallery and list views, sorting, search, drag & drop and multi-file uploads, new folders, rename, move, copy, favourites, ZIP download, recent, shared and trash, link shares with password, expiry and upload-only folders.
+- **Viewer** for photos (swipe), videos, audio, PDFs (pdf.js, works in the iOS home-screen app), text and Markdown.
+- **Office (Euro-Office / ONLYOFFICE Docs)**: open and edit Word, Excel and PowerPoint files inside NexDesk, create new ones from blank templates. NexDesk acts as the integrator; saves go straight back to Nextcloud.
+- **Documents (Paperless-ngx)**: thumbnail grid, full-text search, filters (inbox, tags, correspondent, type), detail view with PDF preview, editable metadata, tags and notes, uploads with processing status, and “send to Paperless” from your files.
+- **Photos (Immich)**: month timeline, albums, people, favourites, smart search and a full-screen viewer with EXIF info. Works with Immich 1.x and 2.x.
 - **Accounts for your household or team.** The first account becomes the administrator and invites the others.
 - **Per-user connections.** Every user signs in to their own Nextcloud (via the official Login Flow, so 2FA works), Paperless-ngx (password or API token) and Immich (password or API key). Credentials are stored encrypted (AES-256-GCM).
 - **Admin-configurable services.** Public and optional internal addresses per service (for example `http://192.168.1.20:8000` on your LAN), self-signed certificates and a built-in connection test.
@@ -66,7 +85,7 @@ Sign in as administrator → **Settings → Services**:
 | Nextcloud | `https://cloud.example.com` | Users connect via Nextcloud Login Flow v2. An app password named “NexDesk” is created. |
 | Paperless-ngx | `https://paperless.example.com` | Users enter their password once (exchanged for an API token) or paste a token. |
 | Immich | `https://photos.example.com` | Users enter their password once (NexDesk creates an API key) or paste an API key. |
-| Euro-Office | `https://cloud.example.com/eurooffice` | Document Server URL and JWT secret. For Nextcloud AIO: `docker exec --user www-data nextcloud-aio-nextcloud php occ config:app:get eurooffice jwt_secret` |
+| Euro-Office | `https://cloud.example.com/eurooffice` | Document Server URL and JWT secret. For Nextcloud AIO: `docker exec --user www-data nextcloud-aio-nextcloud php occ config:app:get eurooffice jwt_secret`. The Document Server must be able to reach NexDesk (`PUBLIC_URL`, or the optional “NexDesk address” setting) to load and save documents. |
 
 The optional **internal address** is what the NexDesk server uses to reach a service, for example when it runs on the same LAN. Browsers always get the public address.
 
@@ -83,12 +102,12 @@ Stack: Node 24, [Hono](https://hono.dev), `node:sqlite`, React 19, Vite, Tailwin
 ## Roadmap
 
 1. ✅ Accounts, admin, service setup, connections, app shell, Docker
-2. Nextcloud files: browse, preview, upload, folders, favourites, sharing, trash
-3. Office: open and edit documents with Euro-Office inside NexDesk
-4. Paperless-ngx: search, tags, correspondents, PDF preview, upload
-5. Immich: timeline, albums, people
-6. Unified search, “continue where you left off”, iPad polish
-7. Release: docs, screenshots, versioned images
+2. ✅ Nextcloud files: browse, preview, upload, folders, favourites, sharing, trash
+3. ✅ Office: open and edit documents with Euro-Office inside NexDesk
+4. ✅ Paperless-ngx: search, tags, correspondents, PDF preview, upload
+5. ✅ Immich: timeline, albums, people, smart search
+6. ✅ Today page and unified search
+7. Next: multi-select, offline app shell, uploading photos to Immich, OIDC sign-in, versioned releases
 
 ## License
 
