@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Archive, Copy, Download, ImageUp, ExternalLink, FileInput, FolderInput, PencilLine, Share2, Star, Trash2, Eye } from "lucide-react";
 import { api, useConnections, useMe } from "@/lib/api";
 import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
+import { download } from "@/lib/download";
 import { downloadUrl, fileKind, folderRoute, joinPath, OFFICE_KINDS, parentOf, zipUrl, type FileEntry } from "@/lib/files";
 import { errorMessage, useT } from "@/lib/i18n";
 import { ActionSheet, ContextMenu, MoveDialog, NameDialog, PhotoTargetDialog, ShareDialog, type SheetAction } from "./Dialogs";
@@ -126,18 +127,9 @@ export function useFileController() {
     [refresh],
   );
 
-  /** Browsers allow several downloads in a row after one confirmation; folders come as ZIP. */
+  /** Folders come as ZIP. On iPhone/iPad apps this goes through the share sheet. */
   const downloadMany = useCallback((entries: FileEntry[]) => {
-    entries.forEach((e, i) =>
-      window.setTimeout(() => {
-        const a = document.createElement("a");
-        a.href = e.type === "dir" ? zipUrl(e.path) : downloadUrl(e.path);
-        a.download = "";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      }, i * 400),
-    );
+    download(entries.map((e) => (e.type === "dir" ? { url: zipUrl(e.path), name: `${e.name}.zip` } : { url: downloadUrl(e.path), name: e.name })));
   }, []);
 
   const isDoc = (e: FileEntry) => e.type === "file" && ["pdf", "image", ...OFFICE_KINDS].includes(fileKind(e));
@@ -185,9 +177,7 @@ export function useFileController() {
         key: "download",
         label: e.type === "dir" ? t("files.downloadZip") : t("files.download"),
         icon: <Download />,
-        onClick: () => {
-          window.location.href = e.type === "dir" ? zipUrl(e.path) : downloadUrl(e.path);
-        },
+        onClick: () => downloadMany([e]),
       },
       {
         key: "fileInto",

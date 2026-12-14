@@ -5,6 +5,7 @@ import { Camera, ChevronLeft, ChevronRight, Download, ExternalLink, Heart, Info,
 import { api, useMe } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { download } from "@/lib/download";
 import { original, thumb, useAssetInfo, videoUrl, type Asset } from "@/lib/photos";
 import { Spinner, cn } from "@/components/ui";
 
@@ -92,9 +93,9 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
           <button onClick={toggleFav} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.favorite")}>
             <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
           </button>
-          <a href={original(asset.id)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
+          <button onClick={() => download({ url: original(asset.id) })} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
             <Download className="size-5" />
-          </a>
+          </button>
           <button onClick={() => setShowInfo((s) => !s)} className={cn("rounded-full p-2 hover:bg-white/10", showInfo && "bg-white/15")} aria-label={t("files.details")}>
             <Info className="size-5" />
           </button>

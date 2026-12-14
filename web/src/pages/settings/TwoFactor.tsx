@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Download, ShieldAlert, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
+import { needsShareSheet, shareFiles } from "@/lib/download";
 import { errorMessage, useT } from "@/lib/i18n";
 import { Badge, Button, Card, Field, Input, Modal, Notice } from "@/components/ui";
 
@@ -69,6 +70,11 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
           type="button"
           onClick={() => {
             const blob = new Blob([`NexDesk – ${t("twofa.codesTitle")}\n\n${text}\n`], { type: "text/plain" });
+            // Installed app on iPhone/iPad: a file link would strand the user in the file preview.
+            if (needsShareSheet() && typeof navigator.share === "function") {
+              void shareFiles([new File([blob], "nexdesk-recovery-codes.txt", { type: "text/plain" })]);
+              return;
+            }
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
             a.download = "nexdesk-recovery-codes.txt";

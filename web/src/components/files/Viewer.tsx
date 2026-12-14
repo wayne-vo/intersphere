@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Download, ExternalLink, Info, Share2, Star, 
 import { downloadUrl, fileKind, OFFICE_KINDS, previewUrl, type FileEntry } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
+import { download } from "@/lib/download";
 import { PdfView } from "@/components/PdfView";
 import { Button, Spinner, cn } from "@/components/ui";
 import { FileTile } from "./FileThumb";
@@ -110,9 +111,9 @@ export function Viewer({
             <Share2 className="size-5" />
           </button>
         )}
-        <a href={downloadUrl(entry.path)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
+        <button onClick={() => download({ url: downloadUrl(entry.path), name: entry.name })} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
           <Download className="size-5" />
-        </a>
+        </button>
         {actions.onDetails && (
           <button onClick={() => actions.onDetails!(entry)} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label={t("files.details")}>
             <Info className="size-5" />
@@ -187,9 +188,9 @@ function Content({ entry, actions }: { entry: FileEntry; actions: ViewerActions 
             {t("common.open")}
           </Button>
         )}
-        <a href={downloadUrl(entry.path)}>
-          <Button icon={<Download className="size-4" />}>{t("files.download")}</Button>
-        </a>
+        <Button icon={<Download className="size-4" />} onClick={() => download({ url: downloadUrl(entry.path), name: entry.name })}>
+          {t("files.download")}
+        </Button>
       </div>
     </div>
   );
