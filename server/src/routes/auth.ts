@@ -17,6 +17,7 @@ import { db, now } from "../db.js";
 import { getServices, publicServices } from "../settings.js";
 import { config } from "../config.js";
 import { createChallenge, deleteChallenge, loadChallenge, verifySecondFactor } from "../twofactor.js";
+import { authenticationOptions, finishAuthentication } from "../passkeys.js";
 
 export const usernameSchema = z
   .string()
@@ -87,6 +88,26 @@ export const authRoutes = new Hono<AppEnv>()
       // Password is right; the session is only created after the second factor.
       return c.json({ ok: false, twoFactor: true, challenge: createChallenge(user.id) });
     }
+    createSession(c, user.id);
+    return c.json({ ok: true });
+  })
+
+  /** Passkey sign-in, step 1: a challenge for the device. */
+  .post("/passkey/options", async (c) => c.json(await authenticationOptions(c)))
+
+  /** Step 2: the signed answer; a passkey replaces password and second factor. */
+  .post("/passkey/verify", async (c) => {
+    const body = z.object({ key: z.string().min(10).max(200), response: z.record(z.string(), z.unknown()) }).parse(await c.req.json());
+    const key = `passkey:${clientIp(c)}`;
+    checkRateLimit(key);
+    const res = await finishAuthentication(c, body.key, body.response as never);
+    if (!res.ok) {
+      recordFailure(key);
+      throw new HTTPException(401, { message: res.error });
+    }
+    const user = db.prepare("SELECT * FROM users WHERE id = ?").get(res.userId) as UserRow | undefined;
+    if (!user || user.disabled) throw new HTTPException(401, { message: "account_disabled" });
+    clearFailures(key);
     createSession(c, user.id);
     return c.json({ ok: true });
   })

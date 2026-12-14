@@ -6,6 +6,7 @@ import { errorMessage, useT } from "@/lib/i18n";
 import { describeUserAgent, formatRelative } from "@/lib/format";
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, Segmented, Spinner } from "@/components/ui";
 import { TwoFactorCard } from "./TwoFactor";
+import { PasskeysCard } from "./Passkeys";
 import { AvatarEditor } from "@/components/AvatarEditor";
 
 export function ProfilePage() {
@@ -137,6 +138,7 @@ export function SecurityPage() {
   return (
     <div className="space-y-8">
       <PageHeader title={t("settings.security")} />
+      <PasskeysCard />
       <TwoFactorCard />
       <Card className="p-5">
         <h2 className="mb-4 font-display text-[17px] font-bold">{t("security.password")}</h2>
