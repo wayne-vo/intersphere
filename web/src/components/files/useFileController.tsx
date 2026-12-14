@@ -374,6 +374,7 @@ export function useFileController() {
     open,
     openOffice,
     showMenu: (entry: FileEntry) => setDialog({ kind: "menu", entry }),
+    menuActions,
     /** Desktop: a small menu at the mouse pointer instead of the sheet. */
     showContextMenu: (entry: FileEntry, x: number, y: number) => setDialog({ kind: "context", entry, x, y }),
     rename: (entry: FileEntry) => setDialog({ kind: "rename", entry }),
