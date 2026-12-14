@@ -102,6 +102,8 @@ html {
   background: var(--bg);
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+  /* No double-tap zoom; taps fire without the 300 ms delay. */
+  touch-action: manipulation;
 }
 
 body {
@@ -115,6 +117,18 @@ body {
     radial-gradient(700px 480px at 100% 0%, var(--bg-glow-2), transparent 60%),
     var(--bg);
   background-attachment: fixed;
+  /* Nothing may stick out sideways – iOS would otherwise let the page be zoomed out or panned. */
+  overflow-x: clip;
+}
+
+/* iOS zooms in when a focused field has text smaller than 16 px – keep fields at 16 px on touch screens.
+   Unlayered on purpose so it wins over Tailwind's text-* utilities. */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: max(16px, 1em);
+  }
 }
 
 ::selection {
