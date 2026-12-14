@@ -51,6 +51,7 @@ function toArea(r: AreaRow): Area {
 }
 
 const MAX_AREAS = 60;
+const MAX_FILE = 200 * 1024 * 1024;
 
 const areaInput = z.object({
   name: z.string().trim().min(1).max(60),
@@ -283,4 +284,54 @@ export const areaRoutes = new Hono<AppEnv>()
     const tags = [...new Set([...doc.tags.filter((t) => !inbox.has(t)), area.paperless_tag])];
     const updated = await paperless.updateDocument(ctx, doc.id, { tags });
     return c.json(updated);
+  })
+
+  /**
+   * "Ablegen in": hands a Nextcloud file to Paperless with the area's tag.
+   * The original stays untouched until /filed confirms Paperless has the document.
+   */
+  .post("/:id/file-from-nextcloud", async (c) => {
+    const user = c.get("user");
+    const area = getArea(user.id, c.req.param("id"));
+    if (!area.paperless_tag) throw new HTTPException(400, { message: "area_without_tag" });
+    const { path } = z.object({ path: z.string().min(2).max(2000) }).parse(await c.req.json());
+    const nc = resolve(user.id, "nextcloud");
+    const file = await files.readFile({ target: nc.target, creds: nc.creds }, path, MAX_FILE);
+    return c.json(await paperless.upload(paperlessCtx(c), file, { tags: [area.paperless_tag] }));
+  })
+
+  /**
+   * Second half of "Ablegen in", called once the consumption task finished. The server checks
+   * the task itself; only a successful task moves the original to the Nextcloud trash.
+   */
+  .post("/:id/filed", async (c) => {
+    const user = c.get("user");
+    const area = getArea(user.id, c.req.param("id"));
+    const body = z.object({ taskId: z.string().min(1).max(200), path: z.string().min(2).max(2000) }).parse(await c.req.json());
+    const ctx = paperlessCtx(c);
+    const task = await paperless.taskStatus(ctx, body.taskId);
+    if (task.status !== "SUCCESS" || !task.documentId) throw new HTTPException(409, { message: "not_consumed" });
+
+    // Filed on purpose, so it does not need reviewing: drop inbox tags, keep the area tag.
+    if (area.paperless_tag) {
+      try {
+        const [doc, meta] = await Promise.all([paperless.getDocument(ctx, task.documentId), paperless.metadata(ctx)]);
+        const inbox = new Set(meta.tags.filter((t) => t.isInbox).map((t) => t.id));
+        const tags = [...new Set([...doc.tags.filter((t) => !inbox.has(t)), area.paperless_tag])];
+        if (tags.length !== doc.tags.length || doc.tags.some((t) => !tags.includes(t))) await paperless.updateDocument(ctx, doc.id, { tags });
+      } catch {
+        /* the document is safe in Paperless; tags are cosmetic */
+      }
+    }
+
+    const nc = resolve(user.id, "nextcloud");
+    let trashed = true;
+    try {
+      // Nextcloud moves deleted files to its trash bin.
+      await files.remove({ target: nc.target, creds: nc.creds }, body.path);
+    } catch (err) {
+      if (!(err instanceof ServiceError && err.code === "not_found")) throw err;
+      trashed = false;
+    }
+    return c.json({ ok: true, documentId: task.documentId, trashed });
   });

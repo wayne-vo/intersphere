@@ -4,19 +4,30 @@ import { CheckCircle2, FileText, X, XCircle } from "lucide-react";
 import { Link } from "react-router";
 import { api } from "@/lib/api";
 import { useT } from "@/lib/i18n";
+import { isLight } from "@/lib/areas";
 
 interface Job {
   id: number;
   name: string;
-  status: "uploading" | "processing" | "done" | "error";
+  status: "uploading" | "processing" | "finishing" | "done" | "error";
   taskId?: string;
   documentId?: number | null;
   message?: string | null;
+  /** "Ablegen in": the area and the Nextcloud original that goes to the trash once Paperless has it. */
+  area?: { id: string; name: string; color: string };
+  path?: string;
 }
 
-const Ctx = createContext<{ send: (files: File[]) => void; sendFromNextcloud: (path: string) => void }>({
+type AreaRef = { id: string; name: string; color: string };
+
+const Ctx = createContext<{
+  send: (files: File[]) => void;
+  sendFromNextcloud: (path: string) => void;
+  fileIntoArea: (path: string, area: AreaRef) => void;
+}>({
   send: () => undefined,
   sendFromNextcloud: () => undefined,
+  fileIntoArea: () => undefined,
 });
 export const usePaperlessUpload = () => useContext(Ctx);
 
@@ -69,7 +80,32 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
     [track],
   );
 
-  // Poll running consumption tasks.
+  const fileIntoArea = useCallback(
+    (path: string, area: AreaRef) => {
+      const id = seq++;
+      setJobs((js) => [...js, { id, name: path.split("/").pop() ?? path, status: "uploading", area, path }]);
+      track(id, () => api<{ taskId: string }>(`/areas/${area.id}/file-from-nextcloud`, { body: { path } }));
+    },
+    [track],
+  );
+
+  /** Paperless has the document: let the server verify that and move the original to the trash. */
+  const finishFiling = useCallback(
+    async (j: Job) => {
+      try {
+        const r = await api<{ documentId: number }>(`/areas/${j.area!.id}/filed`, { body: { taskId: j.taskId, path: j.path } });
+        patch(j.id, { status: "done", documentId: r.documentId });
+      } catch {
+        patch(j.id, { status: "error", message: t("areas.fileKeptOriginal") });
+      }
+      void qc.invalidateQueries({ queryKey: ["files"] });
+    },
+    [patch, qc, t],
+  );
+
+  // Poll running consumption tasks. `tick` re-arms the timer even when a poll changed nothing
+  // (a task that is still running), otherwise polling would stop after the first answer.
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     const running = jobs.filter((j) => j.status === "processing" && j.taskId);
     if (!running.length) return;
@@ -77,23 +113,32 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
       for (const j of running) {
         try {
           const s = await api<{ status: string; documentId: number | null; message: string | null }>(`/paperless/tasks/${encodeURIComponent(j.taskId!)}`);
-          if (s.status === "SUCCESS") {
+          if (s.status === "SUCCESS" && j.area) {
+            patch(j.id, { status: "finishing" });
+            void finishFiling(j);
+            void qc.invalidateQueries({ queryKey: ["paperless"] });
+          } else if (s.status === "SUCCESS") {
             patch(j.id, { status: "done", documentId: s.documentId });
             void qc.invalidateQueries({ queryKey: ["paperless"] });
             void qc.invalidateQueries({ queryKey: ["dashboard"] });
           } else if (s.status === "FAILURE" || s.status === "REVOKED") {
-            patch(j.id, { status: "error", message: s.message });
+            const duplicate = /duplicate/i.test(s.message ?? "");
+            patch(j.id, {
+              status: "error",
+              message: duplicate ? t("areas.fileDuplicate") : j.area ? t("areas.fileKeptOriginal") : s.message,
+            });
           }
         } catch {
           /* keep polling */
         }
       }
+      setTick((n) => n + 1);
     }, 2000);
     return () => window.clearTimeout(timer);
-  }, [jobs, patch, qc]);
+  }, [jobs, tick, patch, qc, finishFiling, t]);
 
   return (
-    <Ctx.Provider value={{ send, sendFromNextcloud }}>
+    <Ctx.Provider value={{ send, sendFromNextcloud, fileIntoArea }}>
       {children}
       {jobs.length > 0 && (
         <div className="fixed right-3 bottom-[calc(env(safe-area-inset-bottom)+6.2rem)] left-3 z-40 mx-auto max-w-sm md:right-6 md:bottom-24 md:left-auto md:w-96">
@@ -101,7 +146,7 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
             <div className="flex items-center gap-3 px-4 pt-3 pb-1">
               <FileText className="size-5 text-[var(--svc-paperless)]" />
               <span className="flex-1 text-[14px] font-semibold">{t("documents.toPaperless")}</span>
-              {!jobs.some((j) => j.status === "uploading" || j.status === "processing") && (
+              {!jobs.some((j) => j.status === "uploading" || j.status === "processing" || j.status === "finishing") && (
                 <button onClick={() => setJobs([])} className="rounded-lg p-1 text-muted hover:text-fg" aria-label={t("common.close")}>
                   <X className="size-4" />
                 </button>
@@ -117,10 +162,18 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
                   ) : (
                     <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-[var(--svc-paperless)] border-t-transparent" />
                   )}
-                  <span className="min-w-0 flex-1 truncate">{j.name}</span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {j.name}
+                    {j.area && (
+                      <span className="ml-1.5 rounded-full px-1.5 py-px text-[11px] font-semibold" style={{ background: j.area.color, color: isLight(j.area.color) ? "#14121f" : "#fff" }}>
+                        {j.area.name}
+                      </span>
+                    )}
+                  </span>
                   <span className="shrink-0 text-subtle">
                     {j.status === "uploading" && t("documents.uploading")}
                     {j.status === "processing" && t("documents.processing")}
+                    {j.status === "finishing" && t("areas.fileFinishing")}
                     {j.status === "error" && <span className="text-danger">{j.message ?? t("documents.uploadFailed")}</span>}
                     {j.status === "done" &&
                       (j.documentId ? (

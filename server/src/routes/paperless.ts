@@ -4,7 +4,6 @@ import { requireUser, type AppEnv } from "../auth.js";
 import { resolve } from "../services/connections.js";
 import * as files from "../services/files.js";
 import { call, ServiceError } from "../services/http.js";
-import { basicAuth } from "../services/nextcloud.js";
 import * as paperless from "../services/paperless.js";
 
 const MAX_UPLOAD = 200 * 1024 * 1024;
@@ -118,19 +117,9 @@ export const paperlessRoutes = new Hono<AppEnv>()
   /** Sends a file from the user's Nextcloud straight to Paperless. */
   .post("/from-nextcloud", async (c) => {
     const { path } = z.object({ path: z.string() }).parse(await c.req.json());
-    const uid = c.get("user").id;
-    const nc = resolve(uid, "nextcloud");
-    const ncCtx = { target: nc.target, creds: nc.creds };
-    const res = await call("nextcloud", nc.target, files.davUrl(ncCtx, path), {
-      headers: { authorization: basicAuth(nc.creds.loginName, nc.creds.appPassword) },
-      raw: true,
-      timeoutMs: 120000,
-    });
-    if (!res.ok) throw new ServiceError(res.status === 404 ? "not_found" : "bad_response", "nextcloud", `HTTP ${res.status}`, res.status);
-    const data = Buffer.from(await res.arrayBuffer());
-    if (data.length > MAX_UPLOAD) throw new ServiceError("invalid", "paperless", "too_large");
-    const name = files.cleanPath(path).split("/").pop() ?? "document";
-    return c.json(await paperless.upload(ctxFor(c), { name, type: res.headers.get("content-type") ?? "", data }));
+    const nc = resolve(c.get("user").id, "nextcloud");
+    const file = await files.readFile({ target: nc.target, creds: nc.creds }, path, MAX_UPLOAD);
+    return c.json(await paperless.upload(ctxFor(c), file));
   })
 
   .get("/tasks/:id", async (c) => c.json(await paperless.taskStatus(ctxFor(c), c.req.param("id"))));
