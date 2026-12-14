@@ -5,7 +5,10 @@ import {
   ArrowDownUp,
   ChevronRight,
   Clock,
+  FileSpreadsheet,
+  FileText,
   FolderPlus,
+  Presentation,
   FolderOpen,
   LayoutGrid,
   List,
@@ -308,6 +311,13 @@ function BrowseView({ path, ctl }: { path: string; ctl: Controller }) {
         <div className="grid grid-cols-2 gap-3">
           <NewTile icon={<Upload className="size-6" />} label={t("files.upload")} onClick={() => (setNewOpen(false), pickFiles())} />
           <NewTile icon={<FolderPlus className="size-6" />} label={t("files.newFolder")} onClick={() => (setNewOpen(false), ctl.newFolder(path))} />
+          {ctl.officeEnabled && (
+            <>
+              <NewTile icon={<FileText className="size-6 text-[#3b82f6]" />} label={t("office.new.docx")} onClick={() => (setNewOpen(false), ctl.newDocument(path, "docx"))} />
+              <NewTile icon={<FileSpreadsheet className="size-6 text-[#16a34a]" />} label={t("office.new.xlsx")} onClick={() => (setNewOpen(false), ctl.newDocument(path, "xlsx"))} />
+              <NewTile icon={<Presentation className="size-6 text-[#f97316]" />} label={t("office.new.pptx")} onClick={() => (setNewOpen(false), ctl.newDocument(path, "pptx"))} />
+            </>
+          )}
         </div>
       </Modal>
     </div>

@@ -32,4 +32,5 @@ export const config = {
   sessionDays: Number(process.env.SESSION_DAYS ?? 30),
   webDir: path.resolve(process.env.WEB_DIR ?? path.join(import.meta.dirname, "../../web/dist")),
   version: process.env.NEXDESK_VERSION ?? "dev",
+  templatesDir: path.resolve(process.env.TEMPLATES_DIR ?? path.join(import.meta.dirname, "../templates")),
 };

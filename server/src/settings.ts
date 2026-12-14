@@ -30,10 +30,12 @@ export const servicesSchema = z.object({
       internalUrl: url.default(""),
       insecureTls: z.boolean().default(false),
       jwtHeader: z.string().trim().default("Authorization"),
+      /** How the Document Server reaches NexDesk (downloads + save callbacks). Empty = PUBLIC_URL. */
+      nexdeskUrl: url.default(""),
       /** Stored encrypted; never returned to the client. */
       jwtSecret: z.string().default(""),
     })
-    .default({ enabled: false, url: "", internalUrl: "", insecureTls: false, jwtHeader: "Authorization", jwtSecret: "" }),
+    .default({ enabled: false, url: "", internalUrl: "", insecureTls: false, jwtHeader: "Authorization", nexdeskUrl: "", jwtSecret: "" }),
 });
 
 export type ServicesConfig = z.infer<typeof servicesSchema>;

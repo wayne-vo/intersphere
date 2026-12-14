@@ -25,6 +25,7 @@ COPY web/package.json web/
 RUN npm ci --omit=dev --workspace server --include-workspace-root=false && npm cache clean --force
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
+COPY server/templates server/templates
 RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data

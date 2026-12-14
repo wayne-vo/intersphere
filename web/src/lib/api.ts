@@ -78,6 +78,7 @@ export interface ServiceConfig {
 export interface OfficeConfig extends ServiceConfig {
   jwtHeader?: string;
   hasSecret?: boolean;
+  nexdeskUrl?: string;
 }
 
 export interface Services {

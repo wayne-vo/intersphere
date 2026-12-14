@@ -126,6 +126,8 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
  */
 export const csrfGuard: MiddlewareHandler = async (c, next) => {
   const method = c.req.method;
+  // The Document Server's save callback is authenticated by signed tokens instead.
+  if (c.req.path.startsWith("/api/office/callback/")) return next();
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
     if (c.req.header("x-nexdesk") !== "1") throw new HTTPException(403, { message: "csrf" });
   }
