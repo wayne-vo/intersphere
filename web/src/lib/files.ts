@@ -171,7 +171,7 @@ export function useFolder(path: string, enabled = true, drive?: string) {
 
 // ---- External drives -------------------------------------------------------------------
 
-export type DriveKind = "sftp" | "webdav" | "ftp" | "smb";
+export type DriveKind = "sftp" | "webdav" | "ftp" | "smb" | "onedrive";
 
 export interface Drive {
   id: string;
@@ -190,6 +190,8 @@ export interface Drive {
   hasKey: boolean;
   hostKey: string | null;
   canCopy: boolean;
+  account: string | null;
+  needsLogin: boolean;
 }
 
 export function useDrives() {

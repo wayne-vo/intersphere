@@ -36,6 +36,17 @@ export const servicesSchema = z.object({
       jwtSecret: z.string().default(""),
     })
     .default({ enabled: false, url: "", internalUrl: "", insecureTls: false, jwtHeader: "Authorization", nexdeskUrl: "", jwtSecret: "" }),
+  /** Microsoft Graph app (Entra app registration) so users can add OneDrive as a drive. */
+  onedrive: z
+    .object({
+      enabled: z.boolean().default(false),
+      clientId: z.string().trim().max(100).default(""),
+      /** Stored encrypted; never returned to the client. */
+      clientSecret: z.string().max(500).default(""),
+      /** "common" (all accounts), "consumers" (personal only), "organizations" or a tenant ID. */
+      tenant: z.string().trim().max(100).default("common"),
+    })
+    .default({ enabled: false, clientId: "", clientSecret: "", tenant: "common" }),
 });
 
 export type ServicesConfig = z.infer<typeof servicesSchema>;
@@ -74,6 +85,8 @@ export function saveServices(cfg: ServicesConfig) {
 /** Client-safe view: secrets are replaced by a flag. */
 export function publicServices(cfg: ServicesConfig, forAdmin: boolean) {
   const { jwtSecret, ...office } = cfg.office;
+  const { clientSecret, ...onedrive } = cfg.onedrive;
+  const onedriveReady = onedrive.enabled && onedrive.clientId !== "" && clientSecret !== "";
   const strip = <T extends { internalUrl: string; insecureTls: boolean }>(s: T) =>
     forAdmin ? s : { ...s, internalUrl: undefined, insecureTls: undefined };
   return {
@@ -83,6 +96,7 @@ export function publicServices(cfg: ServicesConfig, forAdmin: boolean) {
     office: forAdmin
       ? { ...office, hasSecret: jwtSecret !== "" }
       : { enabled: office.enabled && jwtSecret !== "" && office.url !== "", url: office.url },
+    onedrive: forAdmin ? { ...onedrive, hasSecret: clientSecret !== "" } : { enabled: onedriveReady },
   };
 }
 

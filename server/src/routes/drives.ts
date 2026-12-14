@@ -15,6 +15,7 @@ import {
   getDrive,
   listDrives,
   reorderDrives,
+  saveConfig,
   updateDrive,
   type DriveConfig,
   type DriveKind,
@@ -49,6 +50,8 @@ const driveSchema = z.object({
 
 /** New settings on top of the stored ones; secrets only change when given. */
 function merge(kind: DriveKind, input: z.infer<typeof configSchema>, prev: DriveConfig = {}): DriveConfig {
+  // OneDrive: only the root folder can be changed here, the account comes from the Microsoft sign-in.
+  if (kind === "onedrive") return { ...prev, root: files.cleanPath(input.root || "/") };
   const cfg: DriveConfig = {
     host: input.host || undefined,
     port: input.port ?? undefined,
@@ -72,10 +75,11 @@ function merge(kind: DriveKind, input: z.infer<typeof configSchema>, prev: Drive
 
 /** Connects once to check the settings; pins the SFTP host key. Returns what to store. */
 async function verify(kind: DriveKind, cfg: DriveConfig) {
-  const driver = await connect(kind, cfg);
+  let current = cfg;
+  const driver = await connect(kind, cfg, (next) => (current = next));
   try {
     await driver.list(cfg.root || "/");
-    return { ...cfg, hostKey: cfg.hostKey ?? driver.fingerprint };
+    return { ...current, root: cfg.root, hostKey: cfg.hostKey ?? driver.fingerprint };
   } finally {
     await driver.close();
   }
@@ -160,7 +164,8 @@ const fsRoutes = new Hono<AppEnv>()
       await DriveSession.use(userId(c), c.req.param("id")!, async (s) => {
         if (q.overwrite === "0" && (await s.exists(path))) throw new ServiceError("conflict", "drive", "exists", 412);
         const body = c.req.raw.body ? Readable.fromWeb(c.req.raw.body as never) : Readable.from([]);
-        await s.driver.write(s.real(path), body);
+        const len = Number(c.req.header("content-length") ?? NaN);
+        await s.driver.write(s.real(path), body, Number.isFinite(len) ? len : undefined);
         return s.stat(path);
       }),
     );
@@ -255,10 +260,14 @@ export const driveRoutes = new Hono<AppEnv>()
     const body = driveSchema.extend({ id: z.string().optional() }).parse(await c.req.json());
     const prev = body.id ? getDrive(userId(c), body.id).config : undefined;
     const cfg = await verify(body.kind, merge(body.kind, body.config, prev));
+    // OneDrive may have refreshed its tokens during the test: keep them.
+    if (body.id && body.kind === "onedrive" && prev) saveConfig(userId(c), body.id, { ...prev, ...cfg, root: prev.root });
     return c.json({ ok: true, hostKey: cfg.hostKey ?? null });
   })
   .post("/", async (c) => {
     const body = driveSchema.parse(await c.req.json());
+    // OneDrive drives are created by the Microsoft sign-in (routes/onedrive.ts).
+    if (body.kind === "onedrive") throw new ServiceError("invalid", "drive", "onedrive_signin");
     const cfg = await verify(body.kind, merge(body.kind, body.config));
     return c.json(createDrive(userId(c), body.name, body.kind, cfg), 201);
   })
