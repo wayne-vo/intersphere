@@ -189,3 +189,46 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Finger drag & drop (lib/touchDrag.ts) */
+[data-path],
+[draggable="true"] {
+  -webkit-touch-callout: none;
+}
+@media (pointer: coarse) {
+  [data-path] {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+.touch-lifted {
+  transform: scale(1.02);
+  border-radius: 14px;
+  box-shadow: 0 14px 34px -14px rgb(0 0 0 / 0.45);
+  transition: transform 0.15s ease-out, box-shadow 0.15s ease-out;
+  position: relative;
+  z-index: 5;
+}
+.touch-dragging {
+  opacity: 0.45;
+  transform: none;
+  box-shadow: none;
+}
+.touch-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  max-width: 260px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: 0 16px 36px -12px rgb(0 0 0 / 0.5);
+}

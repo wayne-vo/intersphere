@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type Reac
 import { Check, MoreHorizontal, Share2, Star } from "lucide-react";
 import { dash, MobileSortHead, TableCells, TableHead, useTableColumns, type Column, type TableColumns } from "@/components/DataTable";
 import { DRAG_ENTRIES, type DragEntry, type FileEntry, type SortKey } from "@/lib/files";
+import { liftForTouchDrag, touchDragging } from "@/lib/touchDrag";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/components/ui";
@@ -53,11 +54,16 @@ export function useIsDesktop() {
   return match;
 }
 
-/** Long-press (touch) opens the item menu; right-click goes to onContext. */
-function usePressMenu(onMenu: (x: number, y: number) => void, onContext: (x: number, y: number) => void) {
+/**
+ * Long-press (touch) opens the item menu; right-click goes to onContext.
+ * With `drag`, the long press lifts the item instead: moving the finger drags it (lib/touchDrag.ts),
+ * lifting the finger in place still opens the menu.
+ */
+function usePressMenu(onMenu: (x: number, y: number) => void, onContext: (x: number, y: number) => void, drag?: { label: () => string }) {
   const timer = useRef<number | null>(null);
   const fired = useRef(false);
   const point = useRef({ x: 0, y: 0 });
+  const el = useRef<HTMLElement | null>(null);
   return {
     onContextMenu: (e: MouseEvent) => {
       e.preventDefault();
@@ -67,10 +73,13 @@ function usePressMenu(onMenu: (x: number, y: number) => void, onContext: (x: num
       fired.current = false;
       const t0 = e.touches[0];
       point.current = { x: t0?.clientX ?? 0, y: t0?.clientY ?? 0 };
+      el.current = (e.currentTarget as HTMLElement).closest<HTMLElement>("[data-path]");
       timer.current = window.setTimeout(() => {
         fired.current = true;
         navigator.vibrate?.(10);
-        onMenu(point.current.x, point.current.y);
+        const { x, y } = point.current;
+        if (drag && el.current && liftForTouchDrag(el.current, x, y, { label: drag.label, onHoldEnd: onMenu })) return;
+        onMenu(x, y);
       }, 480);
     },
     onTouchMove: () => timer.current && window.clearTimeout(timer.current),
@@ -114,10 +123,22 @@ function useItem({ entry, p, desktop }: ItemProps) {
   const [over, setOver] = useState(false);
   // On the desktop layout (also iPad) long-press and right-click open the small menu at the finger/pointer.
   const atPoint = (x: number, y: number) => (desktop && p.onContextMenu ? p.onContextMenu(entry, x, y) : p.onMenu(entry));
-  const press = usePressMenu(atPoint, atPoint);
+  const canDrag = desktop && !!p.onDropInto;
+  const press = usePressMenu(
+    atPoint,
+    atPoint,
+    canDrag
+      ? {
+          label: () => {
+            const n = selected && sel ? sel.selected.size : 1;
+            return n > 1 ? `${entry.name} +${n - 1}` : entry.name;
+          },
+        }
+      : undefined,
+  );
 
   const onClick = (e: MouseEvent) => {
-    if (press.wasLongPress()) return;
+    if (press.wasLongPress() || touchDragging()) return;
     if (sel && (e.shiftKey || e.metaKey || e.ctrlKey || (!desktop && sel.active))) {
       e.preventDefault();
       sel.toggle(entry, { shift: e.shiftKey, meta: e.metaKey || e.ctrlKey });
