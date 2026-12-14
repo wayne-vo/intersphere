@@ -23,6 +23,11 @@ document.addEventListener(
   { passive: false },
 );
 
+// Offline shell: the app opens without network and shows the last loaded lists (public/sw.js).
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => void navigator.serviceWorker.register("/sw.js").catch(() => undefined));
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

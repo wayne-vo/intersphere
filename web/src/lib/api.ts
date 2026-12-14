@@ -18,6 +18,8 @@ export const queryClient = new QueryClient({
       retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 2,
       refetchOnWindowFocus: true,
       staleTime: 15_000,
+      // Always ask: offline, the service worker answers with the last known state.
+      networkMode: "offlineFirst",
     },
   },
 });
