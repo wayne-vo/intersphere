@@ -359,7 +359,9 @@ export async function smartSearch(ctx: Ctx, query: string, page: number) {
  * find ranks higher. Videos are skipped.
  */
 const DOC_QUERIES = ["photo of a printed document page", "a shop receipt", "a letter on paper", "an invoice", "a filled out paper form", "screenshot of text"];
-const DOC_TOP = 40;
+const DOC_TOP = 30;
+/** One top-ranked hit, or the same photo found by several queries. Lower hits are guesses. */
+const DOC_MIN_SCORE = 30;
 
 export async function documentCandidates(ctx: Ctx) {
   const lists = await Promise.all(
@@ -382,7 +384,10 @@ export async function documentCandidates(ctx: Ctx) {
       else score.set(a.id, { a, s });
     });
   }
-  return [...score.values()].sort((x, y) => y.s - x.s).map((x) => toAsset(x.a));
+  return [...score.values()]
+    .filter((x) => x.s >= DOC_MIN_SCORE)
+    .sort((x, y) => y.s - x.s)
+    .map((x) => toAsset(x.a));
 }
 
 /** The picture as a file Paperless can read: the original for JPEG/PNG/TIFF/WebP/GIF/PDF, otherwise Immich's full-size JPEG. */
