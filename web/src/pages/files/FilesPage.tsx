@@ -206,7 +206,6 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
   const location = useLocation();
   // Info panel on the right: wide screens only, can be switched off.
   const wide = useMedia("(min-width: 1280px)");
-  const finePointer = useMedia("(pointer: fine)");
   const [panelPref, setPanelPref] = useStored<"1" | "0">("nexdesk.files.inspector", "1");
   const showPanel = desktop && wide && panelPref === "1";
 
@@ -480,7 +479,6 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
             onContextMenu={ctl.showContextMenu}
             selection={selection}
             onDropInto={dropInto}
-            clickSelects={showPanel && finePointer}
             sort={{
               key: sort,
               dir: Number(dir) as 1 | -1,

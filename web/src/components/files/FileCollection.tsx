@@ -35,8 +35,6 @@ interface Props {
   /** Drag and drop of items onto a folder (desktop). */
   onDropInto?: (paths: string[], target: FileEntry) => void;
   sort?: { key: SortKey; dir: 1 | -1; onSort: (key: SortKey) => void };
-  /** Finder-style: a plain click selects (shown in the info panel), a double click opens. Mouse only. */
-  clickSelects?: boolean;
 }
 
 /**
@@ -125,13 +123,8 @@ function useItem({ entry, p, desktop }: ItemProps) {
       sel.toggle(entry, { shift: e.shiftKey, meta: e.metaKey || e.ctrlKey });
       return;
     }
-    if (p.clickSelects && sel?.only) {
-      sel.only(entry);
-      return;
-    }
     p.onOpen(entry);
   };
-  const onDoubleClick = p.clickSelects ? () => p.onOpen(entry) : undefined;
 
   const dragProps = desktop && p.onDropInto
     ? {
@@ -175,7 +168,6 @@ function useItem({ entry, p, desktop }: ItemProps) {
     selected,
     over,
     onClick,
-    onDoubleClick,
     dragProps,
     touch: { onTouchStart: press.onTouchStart, onTouchMove: press.onTouchMove, onTouchEnd: press.onTouchEnd },
     onContextMenu: press.onContextMenu,
@@ -295,10 +287,10 @@ function FolderCard({ entry, p, desktop }: ItemProps) {
           checked={it.selected}
           onClick={it.toggle}
           label={t("files.select")}
-          className={cn("ml-3", desktop && !it.selected && (p.clickSelects || !p.selection?.selected.size) && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100")}
+          className={cn("ml-3", desktop && !it.selected && !p.selection?.selected.size && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100")}
         />
       )}
-      <button className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left active:scale-[0.99]" onClick={it.onClick} onDoubleClick={it.onDoubleClick} onContextMenu={it.onContextMenu} {...it.touch}>
+      <button className="flex min-w-0 flex-1 items-center gap-3 p-3 text-left active:scale-[0.99]" onClick={it.onClick} onContextMenu={it.onContextMenu} {...it.touch}>
         <FileIcon entry={entry} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1">
@@ -321,7 +313,7 @@ function GridItem({ entry, p, desktop }: ItemProps) {
   const showBox = !!p.selection && (desktop || p.selection.active);
   return (
     <div {...it.dragProps} data-path={entry.path} className="group relative min-w-0">
-      <button className="block w-full text-left" onClick={it.onClick} onDoubleClick={it.onDoubleClick} onContextMenu={it.onContextMenu} {...it.touch}>
+      <button className="block w-full text-left" onClick={it.onClick} onContextMenu={it.onContextMenu} {...it.touch}>
         <FileTile
           entry={entry}
           className={cn("transition group-hover:brightness-[1.03] group-active:scale-[0.98]", it.selected && "ring-[3px] ring-accent ring-offset-2 ring-offset-bg")}
@@ -341,7 +333,7 @@ function GridItem({ entry, p, desktop }: ItemProps) {
           label={t("files.select")}
           className={cn(
             "absolute top-2 left-2 shadow",
-            desktop && !it.selected && (p.clickSelects || !p.selection?.selected.size) && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
+            desktop && !it.selected && !p.selection?.selected.size && "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100",
           )}
         />
       )}
@@ -358,7 +350,7 @@ function ListItem({ entry, p, desktop, first }: ItemProps & { first: boolean }) 
   return (
     <div className={cn("flex items-center gap-1 pr-2 transition hover:bg-surface-2", !first && "border-t border-line", it.selected && "bg-accent-soft")}>
       {p.selection?.active && <Checkbox checked={it.selected} onClick={it.toggle} label={t("files.select")} className="ml-3" />}
-      <button className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 text-left" onClick={it.onClick} onDoubleClick={it.onDoubleClick} onContextMenu={it.onContextMenu} {...it.touch}>
+      <button className="flex min-w-0 flex-1 items-center gap-3 py-2.5 pl-3 text-left" onClick={it.onClick} onContextMenu={it.onContextMenu} {...it.touch}>
         <FileIcon entry={entry} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
@@ -442,7 +434,7 @@ function TableRow({ entry, p, first, table }: ItemProps & { first: boolean; tabl
       {...it.dragProps}
       {...it.touch}
       onClick={it.onClick}
-      onDoubleClick={it.onDoubleClick}
+     
       onContextMenu={it.onContextMenu}
       data-path={entry.path}
       style={{ gridTemplateColumns: table.template }}
