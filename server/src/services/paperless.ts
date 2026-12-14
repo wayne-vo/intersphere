@@ -3,8 +3,11 @@ import { call, callJson, ServiceError, type Target } from "./http.js";
 import type { PaperlessCreds } from "./connections.js";
 
 const S = "paperless";
-/** API version 5 is supported by every Paperless-ngx 2.x release. */
-const ACCEPT = "application/json; version=5";
+/**
+ * No pinned API version: newer Paperless-ngx releases reject old versions (HTTP 406),
+ * and the responses we use are compatible across versions (e.g. `created_date` vs `created`).
+ */
+const ACCEPT = "application/json";
 
 export function headers(creds: PaperlessCreds) {
   return { authorization: `Token ${creds.token}`, accept: ACCEPT };
