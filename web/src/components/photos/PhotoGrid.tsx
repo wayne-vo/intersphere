@@ -1,7 +1,11 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Heart, Play } from "lucide-react";
 import { formatDuration, placeholderUrl, thumb, type Asset } from "@/lib/photos";
 import { cn } from "@/components/ui";
+import { useFastScroll } from "@/lib/scrollSpeed";
+
+/** Assigned to an image that leaves the screen before it has loaded: WebKit then drops the request. */
+const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
 /**
  * `eager`: number of leading tiles loaded at once with high priority (the ones on screen
@@ -17,31 +21,48 @@ export function PhotoGrid({ assets, onOpen, className, eager = 0 }: { assets: As
   );
 }
 
-function Tile({ asset, onClick, eager }: { asset: Asset; onClick: () => void; eager: boolean }) {
+/**
+ * `defer`: the tile belongs to the virtual timeline – it only asks for its thumbnail once
+ * scrolling has calmed down, and cancels the request when it leaves the screen unfinished.
+ */
+export function Tile({ asset, onClick, eager = false, defer = false }: { asset: Asset; onClick: () => void; eager?: boolean; defer?: boolean }) {
+  const fast = useFastScroll();
+  const [want, setWant] = useState(!defer || eager || !fast);
   const [loaded, setLoaded] = useState(false);
+  useEffect(() => {
+    if (!want && !fast) setWant(true);
+  }, [want, fast]);
   const blur = placeholderUrl(asset.thumbhash);
+  const imgRef = useCallback((el: HTMLImageElement | null) => {
+    if (!el) return;
+    // Cached thumbnails are complete before React attaches onLoad.
+    if (el.complete && el.naturalWidth) setLoaded(true);
+    return () => {
+      if (!el.complete) el.src = BLANK;
+    };
+  }, []);
   return (
     <button
       onClick={onClick}
       className="group relative aspect-square overflow-hidden bg-surface-2 bg-cover bg-center sm:rounded-lg"
       style={blur && !loaded ? { backgroundImage: `url(${blur})` } : undefined}
     >
-      <img
-        src={thumb(asset.id)}
-        alt=""
-        loading={eager ? "eager" : "lazy"}
-        fetchPriority={eager ? "high" : "auto"}
-        decoding="async"
-        // Cached thumbnails are complete before React attaches onLoad.
-        ref={(el) => {
-          if (el?.complete && el.naturalWidth) setLoaded(true);
-        }}
-        onLoad={() => setLoaded(true)}
-        className={cn(
-          "absolute inset-0 size-full object-cover transition group-hover:scale-[1.03]",
-          loaded ? "opacity-100 duration-150" : "opacity-0 duration-0",
-        )}
-      />
+      {want && (
+        <img
+          ref={imgRef}
+          src={thumb(asset.id)}
+          alt=""
+          loading={eager || defer ? "eager" : "lazy"}
+          fetchPriority={eager ? "high" : "auto"}
+          decoding="async"
+          draggable={false}
+          onLoad={() => setLoaded(true)}
+          className={cn(
+            "absolute inset-0 size-full object-cover transition group-hover:scale-[1.03]",
+            loaded ? "opacity-100 duration-150" : "opacity-0 duration-0",
+          )}
+        />
+      )}
       {asset.type === "VIDEO" && (
         <span className="absolute top-1 right-1 flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur">
           <Play className="size-2.5 fill-white" />

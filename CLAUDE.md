@@ -18,6 +18,7 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
   - All UI strings go through `useT()` (`src/lib/i18n.ts`); add keys to both `de` and `en` (typecheck enforces this).
   - Mobile: floating tab bar. `md+`: sidebar (icon-only until `lg`).
   - Pages are lazy-loaded in `App.tsx`. Files logic lives in `components/files/useFileController.tsx` (open/viewer/menu/dialogs), shared by Files, Today and Search.
+  - Photo timeline (`components/photos/Timeline.tsx`) is virtual: exact month heights from bucket counts, only rows near the screen are rendered, month lists and thumbnails are held back while flinging (`lib/scrollSpeed.ts`, `Tile defer`), scrubber on the right. Do not go back to rendering whole months.
   - `PdfView` (pdf.js) is used for Nextcloud PDFs and Paperless previews. `lib/print.ts` renders pages to images and prints from the page (iframes are unreliable on iOS).
   - File entries with `drive` set belong to an external drive: use `fsBase(drive)`, `downloadUrl(path, inline, drive)`, `folderRoute(path, drive)`, `useFolder(path, enabled, drive)`. Cross-place moves are not supported (only “copy to Nextcloud”).
   - Sidebar shortcuts are `prefs.sidebar` (`lib/sidebar.ts`); drag payload `DRAG_ENTRIES` carries path/name/type/drive. `components/SidebarPlaces.tsx` handles pin, reorder, move-onto-shortcut.

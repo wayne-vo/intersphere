@@ -5,11 +5,12 @@ import { ChevronLeft, Clock, Heart, Images, Sparkles, UserRound, X } from "lucid
 import { useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
-import { bucketKey, personThumb, thumb, useAlbum, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
+import { bucketKey, personThumb, thumb, useAlbum, useAlbums, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
 import { serviceColor } from "@/components/ServiceIcon";
 import { Card, Notice, Spinner, cn } from "@/components/ui";
 import { GridSkeleton, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
+import { Timeline as TimelineView } from "@/components/photos/Timeline";
 import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 
@@ -131,41 +132,10 @@ function Timeline() {
   };
 
   return (
-    <div className="space-y-6">
-      {buckets.data.map((b, i) => (
-        <Month key={b.bucket} bucket={b.bucket} count={b.count} first={i < 2} eager={i === 0} onOpen={(i) => open(b.bucket, i)} />
-      ))}
+    <>
+      <TimelineView buckets={buckets.data} onOpen={open} />
       {viewer && <PhotoViewer assets={viewer.list} index={viewer.index} onIndex={(index) => setViewer({ ...viewer, index })} onClose={() => setViewer(null)} />}
-    </div>
-  );
-}
-
-function Month({ bucket, count, onOpen, first, eager }: { bucket: string; count: number; onOpen: (i: number) => void; first: boolean; eager: boolean }) {
-  const { t, locale } = useT();
-  const ref = useRef<HTMLDivElement>(null);
-  // The newest months load straight away instead of waiting for the observer.
-  const [visible, setVisible] = useState(first);
-  const q = useBucket(bucket, visible);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && setVisible(true), { rootMargin: "1200px 0px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-
-  const date = new Date(bucket);
-  const label = date.toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" });
-
-  return (
-    <section ref={ref}>
-      <div className="sticky top-0 z-10 -mb-px flex items-baseline justify-between bg-gradient-to-b from-bg via-bg/90 to-transparent px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-1">
-        <h2 className="font-display text-[19px] font-bold tracking-tight">{label}</h2>
-        <span className="text-[12.5px] text-subtle">{t("photos.items", { n: formatNumber(count, locale) })}</span>
-      </div>
-      {q.data ? <PhotoGrid assets={q.data} onOpen={onOpen} eager={eager ? 30 : 0} /> : <GridSkeleton count={Math.min(count, 24)} />}
-    </section>
+    </>
   );
 }
 
