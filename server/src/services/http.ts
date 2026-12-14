@@ -9,7 +9,9 @@ export type ServiceErrorCode =
   | "forbidden"
   | "not_found"
   | "bad_response"
-  | "timeout";
+  | "timeout"
+  | "conflict"
+  | "invalid";
 
 export class ServiceError extends Error {
   constructor(

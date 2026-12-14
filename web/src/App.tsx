@@ -8,6 +8,8 @@ import { Button, Spinner } from "@/components/ui";
 import { LoginPage, SetupPage } from "@/pages/Auth";
 import { TodayPage } from "@/pages/Today";
 import { ComingSoonPage } from "@/pages/ComingSoon";
+import { FilesPage } from "@/pages/files/FilesPage";
+import { UploadProvider } from "@/components/files/Uploads";
 import { SettingsIndex, SettingsLayout } from "@/pages/settings/Layout";
 import { AboutPage, AppearancePage, ProfilePage, SecurityPage } from "@/pages/settings/Account";
 import { ConnectionsPage } from "@/pages/settings/Connections";
@@ -43,10 +45,11 @@ export function App() {
     content = <LoginPage />;
   } else {
     content = (
+      <UploadProvider>
       <Routes>
         <Route element={<Shell />}>
           <Route index element={<TodayPage />} />
-          <Route path="files/*" element={<ComingSoonPage service="nextcloud" />} />
+          <Route path="files/*" element={<FilesPage />} />
           <Route path="documents/*" element={<ComingSoonPage service="paperless" />} />
           <Route path="photos/*" element={<ComingSoonPage service="immich" />} />
           <Route path="settings" element={<SettingsLayout />}>
@@ -62,6 +65,7 @@ export function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
+      </UploadProvider>
     );
   }
 

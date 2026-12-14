@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.19.19",
+    "fast-xml-parser": "^5.12.1",
     "hono": "^4.13.27",
     "undici": "^7.30.5",
     "zod": "^4.6.7"

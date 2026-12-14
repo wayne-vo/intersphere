@@ -15,6 +15,7 @@ import { meRoutes } from "./routes/me.js";
 import { adminRoutes } from "./routes/admin.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { dashboardRoutes } from "./routes/dashboard.js";
+import { fileRoutes } from "./routes/files.js";
 
 const app = new Hono<AppEnv>();
 
@@ -37,7 +38,8 @@ const api = new Hono<AppEnv>()
   .route("/me", meRoutes)
   .route("/admin", adminRoutes)
   .route("/connections", connectionRoutes)
-  .route("/dashboard", dashboardRoutes);
+  .route("/dashboard", dashboardRoutes)
+  .route("/files", fileRoutes);
 
 api.notFound((c) => c.json({ error: "not_found" }, 404));
 
@@ -50,7 +52,8 @@ app.onError((err, c) => {
   }
   if (err instanceof ServiceError) {
     // Upstream problems are reported as 502 so the client never confuses them with its own session.
-    return c.json({ error: err.code, service: err.service, detail: err.message }, 502);
+    const status = err.code === "conflict" ? 409 : err.code === "invalid" ? 400 : 502;
+    return c.json({ error: err.code, service: err.service, detail: err.message }, status);
   }
   if (err instanceof SyntaxError) return c.json({ error: "invalid_json" }, 400);
   console.error("[nexdesk]", err);
