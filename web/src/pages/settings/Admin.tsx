@@ -13,7 +13,7 @@ type Form = {
   nextcloud: Required<ServiceConfig>;
   paperless: Required<ServiceConfig>;
   immich: Required<ServiceConfig>;
-  office: Required<ServiceConfig> & { jwtHeader: string; jwtSecret: string; hasSecret: boolean };
+  office: Required<ServiceConfig> & { jwtHeader: string; jwtSecret: string; hasSecret: boolean; nexdeskUrl: string };
 };
 
 function toForm(s: Services): Form {
@@ -23,7 +23,7 @@ function toForm(s: Services): Form {
     nextcloud: base(s.nextcloud),
     paperless: base(s.paperless),
     immich: base(s.immich),
-    office: { ...base(o), jwtHeader: o.jwtHeader ?? "Authorization", jwtSecret: "", hasSecret: o.hasSecret ?? false },
+    office: { ...base(o), jwtHeader: o.jwtHeader ?? "Authorization", jwtSecret: "", hasSecret: o.hasSecret ?? false, nexdeskUrl: o.nexdeskUrl ?? "" },
   };
 }
 
@@ -89,7 +89,11 @@ export function ServicesPage() {
             <Field label={t("services.jwtHeader")}>
               {(id) => <Input id={id} value={form.office.jwtHeader} onChange={(e) => set("office", { jwtHeader: e.target.value })} />}
             </Field>
-            <Notice>{t("services.officeNote")}</Notice>
+            <Field label={t("services.nexdeskUrl")} optional={t("common.optional")} hint={t("services.nexdeskUrlHint")}>
+              {(id) => (
+                <Input id={id} type="url" inputMode="url" placeholder="https://" value={form.office.nexdeskUrl} onChange={(e) => set("office", { nexdeskUrl: e.target.value })} />
+              )}
+            </Field>
           </>
         }
       />

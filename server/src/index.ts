@@ -16,6 +16,7 @@ import { adminRoutes } from "./routes/admin.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { dashboardRoutes } from "./routes/dashboard.js";
 import { fileRoutes } from "./routes/files.js";
+import { officeRoutes } from "./routes/office.js";
 
 const app = new Hono<AppEnv>();
 
@@ -39,7 +40,8 @@ const api = new Hono<AppEnv>()
   .route("/admin", adminRoutes)
   .route("/connections", connectionRoutes)
   .route("/dashboard", dashboardRoutes)
-  .route("/files", fileRoutes);
+  .route("/files", fileRoutes)
+  .route("/office", officeRoutes);
 
 api.notFound((c) => c.json({ error: "not_found" }, 404));
 

@@ -14,6 +14,7 @@ type Dialog =
   | { kind: "move"; entry: FileEntry; mode: "move" | "copy" }
   | { kind: "share"; entry: FileEntry }
   | { kind: "mkdir"; dir: string }
+  | { kind: "newdoc"; dir: string; type: "docx" | "xlsx" | "pptx" }
   | null;
 
 /**
@@ -40,20 +41,21 @@ export function useFileController() {
 
   const openOffice = useCallback(
     (e: FileEntry) => {
-      // Stage 3 replaces this with the embedded Euro-Office editor.
+      if (services.office.enabled) return navigate(`/office?path=${encodeURIComponent(e.path)}`);
       if (e.fileId && services.nextcloud.url) window.open(`${services.nextcloud.url}/f/${e.fileId}`, "_blank", "noopener");
     },
-    [services.nextcloud.url],
+    [services.office.enabled, services.nextcloud.url, navigate],
   );
 
   const open = useCallback(
     (e: FileEntry, siblings?: FileEntry[]) => {
       if (e.type === "dir") return navigate(folderRoute(e.path));
+      if (OFFICE_KINDS.includes(fileKind(e)) && services.office.enabled) return openOffice(e);
       const list = (siblings ?? [e]).filter((s) => s.type === "file");
       const index = Math.max(0, list.findIndex((s) => s.path === e.path));
       setViewer({ items: list, index });
     },
-    [navigate],
+    [navigate, openOffice, services.office.enabled],
   );
 
   const toggleFavorite = useCallback(
@@ -168,6 +170,19 @@ export function useFileController() {
           }}
         />
       )}
+      {dialog?.kind === "newdoc" && (
+        <NameDialog
+          title={t(`office.new.${dialog.type}`)}
+          initial={t(`office.defaultName.${dialog.type}`)}
+          submitLabel={t("files.create")}
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            const entry = await api<FileEntry>("/office/new", { body: { dir: dialog.dir, name, type: dialog.type } });
+            refresh(dialog.dir);
+            openOffice(entry);
+          }}
+        />
+      )}
       {dialog?.kind === "move" && (
         <MoveDialog
           entries={[dialog.entry]}
@@ -199,6 +214,8 @@ export function useFileController() {
     openOffice,
     showMenu: (entry: FileEntry) => setDialog({ kind: "menu", entry }),
     newFolder: (dir: string) => setDialog({ kind: "mkdir", dir }),
+    newDocument: (dir: string, type: "docx" | "xlsx" | "pptx") => setDialog({ kind: "newdoc", dir, type }),
+    officeEnabled: services.office.enabled,
     share: (entry: FileEntry) => setDialog({ kind: "share", entry }),
     elements,
   };
