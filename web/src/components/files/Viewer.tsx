@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Info, Link2, Star, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Info, Link2, SlidersHorizontal, Star, X } from "lucide-react";
 import { downloadUrl, fileKind, OFFICE_KINDS, previewUrl, type FileEntry } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -12,6 +12,7 @@ import { Button, Spinner, cn } from "@/components/ui";
 import { PrintButton } from "@/components/PrintButton";
 import { printKindOf } from "@/lib/print";
 import { FileTile } from "./FileThumb";
+import { isEditableImage, isEditorOpen } from "@/lib/editSave";
 
 export interface ViewerActions {
   onShare?: (e: FileEntry) => void;
@@ -19,6 +20,8 @@ export interface ViewerActions {
   onDetails?: (e: FileEntry) => void;
   /** Opens an office document (editor or Nextcloud). */
   onOpenOffice?: (e: FileEntry) => void;
+  /** Opens the image editor. */
+  onEdit?: (e: FileEntry) => void;
   nextcloudUrl?: string;
 }
 
@@ -50,6 +53,7 @@ export function Viewer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isEditorOpen()) return;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft") prev();
       else if (e.key === "ArrowRight") next();
@@ -109,6 +113,11 @@ export function Viewer({
             <Star className={cn("size-5", entry.favorite && "fill-amber-400 text-amber-400")} />
           </button>
         )}
+        {actions.onEdit && isEditableImage(entry) && (
+          <button onClick={() => actions.onEdit!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("editor.edit")} title={t("editor.edit")}>
+            <SlidersHorizontal className="size-5" />
+          </button>
+        )}
         {actions.onShare && !entry.drive && (
           <button onClick={() => actions.onShare!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("share.link")} title={t("share.link")}>
             <Link2 className="size-5" />
@@ -127,7 +136,7 @@ export function Viewer({
 
       {/* Content */}
       <div className="relative flex min-h-0 flex-1 items-center justify-center" onClick={() => swipeable && setChrome((c) => !c)}>
-        <Content key={entry.path} entry={entry} actions={actions} onTap={() => setChrome((c) => !c)} />
+        <Content key={`${entry.path}:${entry.etag}`} entry={entry} actions={actions} onTap={() => setChrome((c) => !c)} />
         {items.length > 1 && swipeable && (
           <>
             {index > 0 && (
@@ -206,10 +215,10 @@ const WEB_IMAGES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image
 function ImageView({ entry, onTap }: { entry: FileEntry; onTap: () => void }) {
   // Large server-side preview first (fast, converts HEIC etc.), the original as fallback.
   const preview = entry.hasPreview ? previewUrl(entry, 2048, false) : null;
-  const [src, setSrc] = useState(preview ?? downloadUrl(entry.path, true, entry.drive));
+  const original = `${downloadUrl(entry.path, true, entry.drive)}&v=${encodeURIComponent(entry.etag)}`;
+  const [src, setSrc] = useState(preview ?? original);
   const [loaded, setLoaded] = useState(false);
   const [sharp, setSharp] = useState(false);
-  const original = downloadUrl(entry.path, true, entry.drive);
   // Zoomed in on a preview: load the full-resolution original on top (once).
   const wantSharp = sharp && src !== original && WEB_IMAGES.includes(entry.mime);
   return (
@@ -220,7 +229,7 @@ function ImageView({ entry, onTap }: { entry: FileEntry; onTap: () => void }) {
         src={src}
         alt={entry.name}
         onLoad={() => setLoaded(true)}
-        onError={() => src !== downloadUrl(entry.path, true, entry.drive) && setSrc(downloadUrl(entry.path, true, entry.drive))}
+        onError={() => src !== original && setSrc(original)}
         className={cn("max-h-full max-w-full object-contain transition-opacity select-none", loaded ? "opacity-100" : "opacity-0")}
         draggable={false}
       />
