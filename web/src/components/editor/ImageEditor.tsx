@@ -1,0 +1,1132 @@
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import {
+  ArrowUpRight,
+  Blend,
+  Circle,
+  CircleDot,
+  CloudSun,
+  Contrast,
+  Crop,
+  Droplet,
+  Eye,
+  FlipHorizontal2,
+  Focus,
+  Grid3x3,
+  Highlighter,
+  Lightbulb,
+  Moon,
+  MousePointer2,
+  Palette,
+  Pen,
+  Pipette,
+  Redo2,
+  RotateCcw,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  SquarePen,
+  Sun,
+  Thermometer,
+  Trash2,
+  Triangle,
+  Type,
+  Undo2,
+  WandSparkles,
+} from "lucide-react";
+import { useT, type MessageKey } from "@/lib/i18n";
+import { download, needsShareSheet, shareFiles } from "@/lib/download";
+import { Spinner, cn } from "@/components/ui";
+import { useIsDesktop } from "@/components/files/FileCollection";
+import { editedName, editedType, editorOpened, type SaveOption } from "@/lib/editSave";
+import {
+  ADJUST_GROUPS,
+  ADJUST_KEYS,
+  Adjuster,
+  EMPTY_EDIT,
+  FILTER_IDS,
+  NO_ADJUST,
+  adjustMin,
+  autoAdjust,
+  canvasOf,
+  canvasToBlob,
+  drawGeometry,
+  drawObj,
+  flipH,
+  frameSize,
+  geoMatrix,
+  hitObj,
+  isNeutral,
+  isUnchanged,
+  mapObj,
+  matScale,
+  moveObj,
+  objBounds,
+  outSize,
+  renderFinal,
+  rotateLeft,
+  transformPt,
+  transplantExif,
+  visualAngle,
+  withVisualAngle,
+  workingScale,
+  type AdjustKey,
+  type EditState,
+  type FilterId,
+  type Obj,
+  type Pt,
+  type Rect,
+} from "@/lib/imageEdit";
+
+type Mode = "adjust" | "filters" | "crop" | "markup";
+type Tool = "pen" | "marker" | "arrow" | "rect" | "ellipse" | "text" | "pixel" | "select";
+
+const COLORS = ["#ffffff", "#111111", "#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#007aff", "#af52de"];
+const TOOLS: { id: Tool; icon: ReactNode }[] = [
+  { id: "pen", icon: <Pen /> },
+  { id: "marker", icon: <Highlighter /> },
+  { id: "arrow", icon: <ArrowUpRight /> },
+  { id: "rect", icon: <Square /> },
+  { id: "ellipse", icon: <Circle /> },
+  { id: "text", icon: <Type /> },
+  { id: "pixel", icon: <Grid3x3 /> },
+  { id: "select", icon: <MousePointer2 /> },
+];
+const ADJUST_ICONS: Record<AdjustKey, ReactNode> = {
+  exposure: <Sun />,
+  brilliance: <Sparkles />,
+  highlights: <CloudSun />,
+  shadows: <Moon />,
+  brightness: <Lightbulb />,
+  contrast: <Contrast />,
+  blackpoint: <CircleDot />,
+  saturation: <Droplet />,
+  vibrance: <Palette />,
+  warmth: <Thermometer />,
+  tint: <Pipette />,
+  sharpness: <Triangle />,
+  definition: <Focus />,
+  vignette: <Circle />,
+};
+const RATIOS: { id: string; r: number | "orig" | null }[] = [
+  { id: "free", r: null },
+  { id: "orig", r: "orig" },
+  { id: "1:1", r: 1 },
+  { id: "4:3", r: 4 / 3 },
+  { id: "3:4", r: 3 / 4 },
+  { id: "16:9", r: 16 / 9 },
+  { id: "9:16", r: 9 / 16 },
+];
+let nextId = 1;
+
+
+interface Loaded {
+  src: HTMLCanvasElement;
+  bytes: ArrayBuffer | null;
+  mime: string;
+  natural: { w: number; h: number };
+}
+
+async function loadPicture(urls: string[], mime: string, maxTexture: number): Promise<Loaded> {
+  let lastErr: unknown = null;
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { credentials: "same-origin" });
+      if (!res.ok) throw new Error(String(res.status));
+      const blob = await res.blob();
+      const objUrl = URL.createObjectURL(blob);
+      try {
+        const img = new Image();
+        img.decoding = "async";
+        img.src = objUrl;
+        await img.decode();
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (!w || !h) throw new Error("empty");
+        const s = workingScale(w, h, maxTexture);
+        const c = canvasOf(w * s, h * s);
+        const ctx = c.getContext("2d")!;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        const type = blob.type || mime;
+        // Only the real original carries the camera data worth keeping.
+        const bytes = url === urls[0] && /jpe?g/.test(type) ? await blob.arrayBuffer() : null;
+        return { src: c, bytes, mime: url === urls[0] ? mime : type, natural: { w, h } };
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr ?? new Error("load");
+}
+
+export default function ImageEditor({
+  urls,
+  name,
+  mime,
+  options,
+  onSave,
+  onClose,
+}: {
+  /** The original first, then fallbacks (e.g. a server-side JPEG for HEIC). */
+  urls: string[];
+  name: string;
+  mime: string;
+  options: SaveOption[];
+  /** Must throw on failure; the editor closes when it resolves. */
+  onSave: (key: string, file: File) => Promise<void>;
+  onClose: () => void;
+}) {
+  const { t } = useT();
+  const desktop = useIsDesktop();
+  const adjuster = useMemo(() => new Adjuster(), []);
+  const [pic, setPic] = useState<Loaded | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [st, setSt] = useState<EditState>(EMPTY_EDIT);
+  const [past, setPast] = useState<EditState[]>([]);
+  const [future, setFuture] = useState<EditState[]>([]);
+  const [mode, setMode] = useState<Mode>("adjust");
+  const [tool, setTool] = useState<Tool>("pen");
+  const [color, setColor] = useState("#ff3b30");
+  const [size, setSize] = useState(4);
+  const [draft, setDraft] = useState<Obj | null>(null);
+  const [sel, setSel] = useState<number | null>(null);
+  const [drag, setDrag] = useState<Pt | null>(null);
+  const [ratio, setRatio] = useState<string>("free");
+  const [textIn, setTextIn] = useState<{ disp: Pt; screen: Pt; value: string; editId?: number } | null>(null);
+  const [compare, setCompare] = useState(false);
+  const [focusKey, setFocusKey] = useState<AdjustKey>("exposure");
+  const [saving, setSaving] = useState<string | null>(null);
+  const [saveMenu, setSaveMenu] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [box, setBox] = useState({ w: 0, h: 0 });
+  const stage = useRef<HTMLDivElement>(null);
+  const view = useRef<HTMLCanvasElement>(null);
+  const geoC = useRef<HTMLCanvasElement>(canvasOf(1, 1));
+  const geoKey = useRef("");
+  const geoVersion = useRef(0);
+  const ptr = useRef<{ start: Pt; id?: number } | null>(null);
+
+  // History: `base` is the last committed state; live changes (sliders, dragging) only touch `st`.
+  const stRef = useRef(st);
+  stRef.current = st;
+  const base = useRef<EditState>(EMPTY_EDIT);
+  const live = (next: EditState) => {
+    stRef.current = next;
+    setSt(next);
+  };
+  const commit = (next: EditState = stRef.current) => {
+    live(next);
+    if (next === base.current) return;
+    const prev = base.current;
+    base.current = next;
+    setPast((p) => [...p.slice(-49), prev]);
+    setFuture([]);
+  };
+  const undo = () => {
+    if (!past.length) return;
+    const prev = past[past.length - 1];
+    setFuture((f) => [base.current, ...f]);
+    setPast((p) => p.slice(0, -1));
+    base.current = prev;
+    live(prev);
+    setSel(null);
+  };
+  const redo = () => {
+    if (!future.length) return;
+    const next = future[0];
+    setPast((p) => [...p, base.current]);
+    setFuture((f) => f.slice(1));
+    base.current = next;
+    live(next);
+    setSel(null);
+  };
+
+  useEffect(() => {
+    let alive = true;
+    loadPicture(urls, mime, adjuster.maxSize)
+      .then((p) => alive && setPic(p))
+      .catch(() => alive && setLoadError(true));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    editorOpened(1);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      editorOpened(-1);
+      document.body.style.overflow = prev;
+    };
+  }, []);
+
+  // Free the GPU context when the editor closes.
+  useEffect(() => () => void adjuster.gl?.getExtension("WEBGL_lose_context")?.loseContext(), [adjuster]);
+
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const fit = () => setBox({ w: el.clientWidth, h: el.clientHeight });
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [pic]);
+
+  // ---- Layout of the picture on screen ----
+  const srcW = pic?.src.width ?? 1;
+  const srcH = pic?.src.height ?? 1;
+  const cropping = mode === "crop";
+  const withCrop = !cropping;
+  const out = outSize(srcW, srcH, st.geo, withCrop);
+  const pad = cropping ? 36 : 12;
+  const cssScale = Math.max(0.01, Math.min((box.w - pad * 2) / out.w, (box.h - pad * 2) / out.h));
+  const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 3) : 1;
+  const pv = Math.min(1, cssScale * dpr);
+  const M = useMemo(() => geoMatrix(srcW, srcH, st.geo, withCrop, pv), [srcW, srcH, st.geo, withCrop, pv]);
+  const Minv = useMemo(() => M.inverse(), [M]);
+  const k = matScale(M);
+  const dispW = Math.max(1, Math.round(out.w * pv));
+  const dispH = Math.max(1, Math.round(out.h * pv));
+  const unit = Math.max(dispW, dispH) / 500;
+  const strokeW = size * unit * 1.3;
+  const fontSize = size * unit * 5 + unit * 8;
+
+  // ---- Drawing ----
+  useEffect(() => {
+    const c = view.current;
+    if (!c || !pic || !box.w) return;
+    const key = `${JSON.stringify(st.geo)}|${withCrop}|${pv}`;
+    if (key !== geoKey.current) {
+      drawGeometry(geoC.current, pic.src, st.geo, withCrop, pv);
+      geoKey.current = key;
+      geoVersion.current++;
+    }
+    const g = geoC.current;
+    const adjusted = compare || isNeutral(st.look) ? g : adjuster.render(g, st.look, String(geoVersion.current));
+    if (c.width !== g.width) c.width = g.width;
+    if (c.height !== g.height) c.height = g.height;
+    const ctx = c.getContext("2d")!;
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.drawImage(adjusted, 0, 0);
+    if (compare) return;
+    const objs = st.objs.map((o) => (drag && o.id === sel ? moveObj(o, drag, M, Minv) : o));
+    for (const o of objs) if (o.id !== textIn?.editId) drawObj(ctx, mapObj(o, M, k), adjusted, c.width, c.height);
+    if (draft) drawObj(ctx, mapObj(draft, M, k), adjusted, c.width, c.height);
+    const s = objs.find((o) => o.id === sel);
+    if (s && mode === "markup" && tool === "select") {
+      const r = objBounds(mapObj(s, M, k), ctx);
+      const p = unit * 4;
+      ctx.save();
+      ctx.setLineDash([unit * 5, unit * 4]);
+      ctx.lineWidth = Math.max(1, unit * 1.2);
+      ctx.strokeStyle = "#fff";
+      ctx.shadowColor = "rgba(0,0,0,.6)";
+      ctx.shadowBlur = unit * 2;
+      ctx.strokeRect(r.x - p, r.y - p, r.w + p * 2, r.h + p * 2);
+      ctx.restore();
+    }
+  });
+
+  // ---- Pointer helpers ----
+  const toDisp = (e: { clientX: number; clientY: number }): Pt => {
+    const r = view.current!.getBoundingClientRect();
+    return { x: ((e.clientX - r.left) / r.width) * dispW, y: ((e.clientY - r.top) / r.height) * dispH };
+  };
+  const toSrc = (p: Pt) => transformPt(Minv, p);
+  const dispObjs = () => {
+    const ctx = view.current!.getContext("2d")!;
+    return { ctx, list: st.objs.map((o) => ({ o, d: mapObj(o, M, k) })) };
+  };
+
+  const textRef = useRef(textIn);
+  textRef.current = textIn;
+  const openText = (disp: Pt, e: { clientX: number; clientY: number }, existing?: Obj & { t: "text" }) => {
+    const sr = stage.current!.getBoundingClientRect();
+    setTextIn({ disp, screen: { x: e.clientX - sr.left, y: e.clientY - sr.top }, value: existing?.text ?? "", editId: existing?.id });
+    if (existing) setColor(existing.color);
+  };
+  const closeText = () => {
+    const ti = textRef.current;
+    if (!ti) return;
+    textRef.current = null;
+    setTextIn(null);
+    const s = stRef.current;
+    const v = ti.value.trim();
+    const old = s.objs.find((o) => o.id === ti.editId) as (Obj & { t: "text" }) | undefined;
+    if (old) commit({ ...s, objs: v ? s.objs.map((o) => (o.id === old.id ? { ...old, text: v, color } : o)) : s.objs.filter((o) => o.id !== old.id) });
+    else if (v) commit({ ...s, objs: [...s.objs, { id: nextId++, t: "text", p: toSrc(ti.disp), text: v, color, size: fontSize / k }] });
+  };
+
+  const down = (e: React.PointerEvent) => {
+    if (!pic) return;
+    if (mode === "adjust" || mode === "filters") {
+      // Hold on the picture to compare with the original.
+      if (!isNeutral(st.look)) setCompare(true);
+      return;
+    }
+    if (mode !== "markup") return;
+    if (textIn) {
+      e.preventDefault();
+      closeText();
+      return;
+    }
+    const p = toDisp(e);
+    if (tool !== "text") (e.target as Element).setPointerCapture(e.pointerId);
+    ptr.current = { start: p };
+    if (tool === "select") {
+      const { ctx, list } = dispObjs();
+      const hit = [...list].reverse().find((x) => hitObj(x.d, p, unit * 8, ctx));
+      setSel(hit?.o.id ?? null);
+      if (hit) {
+        ptr.current.id = hit.o.id;
+        setDrag({ x: 0, y: 0 });
+      }
+      return;
+    }
+    if (tool === "text") {
+      e.preventDefault();
+      const { ctx, list } = dispObjs();
+      const hit = [...list].reverse().find((x) => x.o.t === "text" && hitObj(x.d, p, unit * 4, ctx));
+      if (hit && hit.d.t === "text") openText(hit.d.p, e, hit.o as Obj & { t: "text" });
+      else openText(p, e);
+      ptr.current = null;
+      return;
+    }
+    const sp = toSrc(p);
+    const w = strokeW / k;
+    if (tool === "pen" || tool === "marker") setDraft({ id: nextId++, t: tool, pts: [sp], color, w });
+    else setDraft({ id: nextId++, t: tool, a: sp, b: sp, color, w });
+  };
+  const moveP = (e: React.PointerEvent) => {
+    const s = ptr.current;
+    if (!s || mode !== "markup") return;
+    const p = toDisp(e);
+    if (tool === "select") {
+      if (s.id != null) setDrag({ x: p.x - s.start.x, y: p.y - s.start.y });
+      return;
+    }
+    setDraft((d) => {
+      if (!d) return d;
+      const sp = toSrc(p);
+      if ("pts" in d) {
+        const last = transformPt(M, d.pts[d.pts.length - 1]);
+        return Math.hypot(p.x - last.x, p.y - last.y) < unit * 0.8 ? d : { ...d, pts: [...d.pts, sp] };
+      }
+      if (d.t === "text") return d;
+      let b = sp;
+      if (e.shiftKey && (d.t === "rect" || d.t === "ellipse")) {
+        const a = transformPt(M, d.a);
+        const q = Math.max(Math.abs(p.x - a.x), Math.abs(p.y - a.y));
+        b = toSrc({ x: a.x + Math.sign(p.x - a.x) * q, y: a.y + Math.sign(p.y - a.y) * q });
+      }
+      return { ...d, b };
+    });
+  };
+  const up = () => {
+    setCompare(false);
+    const s = ptr.current;
+    ptr.current = null;
+    if (!s || mode !== "markup") return;
+    const cur = stRef.current;
+    if (tool === "select") {
+      if (s.id != null && drag && (Math.abs(drag.x) > 0.5 || Math.abs(drag.y) > 0.5))
+        commit({ ...cur, objs: cur.objs.map((o) => (o.id === s.id ? moveObj(o, drag, M, Minv) : o)) });
+      setDrag(null);
+      return;
+    }
+    if (draft) {
+      let tiny = false;
+      if ("a" in draft) {
+        const a = transformPt(M, draft.a);
+        const b = transformPt(M, draft.b);
+        tiny = Math.hypot(b.x - a.x, b.y - a.y) < unit * 4;
+      }
+      if (!tiny) commit({ ...cur, objs: [...cur.objs, draft] });
+      setDraft(null);
+    }
+  };
+
+  const pickColor = (c: string) => {
+    setColor(c);
+    if (tool === "select" && sel != null) commit({ ...st, objs: st.objs.map((o) => (o.id === sel && o.t !== "pixel" ? { ...o, color: c } : o)) });
+  };
+  const delSel = () => {
+    if (sel == null) return;
+    commit({ ...st, objs: st.objs.filter((o) => o.id !== sel) });
+    setSel(null);
+  };
+
+  // ---- Crop ----
+  const frame = frameSize(srcW, srcH, st.geo.rot);
+  const cropRect: Rect = st.geo.crop ?? { x: 0, y: 0, w: frame.w, h: frame.h };
+  const ratioValue = (id: string) => {
+    const r = RATIOS.find((x) => x.id === id)?.r ?? null;
+    return r === "orig" ? srcW / srcH : r;
+  };
+  const fitRatio = (r: number | null): Rect | null => {
+    if (!r) return null;
+    let w = frame.w;
+    let h = w / r;
+    if (h > frame.h) {
+      h = frame.h;
+      w = h * r;
+    }
+    return { x: (frame.w - w) / 2, y: (frame.h - h) / 2, w, h };
+  };
+  const setCrop = (c: Rect | null, done = false) => {
+    const full = !c || (c.x < 1 && c.y < 1 && c.w > frame.w - 2 && c.h > frame.h - 2);
+    const next = { ...stRef.current, geo: { ...stRef.current.geo, crop: full ? null : c } };
+    if (done) commit(next);
+    else live(next);
+  };
+  const cropDrag = (m: "move" | "nw" | "ne" | "sw" | "se") => (e: React.PointerEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const r = view.current!.getBoundingClientRect();
+    const toFrame = (ev: { clientX: number; clientY: number }) => ({ x: ((ev.clientX - r.left) / r.width) * frame.w, y: ((ev.clientY - r.top) / r.height) * frame.h });
+    const start = toFrame(e);
+    const c0 = { ...cropRect };
+    const min = Math.max(frame.w, frame.h) * 0.06;
+    const rv = ratioValue(ratio);
+    const W = frame.w;
+    const H = frame.h;
+    const onMove = (ev: PointerEvent) => {
+      const p = toFrame(ev);
+      const dx = p.x - start.x;
+      const dy = p.y - start.y;
+      if (m === "move") return setCrop({ ...c0, x: Math.max(0, Math.min(W - c0.w, c0.x + dx)), y: Math.max(0, Math.min(H - c0.h, c0.y + dy)) });
+      let x1 = c0.x;
+      let y1 = c0.y;
+      let x2 = c0.x + c0.w;
+      let y2 = c0.y + c0.h;
+      if (m.includes("w")) x1 = Math.min(x2 - min, Math.max(0, c0.x + dx));
+      else x2 = Math.max(x1 + min, Math.min(W, c0.x + c0.w + dx));
+      if (m.includes("n")) y1 = Math.min(y2 - min, Math.max(0, c0.y + dy));
+      else y2 = Math.max(y1 + min, Math.min(H, c0.y + c0.h + dy));
+      if (rv) {
+        let w = x2 - x1;
+        let h = w / rv;
+        const maxH = m.includes("n") ? c0.y + c0.h : H - c0.y;
+        if (h > maxH) {
+          h = maxH;
+          w = h * rv;
+        }
+        if (m.includes("w")) x1 = x2 - w;
+        else x2 = x1 + w;
+        if (m.includes("n")) y1 = y2 - h;
+        else y2 = y1 + h;
+      }
+      setCrop({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 });
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      commit();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  };
+
+  const chooseMode = (m: Mode) => {
+    if (textIn) closeText();
+    setSel(null);
+    setMode(m);
+  };
+
+  // ---- Adjustments ----
+  const setAdjust = (key: AdjustKey, v: number) => live({ ...stRef.current, look: { ...stRef.current.look, adjust: { ...stRef.current.look.adjust, [key]: v } } });
+  // "Auto" is on while the sliders still hold exactly the automatic values.
+  const autoVals = useRef<typeof NO_ADJUST | null>(null);
+  const autoOn = !!autoVals.current && ADJUST_KEYS.every((k) => st.look.adjust[k] === autoVals.current![k]) && ADJUST_KEYS.some((k) => st.look.adjust[k]);
+  const toggleAuto = () => {
+    if (!pic) return;
+    if (!autoOn) autoVals.current = autoAdjust(drawGeometry(canvasOf(1, 1), pic.src, st.geo, true, Math.min(1, 400 / Math.max(srcW, srcH))));
+    commit({ ...st, look: { ...st.look, adjust: autoOn ? NO_ADJUST : autoVals.current! } });
+  };
+
+  // Filter previews: small renders of the current picture with each look.
+  const thumbs = useMemo(() => {
+    if (mode !== "filters" || !pic) return null;
+    const small = drawGeometry(canvasOf(1, 1), pic.src, st.geo, true, Math.min(1, 160 / Math.max(out.w, out.h)));
+    const a = new Adjuster();
+    const res = Object.fromEntries(
+      FILTER_IDS.map((f) => [f, a.ok ? a.render(small, { adjust: st.look.adjust, filter: f, filterAmount: 100 }, f).toDataURL("image/jpeg", 0.8) : small.toDataURL()]),
+    ) as Record<FilterId, string>;
+    a.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return res;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, pic, st.geo, st.look.adjust]);
+
+  // ---- Finish ----
+  const changed = !isUnchanged(st);
+  const buildFile = async (): Promise<File> => {
+    if (!pic) throw new Error("not loaded");
+    const exporter = new Adjuster();
+    try {
+      const canvas = renderFinal(pic.src, stRef.current, exporter);
+      const type = editedType(pic.mime);
+      let blob = await canvasToBlob(canvas, type);
+      if (type === "image/jpeg" && pic.bytes) {
+        const withExif = transplantExif(pic.bytes, await blob.arrayBuffer(), canvas.width, canvas.height);
+        if (withExif) blob = new Blob([withExif as BlobPart], { type });
+      }
+      return new File([blob], editedName(name, type), { type, lastModified: Date.now() });
+    } finally {
+      exporter.gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    }
+  };
+  const save = async (key: string) => {
+    if (textIn) closeText();
+    setSaving(key);
+    setError(null);
+    try {
+      const file = await buildFile();
+      if (key === "device") {
+        if (needsShareSheet() && navigator.canShare?.({ files: [file] })) await shareFiles([file], "save");
+        else {
+          const url = URL.createObjectURL(file);
+          download({ url, name: file.name });
+          setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        }
+        setSaveMenu(false);
+      } else {
+        await onSave(key, file);
+        onClose();
+      }
+    } catch (err) {
+      setError((err as Error)?.message && (err as Error).message !== "encode" ? (err as Error).message : t("editor.saveFailed"));
+    } finally {
+      setSaving(null);
+    }
+  };
+  const cancel = () => {
+    if (!changed || confirm(t("editor.discard"))) onClose();
+  };
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (textIn || (e.target as HTMLElement)?.tagName === "INPUT") return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+      } else if ((e.key === "Backspace" || e.key === "Delete") && sel != null) delSel();
+      else if (e.key === "Escape") {
+        if (saveMenu) setSaveMenu(false);
+        else cancel();
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+
+  const scaledDown = pic && (pic.natural.w > srcW + 1 || pic.natural.h > srcH + 1);
+  const finalSize = pic ? outSize(srcW, srcH, st.geo, true) : null;
+  const pct = (v: number, of: number) => `${(v / of) * 100}%`;
+  const selObj = st.objs.find((o) => o.id === sel);
+  const MODES: { id: Mode; icon: ReactNode; label: string }[] = [
+    { id: "adjust", icon: <SlidersHorizontal />, label: t("editor.adjust") },
+    { id: "filters", icon: <Blend />, label: t("editor.filters") },
+    { id: "crop", icon: <Crop />, label: t("editor.crop") },
+    { id: "markup", icon: <SquarePen />, label: t("editor.markup") },
+  ];
+
+  // ---- Panels ----
+  const adjustLabel = (key: AdjustKey) => t(`editor.adj.${key}` as MessageKey);
+  const slider = (key: AdjustKey) => (
+    <EditSlider
+      value={st.look.adjust[key]}
+      min={adjustMin(key)}
+      max={100}
+      onChange={(v) => setAdjust(key, v)}
+      onCommit={() => commit()}
+      onReset={() => commit({ ...st, look: { ...st.look, adjust: { ...st.look.adjust, [key]: 0 } } })}
+      label={adjustLabel(key)}
+    />
+  );
+
+  const adjustPanel = desktop ? (
+    <div className="space-y-5">
+      <AutoButton on={autoOn} onClick={toggleAuto} label={t("editor.auto")} />
+      {ADJUST_GROUPS.map((g) => (
+        <div key={g.id}>
+          <div className="mb-2 text-[11px] font-semibold tracking-wider text-white/45 uppercase">{t(`editor.group.${g.id}` as MessageKey)}</div>
+          <div className="space-y-3">
+            {g.keys.map((key) => (
+              <div key={key}>
+                <div className="mb-1 flex items-center gap-2 text-[13px]">
+                  <span className="text-white/60 [&>svg]:size-4">{ADJUST_ICONS[key]}</span>
+                  <span className="flex-1">{adjustLabel(key)}</span>
+                  <span className={cn("tabular-nums text-[12px]", st.look.adjust[key] ? "text-[#ffcc00]" : "text-white/40")}>{st.look.adjust[key]}</span>
+                </div>
+                {slider(key)}
+              </div>
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  ) : (
+    <div className="space-y-3">
+      <div className="flex items-center gap-3 px-1">
+        <span className="w-24 shrink-0 truncate text-[13px] font-medium">{adjustLabel(focusKey)}</span>
+        <div className="flex-1">{slider(focusKey)}</div>
+        <span className="w-8 text-right text-[12px] tabular-nums text-white/60">{st.look.adjust[focusKey]}</span>
+      </div>
+      <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none]">
+        <button onClick={toggleAuto} className={cn("flex size-12 shrink-0 items-center justify-center rounded-full border [&>svg]:size-5", autoOn ? "border-[#ffcc00] text-[#ffcc00]" : "border-white/20")} aria-label={t("editor.auto")}>
+          <WandSparkles />
+        </button>
+        {ADJUST_KEYS.map((key) => (
+          <button
+            key={key}
+            onClick={() => setFocusKey(key)}
+            aria-label={adjustLabel(key)}
+            className={cn(
+              "flex size-12 shrink-0 items-center justify-center rounded-full border [&>svg]:size-5",
+              focusKey === key ? "border-white bg-white/10" : "border-white/20",
+              st.look.adjust[key] ? "text-[#ffcc00]" : "text-white",
+            )}
+          >
+            {ADJUST_ICONS[key]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  const filterPanel = (
+    <div className="space-y-3">
+      <div className={cn(desktop ? "grid grid-cols-2 gap-2" : "-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none]")}>
+        {FILTER_IDS.map((f) => (
+          <button
+            key={f}
+            onClick={() => commit({ ...st, look: { ...st.look, filter: f, filterAmount: st.look.filter === f ? st.look.filterAmount : 100 } })}
+            className={cn("shrink-0 text-center", !desktop && "w-[72px]")}
+          >
+            <div className={cn("overflow-hidden rounded-lg border-2 bg-white/5", st.look.filter === f ? "border-[#ffcc00]" : "border-transparent")}>
+              {thumbs ? <img src={thumbs[f]} alt="" className="aspect-square w-full object-cover" draggable={false} /> : <div className="aspect-square" />}
+            </div>
+            <div className={cn("mt-1 truncate text-[11.5px]", st.look.filter === f ? "text-[#ffcc00]" : "text-white/70")}>{t(`editor.filter.${f}` as MessageKey)}</div>
+          </button>
+        ))}
+      </div>
+      {st.look.filter !== "none" && (
+        <div className="flex items-center gap-3 px-1">
+          <span className="text-[13px] text-white/70">{t("editor.strength")}</span>
+          <div className="flex-1">
+            <EditSlider
+              value={st.look.filterAmount}
+              min={0}
+              max={100}
+              origin={100}
+              label={t("editor.strength")}
+              onChange={(v) => live({ ...stRef.current, look: { ...stRef.current.look, filterAmount: v } })}
+              onCommit={() => commit()}
+              onReset={() => commit({ ...st, look: { ...st.look, filterAmount: 100 } })}
+            />
+          </div>
+          <span className="w-8 text-right text-[12px] tabular-nums text-white/60">{st.look.filterAmount}</span>
+        </div>
+      )}
+    </div>
+  );
+
+  const cropPanel = (
+    <div className="space-y-4">
+      <div className="flex items-center gap-3 px-1">
+        <span className="text-[13px] text-white/70">{t("editor.straighten")}</span>
+        <div className="flex-1">
+          <EditSlider
+            value={Math.round(visualAngle(st.geo) * 10) / 10}
+            min={-45}
+            max={45}
+            step={0.5}
+            label={t("editor.straighten")}
+            onChange={(v) => live({ ...stRef.current, geo: withVisualAngle(stRef.current.geo, v) })}
+            onCommit={() => commit()}
+            onReset={() => commit({ ...st, geo: withVisualAngle(st.geo, 0) })}
+          />
+        </div>
+        <span className="w-10 text-right text-[12px] tabular-nums text-white/60">{Math.round(visualAngle(st.geo))}°</span>
+      </div>
+      <div className={cn("flex gap-1.5", desktop ? "flex-wrap" : "-mx-3 overflow-x-auto px-3 [scrollbar-width:none]")}>
+        {RATIOS.map((r) => (
+          <button
+            key={r.id}
+            onClick={() => {
+              setRatio(r.id);
+              if (r.r) setCrop(fitRatio(ratioValue(r.id)), true);
+            }}
+            className={cn("h-8 shrink-0 rounded-full px-3 text-[12.5px] font-medium", ratio === r.id ? "bg-white text-black" : "bg-white/10 text-white/85")}
+          >
+            {r.id === "free" ? t("editor.ratio.free") : r.id === "orig" ? t("editor.ratio.original") : r.id === "1:1" ? t("editor.ratio.square") : r.id}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <PanelButton icon={<RotateCcw />} label={t("editor.rotate")} onClick={() => commit({ ...st, geo: rotateLeft(st.geo) })} />
+        <PanelButton icon={<FlipHorizontal2 />} label={t("editor.flip")} onClick={() => commit({ ...st, geo: flipH(st.geo, srcW, srcH) })} />
+        <PanelButton
+          icon={<Undo2 />}
+          label={t("editor.resetCrop")}
+          disabled={!st.geo.rot && !st.geo.flip && !st.geo.angle && !st.geo.crop}
+          onClick={() => (setRatio("free"), commit({ ...st, geo: EMPTY_EDIT.geo }))}
+        />
+      </div>
+    </div>
+  );
+
+  const showColors = tool !== "pixel" && !(tool === "select" && (!selObj || selObj.t === "pixel"));
+  const showSize = ["pen", "marker", "arrow", "rect", "ellipse", "text"].includes(tool);
+  const markupPanel = (
+    <div className="space-y-3">
+      <div className={cn("flex gap-1", desktop ? "flex-wrap" : "-mx-3 overflow-x-auto px-3 [scrollbar-width:none]")}>
+        {TOOLS.map((x) => (
+          <button
+            key={x.id}
+            onClick={() => {
+              if (textIn) closeText();
+              if (x.id !== "select") setSel(null);
+              setTool(x.id);
+            }}
+            className={cn("flex w-[62px] shrink-0 flex-col items-center gap-1 rounded-xl py-2 text-[10.5px] [&>svg]:size-5", tool === x.id ? "bg-white/15 text-white" : "text-white/65 hover:bg-white/5")}
+          >
+            {x.icon}
+            <span className="truncate">{t(`editor.tool.${x.id}` as MessageKey)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="flex min-h-9 flex-wrap items-center gap-2 px-1">
+        {showColors &&
+          COLORS.map((c) => (
+            <button
+              key={c}
+              onClick={() => pickColor(c)}
+              aria-label={c}
+              className={cn("size-7 rounded-full border-2", color === c ? "border-white ring-2 ring-white/40" : "border-white/25")}
+              style={{ background: c }}
+            />
+          ))}
+        {showSize && (
+          <input type="range" min={1} max={12} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label={t("editor.size")} className="ed-range min-w-24 flex-1" />
+        )}
+        {tool === "pixel" && <span className="text-[12.5px] text-white/60">{t("editor.pixelHint")}</span>}
+        {tool === "select" && !selObj && <span className="text-[12.5px] text-white/60">{t("editor.selectHint")}</span>}
+        {tool === "select" && selObj && (
+          <button onClick={delSel} className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-[12.5px] text-[#ff6369]">
+            <Trash2 className="size-4" /> {t("common.delete")}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+
+  const panel = mode === "adjust" ? adjustPanel : mode === "filters" ? filterPanel : mode === "crop" ? cropPanel : markupPanel;
+  const tabs = (
+    <div className={cn("flex", desktop ? "gap-1 rounded-xl bg-white/5 p-1" : "justify-around")}>
+      {MODES.map((m) => (
+        <button
+          key={m.id}
+          onClick={() => chooseMode(m.id)}
+          className={cn(
+            "flex flex-1 flex-col items-center gap-1 rounded-lg py-1.5 text-[11px] font-medium [&>svg]:size-5",
+            mode === m.id ? "text-[#ffcc00]" : "text-white/65 hover:text-white",
+            desktop && mode === m.id && "bg-white/10",
+          )}
+        >
+          {m.icon}
+          {m.label}
+        </button>
+      ))}
+    </div>
+  );
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[80] flex flex-col bg-black text-white select-none"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("editor.title")}
+      // Rendered inside viewers: their swipe gestures must not see the editor's touches.
+      onTouchStart={(e) => e.stopPropagation()}
+      onTouchEnd={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <header className="flex items-center gap-2 px-3 pt-[max(0.6rem,env(safe-area-inset-top))] pb-2">
+        <button onClick={cancel} className="rounded-full px-3 py-1.5 text-[15px] font-medium hover:bg-white/10">
+          {t("common.cancel")}
+        </button>
+        <div className="flex flex-1 items-center justify-center gap-1">
+          <IconBtn label={t("editor.undo")} onClick={undo} disabled={!past.length}>
+            <Undo2 />
+          </IconBtn>
+          <IconBtn label={t("editor.redo")} onClick={redo} disabled={!future.length}>
+            <Redo2 />
+          </IconBtn>
+          <IconBtn
+            label={t("editor.compare")}
+            disabled={!changed || cropping}
+            active={compare}
+            onPointerDown={() => setCompare(true)}
+            onPointerUp={() => setCompare(false)}
+            onPointerLeave={() => setCompare(false)}
+          >
+            <Eye />
+          </IconBtn>
+        </div>
+        <button
+          onClick={() => (changed ? setSaveMenu(true) : onClose())}
+          disabled={!pic}
+          className="rounded-full bg-[#ffcc00] px-4 py-1.5 text-[15px] font-semibold text-black disabled:opacity-50"
+        >
+          {t("editor.done")}
+        </button>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <div ref={stage} className="relative flex min-w-0 flex-1 items-center justify-center overflow-hidden">
+          {loadError ? (
+            <p className="px-6 text-center text-[14px] text-white/70">{t("editor.loadFailed")}</p>
+          ) : !pic ? (
+            <Spinner className="text-white/60" />
+          ) : (
+            <div className="relative" style={{ width: out.w * cssScale, height: out.h * cssScale }}>
+              <canvas
+                ref={view}
+                className={cn("absolute inset-0 size-full touch-none", mode === "markup" && (tool === "text" ? "cursor-text" : tool === "select" ? "cursor-default" : "cursor-crosshair"))}
+                onPointerDown={down}
+                onPointerMove={moveP}
+                onPointerUp={up}
+                onPointerCancel={up}
+                onPointerLeave={() => setCompare(false)}
+              />
+              {cropping && (
+                <>
+                  {/* Darken everything outside the crop. */}
+                  <div
+                    className="pointer-events-none absolute"
+                    style={{
+                      left: pct(cropRect.x, frame.w),
+                      top: pct(cropRect.y, frame.h),
+                      width: pct(cropRect.w, frame.w),
+                      height: pct(cropRect.h, frame.h),
+                      boxShadow: "0 0 0 9999px rgba(0,0,0,0.55)",
+                    }}
+                  />
+                  <div
+                    className="absolute cursor-move touch-none border border-white/90"
+                    style={{ left: pct(cropRect.x, frame.w), top: pct(cropRect.y, frame.h), width: pct(cropRect.w, frame.w), height: pct(cropRect.h, frame.h) }}
+                    onPointerDown={cropDrag("move")}
+                  >
+                    <i className="pointer-events-none absolute inset-y-0 left-1/3 border-l border-white/40" />
+                    <i className="pointer-events-none absolute inset-y-0 left-2/3 border-l border-white/40" />
+                    <i className="pointer-events-none absolute inset-x-0 top-1/3 border-t border-white/40" />
+                    <i className="pointer-events-none absolute inset-x-0 top-2/3 border-t border-white/40" />
+                    {(["nw", "ne", "sw", "se"] as const).map((h) => (
+                      <b
+                        key={h}
+                        onPointerDown={cropDrag(h)}
+                        className={cn(
+                          "absolute size-7 touch-none border-white",
+                          h === "nw" && "-top-1 -left-1 cursor-nwse-resize border-t-4 border-l-4",
+                          h === "ne" && "-top-1 -right-1 cursor-nesw-resize border-t-4 border-r-4",
+                          h === "sw" && "-bottom-1 -left-1 cursor-nesw-resize border-b-4 border-l-4",
+                          h === "se" && "-right-1 -bottom-1 cursor-nwse-resize border-r-4 border-b-4",
+                        )}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+          {compare && <div className="pointer-events-none absolute top-3 rounded-full bg-black/60 px-3 py-1 text-[12px] font-semibold tracking-wide uppercase">{t("editor.original")}</div>}
+          {textIn && (
+            <textarea
+              ref={(el) => {
+                if (el && document.activeElement !== el) setTimeout(() => el.focus(), 0);
+              }}
+              value={textIn.value}
+              rows={1}
+              placeholder={t("editor.tool.text")}
+              className="absolute z-10 min-w-[200px] resize-none rounded-md border border-dashed border-white/70 bg-black/40 px-2 py-1 font-semibold outline-none"
+              style={{
+                left: Math.min(textIn.screen.x, (stage.current?.clientWidth ?? 300) - 220),
+                top: textIn.screen.y,
+                color,
+                fontSize: Math.max(16, (fontSize * cssScale) / pv),
+              }}
+              onChange={(e) => setTextIn({ ...textIn, value: e.target.value })}
+              onBlur={closeText}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  closeText();
+                }
+                if (e.key === "Escape") {
+                  textRef.current = null;
+                  setTextIn(null);
+                }
+              }}
+            />
+          )}
+        </div>
+
+        {desktop && pic && (
+          <aside className="flex w-[320px] shrink-0 flex-col border-l border-white/10 bg-[#111318]">
+            <div className="p-3">{tabs}</div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">{panel}</div>
+          </aside>
+        )}
+      </div>
+
+      {!desktop && pic && (
+        <footer className="space-y-3 border-t border-white/10 bg-[#0c0d10] px-3 pt-3 pb-[max(0.6rem,env(safe-area-inset-bottom))]">
+          {panel}
+          {tabs}
+        </footer>
+      )}
+
+      {saveMenu && (
+        <div className="absolute inset-0 z-20 flex items-end justify-center bg-black/50 sm:items-center" onClick={() => !saving && setSaveMenu(false)}>
+          <div
+            className="w-full max-w-sm rounded-t-[24px] bg-[#1a1c22] p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:rounded-[24px] sm:pb-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 px-1 text-[16px] font-semibold">{t("editor.saveTitle")}</div>
+            {finalSize && (
+              <div className="mb-3 px-1 text-[12.5px] text-white/55">
+                {Math.round(finalSize.w)} × {Math.round(finalSize.h)} px
+                {scaledDown && pic && ` · ${t("editor.scaledDown", { w: pic.natural.w, h: pic.natural.h })}`}
+              </div>
+            )}
+            <div className="space-y-2">
+              {[...options, { key: "device", label: t("editor.saveDevice") } as SaveOption].map((o, i) => (
+                <button
+                  key={o.key}
+                  disabled={!!saving}
+                  onClick={() => void save(o.key)}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-2xl px-4 py-3 text-left disabled:opacity-60",
+                    i === 0 ? "bg-[#ffcc00] text-black" : "bg-white/8 hover:bg-white/12",
+                  )}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[15px] font-semibold">{o.label}</div>
+                    {o.hint && <div className={cn("text-[12.5px]", i === 0 ? "text-black/65" : "text-white/55")}>{o.hint}</div>}
+                  </div>
+                  {saving === o.key && <Spinner className={i === 0 ? "text-black" : "text-white"} />}
+                </button>
+              ))}
+            </div>
+            {error && <p className="mt-3 px-1 text-[13px] text-[#ff6369]">{error}</p>}
+            <button onClick={() => setSaveMenu(false)} disabled={!!saving} className="mt-3 w-full rounded-2xl py-2.5 text-[15px] text-white/70 hover:bg-white/5">
+              {t("common.cancel")}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+function IconBtn({
+  children,
+  label,
+  active,
+  ...rest
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { label: string; active?: boolean }) {
+  return (
+    <button
+      {...rest}
+      aria-label={label}
+      title={label}
+      className={cn("rounded-full p-2 hover:bg-white/10 disabled:opacity-30 [&>svg]:size-5", active && "bg-white/15")}
+    >
+      {children}
+    </button>
+  );
+}
+
+function PanelButton({ icon, label, onClick, disabled }: { icon: ReactNode; label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      disabled={disabled}
+      className="flex flex-1 flex-col items-center gap-1 rounded-xl bg-white/8 py-2.5 text-[11.5px] text-white/85 hover:bg-white/12 disabled:opacity-40 [&>svg]:size-5"
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+function AutoButton({ on, onClick, label }: { on: boolean; onClick: () => void; label: string }) {
+  return (
+    <button
+      onClick={onClick}
+      className={cn(
+        "flex w-full items-center justify-center gap-2 rounded-xl border py-2.5 text-[14px] font-semibold",
+        on ? "border-[#ffcc00] text-[#ffcc00]" : "border-white/20 text-white hover:bg-white/5",
+      )}
+    >
+      <WandSparkles className="size-4" /> {label}
+    </button>
+  );
+}
+
+/** Range slider with a centre mark; double-click/tap on the label resets. Commits when released. */
+function EditSlider({
+  value,
+  min,
+  max,
+  step = 1,
+  origin = 0,
+  label,
+  onChange,
+  onCommit,
+  onReset,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  origin?: number;
+  label: string;
+  onChange: (v: number) => void;
+  onCommit: () => void;
+  onReset: () => void;
+}) {
+  const span = max - min;
+  const o = ((Math.max(min, Math.min(max, origin)) - min) / span) * 100;
+  const v = ((value - min) / span) * 100;
+  return (
+    <input
+      type="range"
+      min={min}
+      max={max}
+      step={step}
+      value={value}
+      aria-label={label}
+      onChange={(e) => onChange(Number(e.target.value))}
+      onPointerUp={onCommit}
+      onKeyUp={onCommit}
+      onTouchEnd={onCommit}
+      onDoubleClick={onReset}
+      className="ed-range w-full"
+      style={{
+        background: `linear-gradient(to right, rgba(255,255,255,.18) ${Math.min(o, v)}%, #ffcc00 ${Math.min(o, v)}%, #ffcc00 ${Math.max(o, v)}%, rgba(255,255,255,.18) ${Math.max(o, v)}%)`,
+      }}
+    />
+  );
+}

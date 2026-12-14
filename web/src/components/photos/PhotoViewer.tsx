@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, ChevronLeft, ChevronRight, Download, ExternalLink, Heart, Info, MapPin, Users, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, Download, ExternalLink, Heart, Info, MapPin, SlidersHorizontal, Users, X } from "lucide-react";
 import { api, useMe } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
-import { useT } from "@/lib/i18n";
+import { errorMessage, useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
-import { original, thumb, useAssetInfo, videoUrl, type Asset } from "@/lib/photos";
+import { original, thumb, useAssetInfo, videoUrl, type Asset, type AssetInfo } from "@/lib/photos";
+import { ImageEditor } from "@/components/editor";
+import { isEditorOpen, photoSources, savePhoto } from "@/lib/editSave";
 import { usePhotoSelection } from "./Selection";
 import { Spinner, cn } from "@/components/ui";
 import { Zoomable, zoomBlocksSwipe } from "@/components/Zoomable";
@@ -19,6 +21,9 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
   const [chrome, setChrome] = useState(true);
   const [showInfo, setShowInfo] = useState(false);
   const [fav, setFav] = useState<Record<string, boolean>>({});
+  const [editing, setEditing] = useState<AssetInfo | null>(null);
+  const [openingEditor, setOpeningEditor] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const info = useAssetInfo(showInfo ? asset?.id : null);
   // The info panel next to the grid shows the photo viewed last.
@@ -32,6 +37,7 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isEditorOpen()) return;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft") prev();
       else if (e.key === "ArrowRight") next();
@@ -66,6 +72,18 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
 
   const date = new Date(asset.createdAt);
 
+  async function openEditor() {
+    setOpeningEditor(true);
+    try {
+      const info = await api<AssetInfo>(`/photos/assets/${asset.id}`);
+      setEditing({ ...info, favorite: isFav });
+    } catch (err) {
+      alert(errorMessage(t, err));
+    } finally {
+      setOpeningEditor(false);
+    }
+  }
+
   return createPortal(
     <div
       className="fixed inset-0 z-[60] flex bg-black text-white"
@@ -97,6 +115,11 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
             <div className="truncate text-[15px] font-semibold">{date.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" })}</div>
             <div className="text-[12px] text-white/60">{date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</div>
           </div>
+          {asset.type === "IMAGE" && (
+            <button onClick={() => void openEditor()} disabled={openingEditor} className="rounded-full p-2 hover:bg-white/10" aria-label={t("editor.edit")} title={t("editor.edit")}>
+              {openingEditor ? <Spinner className="size-5" /> : <SlidersHorizontal className="size-5" />}
+            </button>
+          )}
           <button onClick={toggleFav} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.favorite")}>
             <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
           </button>
@@ -168,6 +191,36 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
             </div>
           ) : null}
         </aside>
+      )}
+      {notice && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-30 flex justify-center">
+          <div className="rounded-full bg-white/15 px-4 py-2 text-[13.5px] font-medium backdrop-blur">{notice}</div>
+        </div>
+      )}
+      {editing && (
+        <ImageEditor
+          urls={photoSources(editing)}
+          name={editing.fileName}
+          mime={editing.mime ?? "image/jpeg"}
+          options={[
+            { key: "replace", label: t("editor.save.photoReplace"), hint: t("editor.save.photoReplaceHint") },
+            { key: "copy", label: t("editor.save.photoCopy"), hint: t("editor.save.photoCopyHint") },
+          ]}
+          onClose={() => setEditing(null)}
+          onSave={async (key, file) => {
+            try {
+              await savePhoto(editing, file, key === "replace");
+            } catch (err) {
+              throw new Error(errorMessage(t, err));
+            }
+            void qc.invalidateQueries({ queryKey: ["photos"] });
+            if (key === "replace") onClose();
+            else {
+              setNotice(t("editor.savedPhoto"));
+              setTimeout(() => setNotice(null), 3000);
+            }
+          }}
+        />
       )}
     </div>,
     document.body,

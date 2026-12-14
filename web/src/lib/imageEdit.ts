@@ -1,0 +1,619 @@
+/**
+ * Image editing engine: geometry (crop, rotate, flip, straighten), adjustments and filters
+ * (WebGL shader), mark-up objects and export.
+ *
+ * Everything is non-destructive: an edit is a small `EditState` that is rendered from the
+ * loaded source picture, so undo/redo only stores these states.
+ * Mark-up objects are stored in source pixel coordinates and mapped through the current
+ * geometry when drawn – cropping or rotating afterwards keeps them in place.
+ */
+
+export type Pt = { x: number; y: number };
+export type Rect = { x: number; y: number; w: number; h: number };
+
+// ---- Geometry ------------------------------------------------------------------------
+
+export interface Geo {
+  /** Quarter turns applied in the matrix (see rotateLeft). */
+  rot: number;
+  flip: boolean;
+  /** Straighten, degrees (matrix sign; use visualAngle for the slider). */
+  angle: number;
+  /** In frame coordinates (rotated, unscaled source pixels). null = whole frame. */
+  crop: Rect | null;
+}
+
+export const NO_GEO: Geo = { rot: 0, flip: false, angle: 0, crop: null };
+
+export function frameSize(w: number, h: number, rot: number) {
+  return ((rot % 4) + 4) % 2 ? { w: h, h: w } : { w, h };
+}
+
+/** Zoom needed so a straightened picture still fills its frame (no empty corners). */
+function coverScale(W: number, H: number, deg: number) {
+  const a = Math.abs((deg * Math.PI) / 180);
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  return Math.max((W * c + H * s) / W, (W * s + H * c) / H);
+}
+
+/** Source pixel → output pixel. withCrop=false gives the whole frame (crop mode). */
+export function geoMatrix(srcW: number, srcH: number, geo: Geo, withCrop: boolean, scale = 1) {
+  const f = frameSize(srcW, srcH, geo.rot);
+  let m = new DOMMatrix().scale(scale);
+  if (withCrop && geo.crop) m = m.translate(-geo.crop.x, -geo.crop.y);
+  m = m.translate(f.w / 2, f.h / 2);
+  if (geo.flip) m = m.scale(-1, 1);
+  m = m.rotate(geo.rot * 90 + geo.angle);
+  m = m.scale(coverScale(f.w, f.h, geo.angle));
+  return m.translate(-srcW / 2, -srcH / 2);
+}
+
+export function outSize(srcW: number, srcH: number, geo: Geo, withCrop: boolean) {
+  if (withCrop && geo.crop) return { w: geo.crop.w, h: geo.crop.h };
+  return frameSize(srcW, srcH, geo.rot);
+}
+
+/** Rotates the picture 90° counter-clockwise as seen on screen. */
+export function rotateLeft(geo: Geo): Geo {
+  return { ...geo, rot: (geo.rot + (geo.flip ? 1 : 3)) % 4, crop: null };
+}
+
+export function flipH(geo: Geo, srcW: number, srcH: number): Geo {
+  const f = frameSize(srcW, srcH, geo.rot);
+  const crop = geo.crop ? { ...geo.crop, x: f.w - geo.crop.x - geo.crop.w } : null;
+  return { ...geo, flip: !geo.flip, angle: -geo.angle, crop };
+}
+
+/** The straighten angle as the user sees it (flipping mirrors the direction). */
+export const visualAngle = (geo: Geo) => (geo.flip ? -geo.angle : geo.angle);
+export const withVisualAngle = (geo: Geo, deg: number): Geo => ({ ...geo, angle: geo.flip ? -deg : deg });
+
+export function transformPt(m: DOMMatrix, p: Pt): Pt {
+  const r = m.transformPoint(new DOMPoint(p.x, p.y));
+  return { x: r.x, y: r.y };
+}
+
+// ---- Adjustments -----------------------------------------------------------------------
+
+export const ADJUST_KEYS = [
+  "exposure",
+  "brilliance",
+  "highlights",
+  "shadows",
+  "brightness",
+  "contrast",
+  "blackpoint",
+  "saturation",
+  "vibrance",
+  "warmth",
+  "tint",
+  "sharpness",
+  "definition",
+  "vignette",
+] as const;
+export type AdjustKey = (typeof ADJUST_KEYS)[number];
+/** Values -100…100 (sharpness 0…100). */
+export type Adjust = Record<AdjustKey, number>;
+
+export const ADJUST_GROUPS: { id: "light" | "color" | "details"; keys: AdjustKey[] }[] = [
+  { id: "light", keys: ["exposure", "brilliance", "highlights", "shadows", "brightness", "contrast", "blackpoint"] },
+  { id: "color", keys: ["saturation", "vibrance", "warmth", "tint"] },
+  { id: "details", keys: ["sharpness", "definition", "vignette"] },
+];
+
+export const adjustMin = (k: AdjustKey) => (k === "sharpness" ? 0 : -100);
+
+export const NO_ADJUST: Adjust = Object.fromEntries(ADJUST_KEYS.map((k) => [k, 0])) as Adjust;
+
+export const FILTER_IDS = ["none", "vivid", "vividWarm", "vividCool", "dramatic", "dramaticWarm", "dramaticCool", "mono", "silvertone", "noir"] as const;
+export type FilterId = (typeof FILTER_IDS)[number];
+
+interface FilterSpec {
+  adj: Partial<Adjust>;
+  mono?: number;
+  tone?: [number, number, number];
+}
+
+const FILTERS: Record<FilterId, FilterSpec> = {
+  none: { adj: {} },
+  vivid: { adj: { saturation: 22, vibrance: 25, contrast: 12, shadows: 8 } },
+  vividWarm: { adj: { saturation: 20, vibrance: 22, contrast: 12, shadows: 8, warmth: 35 } },
+  vividCool: { adj: { saturation: 20, vibrance: 22, contrast: 12, shadows: 8, warmth: -35 } },
+  dramatic: { adj: { contrast: 38, highlights: -30, shadows: -12, saturation: -12, vignette: 22, definition: 25 } },
+  dramaticWarm: { adj: { contrast: 36, highlights: -28, shadows: -10, saturation: -5, warmth: 35, vignette: 22, definition: 25 } },
+  dramaticCool: { adj: { contrast: 36, highlights: -28, shadows: -10, saturation: -5, warmth: -40, vignette: 22, definition: 25 } },
+  mono: { adj: { contrast: 8 }, mono: 1 },
+  silvertone: { adj: { contrast: 18, brightness: 6, highlights: -10 }, mono: 1, tone: [0.96, 1.0, 1.06] },
+  noir: { adj: { contrast: 55, blackpoint: 22, shadows: -15, vignette: 30, definition: 20 }, mono: 1 },
+};
+
+export interface Look {
+  adjust: Adjust;
+  filter: FilterId;
+  /** 0…100 */
+  filterAmount: number;
+}
+
+export const NO_LOOK: Look = { adjust: NO_ADJUST, filter: "none", filterAmount: 100 };
+
+export function isNeutral(l: Look) {
+  return l.filter === "none" && ADJUST_KEYS.every((k) => !l.adjust[k]);
+}
+
+/** Final shader parameters: user adjustments plus the filter scaled by its strength. */
+function shaderParams(l: Look) {
+  const f = FILTERS[l.filter];
+  const s = l.filterAmount / 100;
+  const out = {} as Record<AdjustKey, number>;
+  for (const k of ADJUST_KEYS) out[k] = (l.adjust[k] + (f.adj[k] ?? 0) * s) / 100;
+  return { ...out, mono: (f.mono ?? 0) * s, tone: f.tone ?? [1, 1, 1] };
+}
+
+const VERT = `
+attribute vec2 p;
+varying vec2 v;
+void main() { v = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }`;
+
+const FRAG = `
+precision highp float;
+varying vec2 v;
+uniform sampler2D img;
+uniform vec2 px;
+uniform float defR;
+uniform float uExp, uBril, uHigh, uShad, uBright, uCon, uBlack, uSat, uVib, uWarm, uTint, uSharp, uDef, uVig, uMono;
+uniform vec3 uTone;
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+vec3 tap(vec2 o) { return texture2D(img, v + o).rgb; }
+void main() {
+  vec4 src = texture2D(img, v);
+  vec3 c = src.rgb;
+  if (uSharp > 0.0) {
+    vec3 b = (tap(vec2(px.x, 0.0)) + tap(vec2(-px.x, 0.0)) + tap(vec2(0.0, px.y)) + tap(vec2(0.0, -px.y))) * 0.25;
+    c = clamp(c + (c - b) * uSharp * 2.2, 0.0, 1.0);
+  }
+  if (uDef != 0.0) {
+    vec2 r = px * defR;
+    vec2 d = r * 0.7071;
+    vec3 b = (tap(vec2(r.x, 0.0)) + tap(vec2(-r.x, 0.0)) + tap(vec2(0.0, r.y)) + tap(vec2(0.0, -r.y))
+      + tap(d) + tap(-d) + tap(vec2(d.x, -d.y)) + tap(vec2(-d.x, d.y))) * 0.125;
+    float l0 = luma(c);
+    float mid = 1.0 - abs(l0 - 0.5) * 2.0;
+    c += (l0 - luma(b)) * uDef * 1.4 * mid;
+  }
+  c *= exp2(uExp * 1.5);
+  float l = max(luma(c), 0.0);
+  float tl = l;
+  float sh = 1.0 - smoothstep(0.0, 0.55, tl);
+  float hi = smoothstep(0.45, 1.0, tl);
+  tl += uShad * 0.45 * sh * (uShad > 0.0 ? (1.0 - tl) : tl);
+  tl += uHigh * 0.45 * hi * (uHigh > 0.0 ? (1.0 - tl) : tl);
+  tl += uBril * 0.3 * (sh * (1.0 - tl) - hi * tl) + uBril * 0.06;
+  tl = pow(clamp(tl, 0.0, 1.0), exp2(-uBright * 0.75));
+  c = l < 0.002 ? c + (tl - l) : c * (tl / l);
+  c = (c - 0.5) * (1.0 + uCon * (uCon > 0.0 ? 0.9 : 0.6)) + 0.5;
+  float bp = uBlack * 0.22;
+  c = bp > 0.0 ? (c - bp) / (1.0 - bp) : c * (1.0 + bp) - bp;
+  float l2 = luma(c);
+  c = mix(vec3(l2), c, 1.0 + uSat);
+  float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  c = mix(vec3(l2), c, 1.0 + uVib * (uVib > 0.0 ? (1.0 - clamp(sat, 0.0, 1.0)) * 1.3 : 1.0));
+  c *= vec3(1.0 + uWarm * 0.13, 1.0 + uWarm * 0.02 - uTint * 0.1, 1.0 - uWarm * 0.15);
+  if (uMono > 0.0) c = mix(c, vec3(luma(c)) * uTone, uMono);
+  float dist = length(v - 0.5) * 1.4142;
+  c *= 1.0 - uVig * smoothstep(0.3, 1.05, dist) * 0.8;
+  gl_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);
+}`;
+
+const UNIFORMS: [AdjustKey, string][] = [
+  ["exposure", "uExp"],
+  ["brilliance", "uBril"],
+  ["highlights", "uHigh"],
+  ["shadows", "uShad"],
+  ["brightness", "uBright"],
+  ["contrast", "uCon"],
+  ["blackpoint", "uBlack"],
+  ["saturation", "uSat"],
+  ["vibrance", "uVib"],
+  ["warmth", "uWarm"],
+  ["tint", "uTint"],
+  ["sharpness", "uSharp"],
+  ["definition", "uDef"],
+  ["vignette", "uVig"],
+];
+
+/** Renders adjustments on the GPU. Without WebGL the picture passes through unchanged. */
+export class Adjuster {
+  readonly canvas = document.createElement("canvas");
+  readonly gl: WebGLRenderingContext | null;
+  readonly maxSize: number;
+  private prog: WebGLProgram | null = null;
+  private tex: WebGLTexture | null = null;
+  private loaded: TexImageSource | null = null;
+  private loadedSize = "";
+  private loc: Record<string, WebGLUniformLocation | null> = {};
+
+  constructor() {
+    const gl = this.canvas.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false });
+    this.gl = gl;
+    this.maxSize = gl ? (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) : 4096;
+    if (!gl) return;
+    const sh = (type: number, src: string) => {
+      const s = gl.createShader(type)!;
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    const prog = gl.createProgram()!;
+    gl.attachShader(prog, sh(gl.VERTEX_SHADER, VERT));
+    gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FRAG));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return;
+    gl.useProgram(prog);
+    this.prog = prog;
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const p = gl.getAttribLocation(prog, "p");
+    gl.enableVertexAttribArray(p);
+    gl.vertexAttribPointer(p, 2, gl.FLOAT, false, 0, 0);
+    this.tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.tex);
+    for (const [k, v] of [
+      [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+      [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
+      [gl.TEXTURE_MIN_FILTER, gl.LINEAR],
+      [gl.TEXTURE_MAG_FILTER, gl.LINEAR],
+    ])
+      gl.texParameteri(gl.TEXTURE_2D, k, v);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    for (const n of ["px", "defR", "uMono", "uTone", ...UNIFORMS.map((u) => u[1])]) this.loc[n] = gl.getUniformLocation(prog, n);
+  }
+
+  get ok() {
+    return !!this.prog;
+  }
+
+  /** `version` changes when the same canvas was redrawn. */
+  render(source: HTMLCanvasElement, look: Look, version = ""): HTMLCanvasElement {
+    const gl = this.gl;
+    const w = source.width;
+    const h = source.height;
+    if (!gl || !this.prog) return source;
+    if (this.canvas.width !== w) this.canvas.width = w;
+    if (this.canvas.height !== h) this.canvas.height = h;
+    gl.viewport(0, 0, w, h);
+    const key = `${w}x${h}:${version}`;
+    if (this.loaded !== source || this.loadedSize !== key) {
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+      this.loaded = source;
+      this.loadedSize = key;
+    }
+    const p = shaderParams(look);
+    gl.uniform2f(this.loc.px, 1 / w, 1 / h);
+    gl.uniform1f(this.loc.defR, Math.max(2, Math.max(w, h) / 250));
+    for (const [k, u] of UNIFORMS) gl.uniform1f(this.loc[u], p[k]);
+    gl.uniform1f(this.loc.uMono, p.mono);
+    gl.uniform3f(this.loc.uTone, p.tone[0], p.tone[1], p.tone[2]);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return this.canvas;
+  }
+}
+
+/** "Auto": sensible starting values from the picture's histogram. */
+export function autoAdjust(source: HTMLCanvasElement): Adjust {
+  const s = Math.min(1, 160 / Math.max(source.width, source.height));
+  const c = canvasOf(source.width * s, source.height * s);
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(source, 0, 0, c.width, c.height);
+  const d = ctx.getImageData(0, 0, c.width, c.height).data;
+  const hist = new Array<number>(256).fill(0);
+  let n = 0;
+  let satSum = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 128) continue;
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    hist[Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)]++;
+    satSum += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+    n++;
+  }
+  if (!n) return NO_ADJUST;
+  const pct = (q: number) => {
+    let acc = 0;
+    for (let i = 0; i < 256; i++) if ((acc += hist[i]) >= q * n) return i / 255;
+    return 1;
+  };
+  const p1 = pct(0.01);
+  const p10 = pct(0.1);
+  const p50 = pct(0.5);
+  const p99 = pct(0.99);
+  const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi, v)));
+  return {
+    ...NO_ADJUST,
+    exposure: clamp((0.46 - p50) * 110, -40, 45),
+    brilliance: 15,
+    highlights: p99 > 0.96 ? -25 : -8,
+    shadows: p10 < 0.12 ? 22 : 8,
+    contrast: clamp((0.88 - (p99 - p1)) * 60, -10, 25),
+    blackpoint: clamp(p1 * 120, 0, 18),
+    vibrance: satSum / n < 0.25 ? 22 : 10,
+  };
+}
+
+// ---- Mark-up ---------------------------------------------------------------------------
+
+export type Obj =
+  | { id: number; t: "pen" | "marker"; pts: Pt[]; color: string; w: number }
+  | { id: number; t: "arrow" | "rect" | "ellipse" | "pixel"; a: Pt; b: Pt; color: string; w: number }
+  | { id: number; t: "text"; p: Pt; text: string; color: string; size: number };
+type Shape = Extract<Obj, { a: Pt }>;
+
+export const norm = (a: Pt, b: Pt): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(b.x - a.x), h: Math.abs(b.y - a.y) });
+const font = (size: number) => `600 ${size}px -apple-system, "SF Pro Text", system-ui, sans-serif`;
+
+/** Maps an object through a matrix; widths scale with it (k = scale factor). */
+export function mapObj(o: Obj, m: DOMMatrix, k: number): Obj {
+  const f = (p: Pt) => transformPt(m, p);
+  if ("pts" in o) return { ...o, pts: o.pts.map(f), w: o.w * k };
+  if (o.t === "text") return { ...o, p: f(o.p), size: o.size * k };
+  return { ...o, a: f(o.a), b: f(o.b), w: o.w * k };
+}
+
+export const matScale = (m: DOMMatrix) => Math.sqrt(Math.abs(m.a * m.d - m.b * m.c));
+
+export function drawObj(ctx: CanvasRenderingContext2D, o: Obj, pixelSource: CanvasImageSource, outW: number, outH: number) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if ("pts" in o) {
+    ctx.strokeStyle = o.color;
+    ctx.lineWidth = o.t === "marker" ? o.w * 3.2 : o.w;
+    if (o.t === "marker") {
+      ctx.globalAlpha = 0.4;
+      ctx.lineCap = "butt";
+    }
+    ctx.beginPath();
+    o.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    if (o.pts.length === 1) ctx.lineTo(o.pts[0].x + 0.1, o.pts[0].y);
+    ctx.stroke();
+  } else if (o.t === "arrow") {
+    ctx.strokeStyle = o.color;
+    ctx.lineWidth = o.w;
+    const ang = Math.atan2(o.b.y - o.a.y, o.b.x - o.a.x);
+    const len = o.w * 4 + 8;
+    ctx.beginPath();
+    ctx.moveTo(o.a.x, o.a.y);
+    ctx.lineTo(o.b.x, o.b.y);
+    ctx.moveTo(o.b.x - len * Math.cos(ang - 0.5), o.b.y - len * Math.sin(ang - 0.5));
+    ctx.lineTo(o.b.x, o.b.y);
+    ctx.lineTo(o.b.x - len * Math.cos(ang + 0.5), o.b.y - len * Math.sin(ang + 0.5));
+    ctx.stroke();
+  } else if (o.t === "rect" || o.t === "ellipse") {
+    const r = norm(o.a, o.b);
+    ctx.strokeStyle = o.color;
+    ctx.lineWidth = o.w;
+    ctx.beginPath();
+    if (o.t === "rect") ctx.roundRect(r.x, r.y, r.w, r.h, Math.max(0, Math.min(o.w * 1.5, r.w / 2, r.h / 2)));
+    else ctx.ellipse(r.x + r.w / 2, r.y + r.h / 2, r.w / 2, r.h / 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (o.t === "pixel") {
+    const r = norm(o.a, o.b);
+    const x = Math.max(0, r.x);
+    const y = Math.max(0, r.y);
+    const w = Math.min(outW, r.x + r.w) - x;
+    const h = Math.min(outH, r.y + r.h) - y;
+    if (w >= 2 && h >= 2) {
+      const blk = Math.max(4, Math.max(outW, outH) / 70);
+      const small = canvasOf(Math.max(1, w / blk), Math.max(1, h / blk));
+      small.getContext("2d")!.drawImage(pixelSource, x, y, w, h, 0, 0, small.width, small.height);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(small, 0, 0, small.width, small.height, x, y, w, h);
+    }
+  } else if (o.t === "text") {
+    ctx.font = font(o.size);
+    ctx.textBaseline = "top";
+    ctx.fillStyle = o.color;
+    ctx.shadowColor = o.color === "#111111" ? "rgba(255,255,255,.7)" : "rgba(0,0,0,.55)";
+    ctx.shadowBlur = o.size / 6;
+    o.text.split("\n").forEach((line, i) => ctx.fillText(line, o.p.x, o.p.y + i * o.size * 1.2));
+  }
+  ctx.restore();
+}
+
+export function objBounds(o: Obj, ctx: CanvasRenderingContext2D): Rect {
+  if ("pts" in o) {
+    const xs = o.pts.map((p) => p.x);
+    const ys = o.pts.map((p) => p.y);
+    const pad = o.t === "marker" ? o.w * 1.6 : o.w / 2;
+    return { x: Math.min(...xs) - pad, y: Math.min(...ys) - pad, w: Math.max(...xs) - Math.min(...xs) + pad * 2, h: Math.max(...ys) - Math.min(...ys) + pad * 2 };
+  }
+  if (o.t === "text") {
+    ctx.save();
+    ctx.font = font(o.size);
+    const lines = o.text.split("\n");
+    const w = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    ctx.restore();
+    return { x: o.p.x, y: o.p.y, w, h: lines.length * o.size * 1.2 };
+  }
+  const r = norm(o.a, o.b);
+  const pad = o.w / 2;
+  return { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 };
+}
+
+function distSeg(p: Pt, a: Pt, b: Pt) {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const l = dx * dx + dy * dy;
+  const t = l ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l)) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+export function hitObj(o: Obj, p: Pt, tol: number, ctx: CanvasRenderingContext2D) {
+  if ("pts" in o) {
+    const w = (o.t === "marker" ? o.w * 1.6 : o.w / 2) + tol;
+    for (let i = 0; i < o.pts.length; i++) if (distSeg(p, o.pts[i], o.pts[Math.min(i + 1, o.pts.length - 1)]) < w) return true;
+    return false;
+  }
+  if (o.t === "arrow") return distSeg(p, o.a, o.b) < o.w / 2 + tol;
+  const r = objBounds(o, ctx);
+  return p.x > r.x - tol && p.x < r.x + r.w + tol && p.y > r.y - tol && p.y < r.y + r.h + tol;
+}
+
+/** Moves a source-space object by a screen-space delta. */
+export function moveObj(o: Obj, d: Pt, m: DOMMatrix, inv: DOMMatrix): Obj {
+  const f = (p: Pt) => {
+    const s = transformPt(m, p);
+    return transformPt(inv, { x: s.x + d.x, y: s.y + d.y });
+  };
+  if ("pts" in o) return { ...o, pts: o.pts.map(f) };
+  if (o.t === "text") return { ...o, p: f(o.p) };
+  const sh = o as Shape;
+  return { ...sh, a: f(sh.a), b: f(sh.b) };
+}
+
+// ---- Edit state, rendering, export ----------------------------------------------------------
+
+export interface EditState {
+  geo: Geo;
+  look: Look;
+  objs: Obj[];
+}
+
+export const EMPTY_EDIT: EditState = { geo: NO_GEO, look: NO_LOOK, objs: [] };
+
+export function isUnchanged(s: EditState) {
+  return !s.objs.length && isNeutral(s.look) && !s.geo.rot && !s.geo.flip && !s.geo.angle && !s.geo.crop;
+}
+
+export function canvasOf(w: number, h: number) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  return c;
+}
+
+/** Draws the source through the geometry into `target` (resized to fit). */
+export function drawGeometry(target: HTMLCanvasElement, src: CanvasImageSource & { width: number; height: number }, geo: Geo, withCrop: boolean, scale: number) {
+  const o = outSize(src.width, src.height, geo, withCrop);
+  const w = Math.max(1, Math.round(o.w * scale));
+  const h = Math.max(1, Math.round(o.h * scale));
+  if (target.width !== w) target.width = w;
+  if (target.height !== h) target.height = h;
+  const ctx = target.getContext("2d")!;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.setTransform(geoMatrix(src.width, src.height, geo, withCrop, scale));
+  ctx.drawImage(src, 0, 0);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  return target;
+}
+
+/** The finished picture at full resolution. */
+export function renderFinal(src: HTMLCanvasElement, s: EditState, adjuster: Adjuster) {
+  const geoC = drawGeometry(canvasOf(1, 1), src, s.geo, true, 1);
+  const adjusted = isNeutral(s.look) ? geoC : adjuster.render(geoC, s.look, "final");
+  const out = canvasOf(geoC.width, geoC.height);
+  const ctx = out.getContext("2d")!;
+  ctx.drawImage(adjusted, 0, 0);
+  const m = geoMatrix(src.width, src.height, s.geo, true, 1);
+  const k = matScale(m);
+  // Pixelation samples the adjusted picture without other mark-up on it.
+  const pixelSource = s.objs.some((o) => o.t === "pixel") ? cloneCanvas(out) : out;
+  for (const o of s.objs) drawObj(ctx, mapObj(o, m, k), pixelSource, out.width, out.height);
+  return out;
+}
+
+function cloneCanvas(c: HTMLCanvasElement) {
+  const n = canvasOf(c.width, c.height);
+  n.getContext("2d")!.drawImage(c, 0, 0);
+  return n;
+}
+
+/** Largest size we work with: GPU texture limit and iOS' canvas memory limit (~16.7 MP). */
+export function workingScale(w: number, h: number, maxTexture: number) {
+  return Math.min(1, Math.min(maxTexture, 8192) / Math.max(w, h), Math.sqrt(16_000_000 / (w * h)));
+}
+
+export function canvasToBlob(c: HTMLCanvasElement, type: string, quality = 0.92): Promise<Blob> {
+  return new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(new Error("encode"))), type, quality));
+}
+
+// ---- EXIF: keep camera data, date and place when saving a JPEG again --------------------------
+
+/**
+ * Copies the EXIF block of the original JPEG into the edited one. Orientation is set to "normal"
+ * (the pixels are already upright), the pixel size is updated and the embedded thumbnail dropped.
+ */
+export function transplantExif(original: ArrayBuffer, edited: ArrayBuffer, width: number, height: number): Uint8Array | null {
+  const src = new Uint8Array(original);
+  const dst = new Uint8Array(edited);
+  if (src[0] !== 0xff || src[1] !== 0xd8 || dst[0] !== 0xff || dst[1] !== 0xd8) return null;
+  // Find APP1 "Exif".
+  let i = 2;
+  let exif: Uint8Array | null = null;
+  while (i + 4 < src.length && src[i] === 0xff) {
+    const marker = src[i + 1];
+    const len = (src[i + 2] << 8) | src[i + 3];
+    if (marker === 0xda || marker === 0xd9) break;
+    if (marker === 0xe1 && src[i + 4] === 0x45 && src[i + 5] === 0x78 && src[i + 6] === 0x69 && src[i + 7] === 0x66) {
+      exif = src.slice(i, i + 2 + len);
+      break;
+    }
+    i += 2 + len;
+  }
+  if (!exif) return null;
+  try {
+    patchTiff(exif, 10, width, height);
+  } catch {
+    return null;
+  }
+  // Skip the encoder's own APP0/APP1 at the start of the edited file.
+  let j = 2;
+  while (j + 4 < dst.length && dst[j] === 0xff && (dst[j + 1] === 0xe0 || dst[j + 1] === 0xe1)) j += 2 + ((dst[j + 2] << 8) | dst[j + 3]);
+  const out = new Uint8Array(2 + exif.length + dst.length - j);
+  out.set([0xff, 0xd8], 0);
+  out.set(exif, 2);
+  out.set(dst.subarray(j), 2 + exif.length);
+  return out;
+}
+
+function patchTiff(b: Uint8Array, base: number, width: number, height: number) {
+  const view = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const le = view.getUint16(base) === 0x4949;
+  const u16 = (o: number) => view.getUint16(base + o, le);
+  const u32 = (o: number) => view.getUint32(base + o, le);
+  const setVal = (entry: number, v: number) => {
+    const type = u16(entry + 2);
+    if (type === 3) view.setUint16(base + entry + 8, v, le);
+    else if (type === 4) view.setUint32(base + entry + 8, v, le);
+  };
+  const walk = (ifd: number, onEntry: (tag: number, entry: number) => void) => {
+    const n = u16(ifd);
+    for (let k = 0; k < n; k++) {
+      const e = ifd + 2 + k * 12;
+      onEntry(u16(e), e);
+    }
+    return ifd + 2 + n * 12;
+  };
+  const ifd0 = u32(4);
+  let exifIfd = 0;
+  const next = walk(ifd0, (tag, e) => {
+    if (tag === 0x0112) setVal(e, 1);
+    else if (tag === 0x0100) setVal(e, width);
+    else if (tag === 0x0101) setVal(e, height);
+    else if (tag === 0x8769) exifIfd = u32(e + 8);
+  });
+  // No IFD1 (thumbnail of the unedited picture).
+  view.setUint32(base + next, 0, le);
+  if (exifIfd)
+    walk(exifIfd, (tag, e) => {
+      if (tag === 0xa002) setVal(e, width);
+      else if (tag === 0xa003) setVal(e, height);
+    });
+}

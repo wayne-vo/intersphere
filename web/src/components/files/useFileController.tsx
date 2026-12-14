@@ -1,16 +1,18 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, Copy, Download, ImageUp, ExternalLink, FileInput, FolderInput, PencilLine, Pin, PinOff, Share2, Star, Trash2, Eye, CloudUpload } from "lucide-react";
+import { Archive, Copy, Download, ImageUp, ExternalLink, FileInput, FolderInput, PencilLine, Pin, PinOff, Share2, Star, Trash2, Eye, CloudUpload, SlidersHorizontal } from "lucide-react";
 import { api, useConnections, useMe } from "@/lib/api";
 import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
 import { download } from "@/lib/download";
-import { downloadUrl, fileKind, folderRoute, fsBase, joinPath, OFFICE_KINDS, parentOf, useDrives, zipUrl, type FileEntry } from "@/lib/files";
+import { canWrite, downloadUrl, fileKind, folderRoute, fsBase, joinPath, OFFICE_KINDS, parentOf, useDrives, zipUrl, type FileEntry } from "@/lib/files";
 import { useShortcuts } from "@/lib/sidebar";
 import { errorMessage, useT } from "@/lib/i18n";
 import { ActionSheet, ContextMenu, MoveDialog, NameDialog, PhotoTargetDialog, ShareDialog, type SheetAction } from "./Dialogs";
 import { Viewer } from "./Viewer";
 import { AreaPicker } from "@/components/areas/AreaPicker";
+import { ImageEditor } from "@/components/editor";
+import { copyName, editedName, editedType, fileSources, isEditableImage, overwriteFile, saveCopy, type SaveOption } from "@/lib/editSave";
 
 type Dialog =
   | { kind: "menu"; entry: FileEntry }
@@ -39,6 +41,7 @@ export function useFileController() {
   const { sendFromNextcloud, fileIntoArea, toPhotos } = usePaperlessUpload();
   const immichConnected = !!connections.data?.find((c) => c.service === "immich" && c.connected);
   const [viewer, setViewer] = useState<{ items: FileEntry[]; index: number } | null>(null);
+  const [editing, setEditing] = useState<FileEntry | null>(null);
   const shortcuts = useShortcuts();
   const drives = useDrives();
   const ncConnected = !!connections.data?.find((c) => c.service === "nextcloud" && c.connected);
@@ -205,6 +208,7 @@ export function useFileController() {
     const pinned = e.type === "dir" ? shortcuts.find({ kind: "folder", target: e.path, drive: e.drive }) : undefined;
     return [
       { key: "open", label: t("common.open"), icon: <Eye />, onClick: () => (nc && isOffice ? openOffice(e) : open(e)) },
+      { key: "edit", label: t("editor.edit"), icon: <SlidersHorizontal />, hidden: !isEditableImage(e), onClick: () => setEditing(e) },
       { key: "share", label: t("files.share"), icon: <Share2 />, hidden: !nc, onClick: () => setDialog({ kind: "share", entry: e }) },
       {
         key: "fav",
@@ -280,6 +284,18 @@ export function useFileController() {
       },
       { key: "delete", label: t("common.delete"), icon: <Trash2 />, danger: true, onClick: () => void remove(e) },
     ];
+  };
+
+  /** After saving: refresh the folder and show the result in the open viewer. */
+  const onEdited = (saved: FileEntry, replaced: FileEntry | null) => {
+    refresh(parentOf(saved.path));
+    setViewer((v) => {
+      if (!v) return v;
+      if (replaced) return { ...v, items: v.items.map((x) => (x.path === replaced.path ? { ...saved, favorite: x.favorite } : x)) };
+      const items = [...v.items];
+      items.splice(v.index + 1, 0, saved);
+      return { items, index: v.index + 1 };
+    });
   };
 
   const elements = (
@@ -364,9 +380,11 @@ export function useFileController() {
             onShare: (e) => setDialog({ kind: "share", entry: e }),
             onDetails: (e) => setDialog({ kind: "menu", entry: e }),
             onOpenOffice: openOffice,
+            onEdit: (e) => setEditing(e),
           }}
         />
       )}
+      {editing && <FileImageEditor entry={editing} onClose={() => setEditing(null)} onSaved={onEdited} />}
     </>
   );
 
@@ -399,4 +417,34 @@ export function useFileController() {
     share: (entry: FileEntry) => setDialog({ kind: "share", entry }),
     elements,
   };
+}
+
+function FileImageEditor({ entry, onClose, onSaved }: { entry: FileEntry; onClose: () => void; onSaved: (saved: FileEntry, replaced: FileEntry | null) => void }) {
+  const { t } = useT();
+  const type = editedType(entry.mime);
+  const sameFormat = type === entry.mime || (type === "image/jpeg" && entry.mime === "image/jpg");
+  const copy = copyName(editedName(entry.name, type), t("editor.copySuffix"));
+  const options: SaveOption[] = [
+    ...(sameFormat && canWrite(entry)
+      ? [{ key: "overwrite", label: t("editor.save.overwrite"), hint: entry.drive ? t("editor.save.overwriteDrive") : t("editor.save.overwriteNc") }]
+      : []),
+    { key: "copy", label: t("editor.save.copy"), hint: t("editor.save.copyHint", { name: copy }) },
+  ];
+  return (
+    <ImageEditor
+      urls={fileSources(entry)}
+      name={entry.name}
+      mime={entry.mime}
+      options={options}
+      onClose={onClose}
+      onSave={async (key, file) => {
+        try {
+          if (key === "overwrite") onSaved({ ...entry, ...(await overwriteFile(entry, file)) }, entry);
+          else onSaved(await saveCopy(entry, file, copy), null);
+        } catch (err) {
+          throw new Error(errorMessage(t, err));
+        }
+      }}
+    />
+  );
 }
