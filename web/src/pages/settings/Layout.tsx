@@ -1,5 +1,5 @@
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router";
-import { ChevronLeft, ChevronRight, HardDrive, Info, KeyRound, LogOut, Palette, PanelLeft, Plug, Server, User, Users } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, HardDrive, Info, KeyRound, LogOut, Palette, PanelLeft, Plug, Server, User, Users } from "lucide-react";
 import { MobilePlaces } from "@/pages/settings/SidebarSettings";
 import { useMe } from "@/lib/api";
 import { useT, type MessageKey } from "@/lib/i18n";
@@ -82,13 +82,20 @@ export function SettingsIndex() {
   return (
     <div className="space-y-6">
       <PageHeader title={t("nav.more")} />
-      <div className="flex items-center gap-3 rounded-3xl border border-line bg-surface p-4 shadow-card">
-        <MyAvatar className="size-12 text-base" />
-        <div className="min-w-0">
+      {/* Tapping the card opens the profile (name and profile picture). */}
+      <NavLink to="/settings/profile" className="flex items-center gap-3 rounded-3xl border border-line bg-surface p-4 shadow-card active:bg-surface-2">
+        <span className="relative shrink-0">
+          <MyAvatar className="size-14 text-lg" />
+          <span className="absolute -right-0.5 -bottom-0.5 inline-flex size-6 items-center justify-center rounded-full border-2 border-surface bg-accent text-white">
+            <Camera className="size-3" strokeWidth={2.5} />
+          </span>
+        </span>
+        <div className="min-w-0 flex-1">
           <div className="truncate text-[16px] font-bold">{user.displayName}</div>
-          <div className="truncate text-[13px] text-subtle">@{user.username}</div>
+          <div className="truncate text-[13px] text-subtle">{user.avatar > 0 ? `@${user.username}` : t("avatar.setHint")}</div>
         </div>
-      </div>
+        <ChevronRight className="size-4 shrink-0 text-subtle" />
+      </NavLink>
       <MobilePlaces />
       <Nav mobile />
       <button

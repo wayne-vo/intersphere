@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { AlertCircle, Download, Loader2, X } from "lucide-react";
+import { AlertCircle, Download, Loader2, Printer, X } from "lucide-react";
 import { dismissDownload, shareFiles, useDownloadState } from "@/lib/download";
 import { useT } from "@/lib/i18n";
 import { Button } from "./ui";
@@ -15,22 +15,22 @@ export function DownloadStatus() {
         {s.kind === "loading" && (
           <>
             <Loader2 className="size-5 shrink-0 animate-spin text-accent" />
-            <div className="min-w-0 flex-1 truncate text-sm">{t("download.loading")}</div>
+            <div className="min-w-0 flex-1 truncate text-sm">{t(s.purpose === "print" ? "print.preparing" : "download.loading")}</div>
           </>
         )}
         {s.kind === "ready" && (
           <>
-            <Download className="size-5 shrink-0 text-accent" />
-            <div className="min-w-0 flex-1 truncate text-sm">{t("download.ready")}</div>
-            <Button size="sm" variant="primary" onClick={() => void shareFiles(s.files)}>
-              {t("download.save")}
+            {s.purpose === "print" ? <Printer className="size-5 shrink-0 text-accent" /> : <Download className="size-5 shrink-0 text-accent" />}
+            <div className="min-w-0 flex-1 truncate text-sm">{t(s.purpose === "print" ? "print.ready" : "download.ready")}</div>
+            <Button size="sm" variant="primary" onClick={() => void shareFiles(s.files, s.purpose)}>
+              {t(s.purpose === "print" ? "print.print" : "download.save")}
             </Button>
           </>
         )}
         {s.kind === "error" && (
           <>
             <AlertCircle className="size-5 shrink-0 text-danger" />
-            <div className="min-w-0 flex-1 text-sm">{t("download.failed")}</div>
+            <div className="min-w-0 flex-1 text-sm">{t(s.purpose === "print" ? "print.failed" : "download.failed")}</div>
           </>
         )}
         {s.kind !== "loading" && (

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Printer } from "lucide-react";
 import { printFile, type PrintKind } from "@/lib/print";
+import { isIOS, shareToPrint } from "@/lib/download";
 import { useT } from "@/lib/i18n";
 import { cn } from "./ui";
 
@@ -14,6 +15,8 @@ export function PrintButton({ url, kind, title, className, label }: { url: strin
       disabled={progress !== null}
       onClick={async (e) => {
         e.stopPropagation();
+        // iPhone/iPad: the print dialog only opens from the share sheet ("Drucken").
+        if (isIOS() && typeof navigator.share === "function") return shareToPrint({ url, name: title });
         setProgress("");
         try {
           await printFile(url, kind, { title, onProgress: (d, n) => setProgress(n > 1 ? `${d}/${n}` : "") });
