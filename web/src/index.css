@@ -58,6 +58,12 @@
   color-scheme: dark;
 }
 
+/* "md" starts at 740 px so every iPad (744 px portrait and up) gets the desktop layout,
+   matching useIsDesktop(). Phones stay below. */
+@theme {
+  --breakpoint-md: 46.25rem;
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-surface: var(--surface);

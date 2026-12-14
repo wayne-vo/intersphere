@@ -11,6 +11,9 @@ import { thumb, useAlbum } from "@/lib/photos";
 import { AreaEditor } from "@/components/areas/AreaDialogs";
 import { useAreaSubtitle } from "@/components/areas/useAreaSubtitle";
 import { FileIcon } from "@/components/files/FileThumb";
+import { useIsDesktop } from "@/components/files/FileCollection";
+import { dash, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
+import { TagPill } from "@/pages/documents/DocumentsPage";
 import { useFileController } from "@/components/files/useFileController";
 import { ServiceIcon } from "@/components/ServiceIcon";
 import { Button, Card, Notice, Segmented, Spinner, cn } from "@/components/ui";
@@ -34,6 +37,9 @@ export function AreaPage() {
   const subtitle = useAreaSubtitle();
   const [editing, setEditing] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
+  const desktop = useIsDesktop();
+  const [sortKey, setSortKey] = useState("date");
+  const [sortDir, setSortDir] = useState<1 | -1>(-1);
   const connections = useConnections();
   const connected = (s: string) => !!connections.data?.find((c) => c.service === s && c.connected);
 
@@ -42,7 +48,7 @@ export function AreaPage() {
   const hasFiles = !!area?.ncPath && connected("nextcloud");
   const hasPhotos = !!area?.immichAlbum && connected("immich");
 
-  const docs = useDocuments({ ...emptyFilter, tags: tagId ? [tagId] : [] }, hasDocs);
+  const docs = useDocuments({ ...emptyFilter, tags: tagId ? [tagId] : [] }, hasDocs, 100);
   const folder = useFolder(area?.ncPath ?? "/", hasFiles);
   const album = useAlbum(area?.immichAlbum ?? "", hasPhotos);
   const meta = usePaperlessMeta(hasDocs);
@@ -142,6 +148,19 @@ export function AreaPage() {
             </div>
           ) : items.length === 0 ? (
             <p className="px-5 py-10 text-center text-[14px] text-muted">{t("areas.emptyItems")}</p>
+          ) : desktop ? (
+            <AreaTable
+              items={items}
+              tagId={tagId}
+              sort={{
+                key: sortKey,
+                dir: sortDir,
+                onSort: (k) => (k === sortKey ? setSortDir(sortDir === 1 ? -1 : 1) : (setSortKey(k), setSortDir(k === "name" || k === "corr" || k === "source" ? 1 : -1))),
+              }}
+              onOpen={(it) =>
+                it.kind === "doc" ? navigate(`/documents/${it.doc.id}`) : it.kind === "folder" ? navigate(folderRoute(it.entry.path)) : ctl.open(it.entry, fileList)
+              }
+            />
           ) : (
             <ul className="divide-y divide-line">
               {items.map((it) => {
@@ -228,3 +247,129 @@ function Row({ title, sub, service }: { title: string; sub: string; service: "pa
     </>
   );
 }
+
+// ---- Desktop table -------------------------------------------------------------------------
+
+function itemName(it: Item) {
+  return it.kind === "doc" ? it.doc.title : it.entry.name;
+}
+function itemDate(it: Item) {
+  return it.kind === "doc" ? Date.parse(it.doc.created) || 0 : it.entry.mtime;
+}
+
+function AreaTable({
+  items,
+  tagId,
+  sort,
+  onOpen,
+}: {
+  items: Item[];
+  tagId: number | null;
+  sort: { key: string; dir: 1 | -1; onSort: (k: string) => void };
+  onOpen: (it: Item) => void;
+}) {
+  const { t, locale } = useT();
+  const meta = usePaperlessMeta(true);
+  const tagMap = useMemo(() => new Map(meta.data?.tags.map((x) => [x.id, x])), [meta.data]);
+  const corr = (id: number | null) => (id ? meta.data?.correspondents.find((c) => c.id === id)?.name : undefined);
+  const type = (id: number | null) => (id ? meta.data?.documentTypes.find((c) => c.id === id)?.name : undefined);
+  const date = (ts: number) => (ts ? new Date(ts).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }) : "");
+
+  const defs: Column<Item>[] = [
+    {
+      id: "name",
+      label: t("table.name"),
+      width: "minmax(16rem,1fr)",
+      sort: "name",
+      required: true,
+      render: (it) => (
+        <span className="flex min-w-0 items-center gap-3">
+          {it.kind === "doc" ? (
+            <span className="relative h-9 w-7 shrink-0 overflow-hidden rounded-md border border-line bg-surface-2">
+              <img src={thumbUrl(it.doc.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />
+            </span>
+          ) : (
+            <FileIcon entry={it.entry} className="size-8 rounded-lg" />
+          )}
+          <span className="truncate text-[14px] font-medium text-fg">{itemName(it)}</span>
+        </span>
+      ),
+    },
+    { id: "corr", label: t("documents.correspondent"), width: "minmax(8rem,0.55fr)", sort: "corr", render: (it) => (it.kind === "doc" && corr(it.doc.correspondent)) || dash },
+    { id: "type", label: t("documents.type"), width: "minmax(7rem,0.4fr)", defaultVisible: false, render: (it) => (it.kind === "doc" && type(it.doc.documentType)) || dash },
+    {
+      id: "tags",
+      label: t("documents.tags"),
+      width: "minmax(8rem,0.6fr)",
+      render: (it) => {
+        if (it.kind !== "doc") return dash;
+        // The area's own tag is implied; show the others.
+        const tags = it.doc.tags.filter((x) => x !== tagId).map((x) => tagMap.get(x)).filter(Boolean);
+        return tags.length ? <span className="flex flex-wrap gap-1 overflow-hidden">{tags.slice(0, 3).map((x) => <TagPill key={x!.id} tag={x!} />)}</span> : dash;
+      },
+    },
+    { id: "date", label: t("table.date"), width: "8.5rem", align: "right", sort: "date", render: (it) => date(itemDate(it)) || dash },
+    { id: "added", label: t("table.added"), width: "8.5rem", align: "right", sort: "added", defaultVisible: false, render: (it) => (it.kind === "doc" ? date(Date.parse(it.doc.added)) : dash) },
+    { id: "size", label: t("files.sortSize"), width: "6.5rem", align: "right", sort: "size", defaultVisible: false, render: (it) => (it.kind !== "doc" ? formatBytes(it.entry.size, locale) : dash) },
+    { id: "pages", label: t("table.pages"), width: "5rem", align: "right", defaultVisible: false, render: (it) => (it.kind === "doc" && it.doc.pageCount) || dash },
+    {
+      id: "source",
+      label: t("table.source"),
+      width: "8rem",
+      sort: "source",
+      render: (it) => (
+        <span className="flex items-center gap-1.5">
+          <ServiceIcon service={it.kind === "doc" ? "paperless" : "nextcloud"} size="sm" className="size-5 rounded-md [&>svg]:size-3" />
+          {it.kind === "doc" ? t("nav.documents") : t("nav.files")}
+        </span>
+      ),
+    },
+  ];
+  const table = useTableColumns("area", defs);
+
+  const sorted = useMemo(() => {
+    const folders = items.filter((i) => i.kind === "folder");
+    const rest = items.filter((i) => i.kind !== "folder");
+    const val = (it: Item): string | number => {
+      switch (sort.key) {
+        case "name":
+          return itemName(it).toLocaleLowerCase(locale);
+        case "corr":
+          return (it.kind === "doc" && corr(it.doc.correspondent)?.toLocaleLowerCase(locale)) || "\uffff";
+        case "added":
+          return it.kind === "doc" ? Date.parse(it.doc.added) || 0 : 0;
+        case "size":
+          return it.kind === "doc" ? -1 : it.entry.size;
+        case "source":
+          return it.kind;
+        default:
+          return itemDate(it);
+      }
+    };
+    rest.sort((a, b) => {
+      const x = val(a);
+      const y = val(b);
+      return (x < y ? -1 : x > y ? 1 : 0) * sort.dir;
+    });
+    return [...folders, ...rest];
+  }, [items, sort.key, sort.dir, locale, meta.data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <div>
+      <TableHead table={table} sort={sort} />
+      {sorted.map((it, i) => (
+        <div
+          key={it.key}
+          onClick={() => onOpen(it)}
+          style={{ gridTemplateColumns: table.template }}
+          className={cn("grid h-12 cursor-pointer items-center pr-1 transition hover:bg-surface-2", i > 0 && "border-t border-line")}
+        >
+          <div />
+          <TableCells table={table} row={it} />
+          <div />
+        </div>
+      ))}
+    </div>
+  );
+}
+
