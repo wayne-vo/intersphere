@@ -44,7 +44,16 @@ export const SERVICE_NAMES: ServiceName[] = ["nextcloud", "paperless", "immich"]
 
 const KEY = "services";
 
+/** Read on every proxied request (e.g. each photo thumbnail), so it is kept decrypted in memory. */
+let servicesCache: ServicesConfig | null = null;
+
 export function getServices(): ServicesConfig {
+  if (servicesCache) return servicesCache;
+  servicesCache = loadServices();
+  return servicesCache;
+}
+
+function loadServices(): ServicesConfig {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(KEY) as { value: string } | undefined;
   if (!row) return servicesSchema.parse({});
   try {
@@ -55,6 +64,7 @@ export function getServices(): ServicesConfig {
 }
 
 export function saveServices(cfg: ServicesConfig) {
+  servicesCache = null;
   db.prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(
     KEY,
     encrypt(cfg),

@@ -55,6 +55,8 @@ export interface Asset {
   /** Video length in seconds. */
   duration: number | null;
   favorite: boolean;
+  /** Tiny blurred preview (base64 ThumbHash), shown until the thumbnail has loaded. */
+  thumbhash?: string | null;
 }
 
 /**
@@ -101,6 +103,7 @@ export function toAsset(a: RawAsset): Asset {
     createdAt: a.localDateTime ?? a.fileCreatedAt ?? "",
     duration: toSeconds(a.duration),
     favorite: !!a.isFavorite,
+    thumbhash: a.thumbhash ?? null,
   };
 }
 
@@ -130,6 +133,7 @@ export async function bucket(ctx: Ctx, timeBucket: string): Promise<Asset[]> {
     localOffsetHours?: number[];
     duration?: (string | number | null)[];
     isFavorite: boolean[];
+    thumbhash?: (string | null)[];
   };
   if (!c || !Array.isArray(c.id)) return [];
   return c.id.map((id, i) => ({
@@ -139,6 +143,7 @@ export async function bucket(ctx: Ctx, timeBucket: string): Promise<Asset[]> {
     createdAt: c.fileCreatedAt[i],
     duration: toSeconds(c.duration?.[i]),
     favorite: !!c.isFavorite?.[i],
+    thumbhash: c.thumbhash?.[i] ?? null,
   }));
 }
 

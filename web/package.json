@@ -15,7 +15,8 @@
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^7.18.7"
+    "react-router": "^7.18.7",
+    "thumbhash": "^0.1.1"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.5",
