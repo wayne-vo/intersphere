@@ -7,6 +7,7 @@ import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
 import { PdfView } from "@/components/PdfView";
+import { Zoomable, zoomBlocksSwipe } from "@/components/Zoomable";
 import { Button, Spinner, cn } from "@/components/ui";
 import { FileTile } from "./FileThumb";
 
@@ -71,13 +72,13 @@ export function Viewer({
       aria-modal="true"
       aria-label={entry.name}
       onTouchStart={(e) => {
-        if (!swipeable) return;
+        if (!swipeable || zoomBlocksSwipe() || e.touches.length > 1) return void (touch.current = null);
         touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
       }}
       onTouchEnd={(e) => {
         const s = touch.current;
         touch.current = null;
-        if (!s) return;
+        if (!s || zoomBlocksSwipe()) return;
         const dx = e.changedTouches[0].clientX - s.x;
         const dy = e.changedTouches[0].clientY - s.y;
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)();
@@ -123,7 +124,7 @@ export function Viewer({
 
       {/* Content */}
       <div className="relative flex min-h-0 flex-1 items-center justify-center" onClick={() => swipeable && setChrome((c) => !c)}>
-        <Content key={entry.path} entry={entry} actions={actions} />
+        <Content key={entry.path} entry={entry} actions={actions} onTap={() => setChrome((c) => !c)} />
         {items.length > 1 && swipeable && (
           <>
             {index > 0 && (
@@ -158,11 +159,11 @@ export function Viewer({
   );
 }
 
-function Content({ entry, actions }: { entry: FileEntry; actions: ViewerActions }) {
+function Content({ entry, actions, onTap }: { entry: FileEntry; actions: ViewerActions; onTap: () => void }) {
   const { t } = useT();
   const kind = fileKind(entry);
 
-  if (kind === "image") return <ImageView entry={entry} />;
+  if (kind === "image") return <ImageView entry={entry} onTap={onTap} />;
   if (kind === "video")
     return <video src={downloadUrl(entry.path, true)} controls playsInline autoPlay className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />;
   if (kind === "audio")
@@ -173,7 +174,7 @@ function Content({ entry, actions }: { entry: FileEntry; actions: ViewerActions 
       </div>
     );
   if (kind === "pdf")
-    return <PdfView url={downloadUrl(entry.path, true)} className="absolute inset-0 overflow-y-auto pt-20 pb-[env(safe-area-inset-bottom)]" />;
+    return <PdfView url={downloadUrl(entry.path, true)} className="absolute inset-0" scrollClassName="pt-20 pb-[env(safe-area-inset-bottom)]" />;
   if (kind === "text" || kind === "markdown") return <TextView entry={entry} />;
 
   // Office documents and everything else.
@@ -196,14 +197,22 @@ function Content({ entry, actions }: { entry: FileEntry; actions: ViewerActions 
   );
 }
 
-function ImageView({ entry }: { entry: FileEntry }) {
+/** Formats every browser shows directly – only these switch to the original when zooming in. */
+const WEB_IMAGES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif", "image/svg+xml"];
+
+function ImageView({ entry, onTap }: { entry: FileEntry; onTap: () => void }) {
   // Large server-side preview first (fast, converts HEIC etc.), the original as fallback.
   const preview = entry.hasPreview ? previewUrl(entry, 2048, false) : null;
   const [src, setSrc] = useState(preview ?? downloadUrl(entry.path, true));
   const [loaded, setLoaded] = useState(false);
+  const [sharp, setSharp] = useState(false);
+  const original = downloadUrl(entry.path, true);
+  // Zoomed in on a preview: load the full-resolution original on top (once).
+  const wantSharp = sharp && src !== original && WEB_IMAGES.includes(entry.mime);
   return (
-    <>
+    <Zoomable onTap={onTap} onZoomChange={(s) => s > 1.6 && setSharp(true)}>
       {!loaded && <Spinner className="absolute text-white/60" />}
+      {wantSharp && <SharpLayer src={original} />}
       <img
         src={src}
         alt={entry.name}
@@ -212,7 +221,21 @@ function ImageView({ entry }: { entry: FileEntry }) {
         className={cn("max-h-full max-w-full object-contain transition-opacity select-none", loaded ? "opacity-100" : "opacity-0")}
         draggable={false}
       />
-    </>
+    </Zoomable>
+  );
+}
+
+/** Full-resolution image laid exactly over the preview; it only shows once loaded. */
+function SharpLayer({ src }: { src: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <img
+      src={src}
+      alt=""
+      onLoad={() => setOk(true)}
+      className={cn("absolute max-h-full max-w-full object-contain select-none", !ok && "invisible")}
+      draggable={false}
+    />
   );
 }
 

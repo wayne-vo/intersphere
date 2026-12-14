@@ -8,6 +8,7 @@ import { useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
 import { original, thumb, useAssetInfo, videoUrl, type Asset } from "@/lib/photos";
 import { Spinner, cn } from "@/components/ui";
+import { Zoomable, zoomBlocksSwipe } from "@/components/Zoomable";
 
 export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
   const { t, locale } = useT();
@@ -64,11 +65,11 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
       className="fixed inset-0 z-[60] flex bg-black text-white"
       role="dialog"
       aria-modal="true"
-      onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+      onTouchStart={(e) => (touch.current = zoomBlocksSwipe() || e.touches.length > 1 ? null : { x: e.touches[0].clientX, y: e.touches[0].clientY })}
       onTouchEnd={(e) => {
         const s = touch.current;
         touch.current = null;
-        if (!s) return;
+        if (!s || zoomBlocksSwipe()) return;
         const dx = e.changedTouches[0].clientX - s.x;
         const dy = e.changedTouches[0].clientY - s.y;
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)();
@@ -105,7 +106,7 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
           {asset.type === "VIDEO" ? (
             <video key={asset.id} src={videoUrl(asset.id)} poster={thumb(asset.id, "preview")} controls autoPlay playsInline className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />
           ) : (
-            <Photo key={asset.id} id={asset.id} />
+            <Photo key={asset.id} id={asset.id} onTap={() => setChrome((c) => !c)} />
           )}
           {index > 0 && (
             <button
@@ -167,10 +168,12 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
   );
 }
 
-function Photo({ id }: { id: string }) {
+function Photo({ id, onTap }: { id: string; onTap: () => void }) {
   const [loaded, setLoaded] = useState(false);
+  const [sharp, setSharp] = useState(false);
+  const [sharpOk, setSharpOk] = useState(false);
   return (
-    <>
+    <Zoomable onTap={onTap} onZoomChange={(s) => s > 1.6 && setSharp(true)}>
       {/* Small thumbnail first (usually cached from the grid), sharp preview on top. */}
       <img src={thumb(id)} alt="" className={cn("absolute max-h-full max-w-full object-contain blur-sm", loaded && "hidden")} draggable={false} />
       <img
@@ -180,7 +183,17 @@ function Photo({ id }: { id: string }) {
         className={cn("relative max-h-full max-w-full object-contain transition-opacity select-none", loaded ? "opacity-100" : "opacity-0")}
         draggable={false}
       />
-    </>
+      {/* Zoomed in: full resolution (Immich "fullsize", converted to a web format). Older Immich versions lack it – then the preview stays. */}
+      {sharp && (
+        <img
+          src={thumb(id, "fullsize")}
+          alt=""
+          onLoad={() => setSharpOk(true)}
+          className={cn("absolute max-h-full max-w-full object-contain select-none", !sharpOk && "invisible")}
+          draggable={false}
+        />
+      )}
+    </Zoomable>
   );
 }
 

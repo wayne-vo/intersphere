@@ -42,7 +42,7 @@ export interface Person {
   name: string;
 }
 
-export const thumb = (id: string, size: "thumbnail" | "preview" = "thumbnail") => `/api/photos/assets/${id}/thumb?size=${size}`;
+export const thumb = (id: string, size: "thumbnail" | "preview" | "fullsize" = "thumbnail") => `/api/photos/assets/${id}/thumb?size=${size}`;
 export const original = (id: string) => `/api/photos/assets/${id}/original`;
 export const videoUrl = (id: string) => `/api/photos/assets/${id}/video`;
 export const personThumb = (id: string) => `/api/photos/people/${id}/thumb`;

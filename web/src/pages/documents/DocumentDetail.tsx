@@ -41,7 +41,7 @@ export function DocumentDetailPage() {
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-6">
         <div className={cn(tab !== "preview" && "hidden lg:block")}>
           <div className="overflow-hidden rounded-3xl border border-line bg-[#1f2330] lg:sticky lg:top-6">
-            <PdfView url={previewDocUrl(id)} className="max-h-[78vh] min-h-[50vh] overflow-y-auto" />
+            <PdfView url={previewDocUrl(id)} scrollClassName="max-h-[78vh] min-h-[50vh]" />
           </div>
         </div>
         <div className={cn("space-y-4", tab !== "details" && "hidden lg:block")}>
