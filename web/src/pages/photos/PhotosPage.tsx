@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Clock, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
-import { PhotoSelectionProvider, SelectButton } from "@/components/photos/Selection";
+import { PhotoPanelButton, PhotoSelectionProvider, SelectButton, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
 import { api, useConnections } from "@/lib/api";
@@ -56,8 +56,12 @@ function PhotosInner() {
     return () => window.clearTimeout(h);
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const { view } = usePhotoGrid();
+  // The info panel where single photos are shown: search, favourites and the day/all timeline.
+  const inspector = !!q || tab === "favorites" || (tab === "timeline" && (view === "days" || view === "all"));
+
   return (
-    <PhotoSelectionProvider key={tab + q}>
+    <PhotoSelectionProvider key={tab + q} inspector={inspector}>
     <PhotoDropZone className="-mx-4 sm:mx-0">
       <div className="px-4 sm:px-0">
         <div className="mb-4 flex items-end justify-between gap-3 animate-fade-up">
@@ -66,6 +70,7 @@ function PhotosInner() {
             <h1 className="font-display text-[34px] leading-tight font-extrabold tracking-tight md:text-[40px]">{t("nav.photos")}</h1>
           </div>
           <div className="flex gap-2">
+            <PhotoPanelButton />
             {tab !== "albums" && tab !== "people" && <SelectButton />}
             <PhotoUploadButton />
           </div>
@@ -103,17 +108,19 @@ function PhotosInner() {
           </div>
         )}
       </div>
-      {q ? (
-        <PagedGrid queryKey={["photos", "search", q]} path={`/photos/search?q=${encodeURIComponent(q)}`} empty={t("photos.noResults")} />
-      ) : tab === "timeline" ? (
-        <Timeline />
-      ) : tab === "albums" ? (
-        <Albums />
-      ) : tab === "people" ? (
-        <People />
-      ) : (
-        <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} />
-      )}
+      <WithPhotoPanel>
+        {q ? (
+          <PagedGrid queryKey={["photos", "search", q]} path={`/photos/search?q=${encodeURIComponent(q)}`} empty={t("photos.noResults")} />
+        ) : tab === "timeline" ? (
+          <Timeline />
+        ) : tab === "albums" ? (
+          <Albums />
+        ) : tab === "people" ? (
+          <People />
+        ) : (
+          <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} />
+        )}
+      </WithPhotoPanel>
     </PhotoDropZone>
     </PhotoSelectionProvider>
   );
@@ -452,12 +459,13 @@ export function AlbumPage() {
   if (isLoading) return <Spinner />;
   if (!connected) return <ComingSoonPage service="immich" />;
   return (
-    <PhotoSelectionProvider albumId={id}>
+    <PhotoSelectionProvider albumId={id} inspector>
     <PhotoDropZone className="-mx-4 sm:mx-0" albumId={id}>
       <div className="px-4 sm:px-0">
         <div className="flex items-center justify-between gap-2">
           <BackTo to="/photos?tab=albums" label={t("photos.albums")} />
           <div className="flex gap-2">
+            <PhotoPanelButton />
             <SelectButton />
             <PhotoUploadButton albumId={id} />
             {album.data && <AlbumMenu id={id} name={album.data.name} />}
@@ -477,9 +485,11 @@ export function AlbumPage() {
           <div className="mb-3 flex justify-end px-4 sm:px-0">
             <GridSizeControl />
           </div>
-          <GridZoom>
-            <PhotoGrid assets={album.data.assets} onOpen={setViewer} />
-          </GridZoom>
+          <WithPhotoPanel>
+            <GridZoom>
+              <PhotoGrid assets={album.data.assets} onOpen={setViewer} />
+            </GridZoom>
+          </WithPhotoPanel>
         </>
       ) : (
         <GridSkeleton />
@@ -646,12 +656,15 @@ export function PersonPage() {
   if (isLoading) return <Spinner />;
   if (!connected) return <ComingSoonPage service="immich" />;
   return (
-    <PhotoSelectionProvider>
+    <PhotoSelectionProvider inspector>
     <div className="-mx-4 sm:mx-0">
       <div className="px-4 sm:px-0">
         <div className="flex items-center justify-between">
           <BackTo to="/photos?tab=people" label={t("photos.people")} />
-          <SelectButton />
+          <div className="flex gap-2">
+            <PhotoPanelButton />
+            <SelectButton />
+          </div>
         </div>
         <div className="mt-3 mb-5 flex items-center gap-4">
           <img src={personThumb(id)} alt="" className="size-16 rounded-full object-cover shadow-card" />
@@ -659,7 +672,9 @@ export function PersonPage() {
           <PinButton spec={{ kind: "person", target: id, label: name || t("photos.unnamed") }} />
         </div>
       </div>
-      <PagedGrid queryKey={["photos", "person", id]} path={`/photos/people/${id}/assets`} empty={t("photos.empty")} />
+      <WithPhotoPanel>
+        <PagedGrid queryKey={["photos", "person", id]} path={`/photos/people/${id}/assets`} empty={t("photos.empty")} />
+      </WithPhotoPanel>
     </div>
     </PhotoSelectionProvider>
   );

@@ -7,6 +7,7 @@ import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
 import { original, thumb, useAssetInfo, videoUrl, type Asset } from "@/lib/photos";
+import { usePhotoSelection } from "./Selection";
 import { Spinner, cn } from "@/components/ui";
 import { Zoomable, zoomBlocksSwipe } from "@/components/Zoomable";
 
@@ -20,6 +21,11 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
   const [fav, setFav] = useState<Record<string, boolean>>({});
   const touch = useRef<{ x: number; y: number } | null>(null);
   const info = useAssetInfo(showInfo ? asset?.id : null);
+  // The info panel next to the grid shows the photo viewed last.
+  const setFocus = usePhotoSelection()?.setFocus;
+  useEffect(() => {
+    if (asset?.id) setFocus?.(asset.id);
+  }, [asset?.id, setFocus]);
 
   const prev = useCallback(() => index > 0 && onIndex(index - 1), [index, onIndex]);
   const next = useCallback(() => index < assets.length - 1 && onIndex(index + 1), [index, assets.length, onIndex]);

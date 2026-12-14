@@ -181,6 +181,10 @@ export async function assetInfo(ctx: Ctx, id: string) {
       people?: { id: string; name: string }[];
     }
   >(S, ctx.target, `/api/assets/${encodeURIComponent(id)}`, { headers: headers(ctx.creds) });
+  // Albums that contain the asset (info panel); an older Immich without the filter just yields none.
+  const inAlbums = await callJson<{ id: string; albumName: string }[]>(S, ctx.target, `/api/albums?assetId=${encodeURIComponent(id)}`, { headers: headers(ctx.creds) }).catch(
+    () => [],
+  );
   const e = a.exifInfo ?? {};
   return {
     ...toAsset(a),
@@ -199,6 +203,7 @@ export async function assetInfo(ctx: Ctx, id: string) {
     height: e.exifImageHeight ?? null,
     description: e.description ?? null,
     people: (a.people ?? []).filter((p) => p.name).map((p) => ({ id: p.id, name: p.name })),
+    albums: (Array.isArray(inAlbums) ? inAlbums : []).map((x) => ({ id: x.id, name: x.albumName })),
   };
 }
 

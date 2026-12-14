@@ -74,11 +74,27 @@ function useViewportWidth() {
   );
 }
 
+/** Width taken by the photo info panel (components/photos/Inspector.tsx), 0 when hidden. */
+let panel = 0;
+export function setPhotoPanel(px: number) {
+  if (px === panel) return;
+  panel = px;
+  // Same listeners as a resize: column counts are recomputed.
+  vwListeners.forEach((l) => l());
+}
+function usePanelWidth() {
+  return useSyncExternalStore(
+    (l) => (vwListeners.add(l), () => vwListeners.delete(l)),
+    () => panel,
+    () => panel,
+  );
+}
+
 /** How much wider the photo content area is than BASE_WIDTH (≥ 1); matches Shell's layout. */
 export function wideFactor(width: number) {
   const sidebar = width >= 1024 ? 248 : 76;
   const padding = width >= 1280 ? 80 : 64;
-  const content = Math.min(width - sidebar, MAX_WIDTH) - padding;
+  const content = Math.min(width - sidebar, MAX_WIDTH) - padding - panel;
   return Math.max(1, content / BASE_WIDTH);
 }
 
@@ -90,6 +106,7 @@ export function wideFactor(width: number) {
 export function useGridCols(wide: boolean) {
   const p = usePhotoGrid();
   const width = useViewportWidth();
+  usePanelWidth();
   if (!wide) {
     const cols = clamp(p.colsPhone, COLS_PHONE);
     const setCols = (n: number) => setPhotoGrid({ colsPhone: clamp(n, COLS_PHONE) });
