@@ -118,7 +118,13 @@ export const adminRoutes = new Hono<AppEnv>()
       ...(incoming.office ?? {}),
       jwtSecret: secret === null ? "" : secret ? String(secret) : current.office.jwtSecret,
     };
-    const next = servicesSchema.parse({ ...incoming, office });
+    const incomingOd = (incoming.onedrive ?? {}) as Record<string, unknown> & { clientSecret?: string | null };
+    const odSecret = incomingOd.clientSecret;
+    const onedrive = {
+      ...incomingOd,
+      clientSecret: odSecret === null ? "" : odSecret ? String(odSecret) : current.onedrive.clientSecret,
+    };
+    const next = servicesSchema.parse({ ...incoming, office, onedrive });
     saveServices(next);
     return c.json(publicServices(next, true));
   })

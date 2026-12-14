@@ -7,6 +7,7 @@ import { connectFtp } from "./ftp.js";
 import { mimeFor } from "./mime.js";
 import { connectSftp } from "./sftp.js";
 import { connectSmb } from "./smb.js";
+import { connectOnedrive } from "./onedrive.js";
 import type { DriveConfig, DriveKind, Driver, RawEntry } from "./types.js";
 import { connectWebdav } from "./webdav.js";
 
@@ -41,11 +42,15 @@ export interface DriveInfo {
   hasKey: boolean;
   hostKey: string | null;
   canCopy: boolean;
+  /** OneDrive: the Microsoft account. */
+  account: string | null;
+  needsLogin: boolean;
 }
 
 export function describe(kind: DriveKind, cfg: DriveConfig) {
   if (kind === "webdav") return cfg.url ?? "";
   if (kind === "smb") return `//${cfg.host ?? ""}/${cfg.share ?? ""}`;
+  if (kind === "onedrive") return cfg.account ?? "OneDrive";
   return `${cfg.host ?? ""}${cfg.port ? ":" + cfg.port : ""}`;
 }
 
@@ -56,7 +61,7 @@ function info(row: DriveRow): DriveInfo {
     name: row.name,
     kind: row.kind,
     address: describe(row.kind, cfg),
-    username: cfg.username ?? "",
+    username: row.kind === "onedrive" ? "" : (cfg.username ?? ""),
     root: cfg.root ?? "/",
     port: cfg.port ?? null,
     share: cfg.share ?? "",
@@ -67,7 +72,9 @@ function info(row: DriveRow): DriveInfo {
     hasPassword: !!cfg.password,
     hasKey: !!cfg.privateKey,
     hostKey: cfg.hostKey ?? null,
-    canCopy: row.kind === "webdav" || row.kind === "sftp",
+    canCopy: row.kind === "webdav" || row.kind === "sftp" || row.kind === "onedrive",
+    account: cfg.account ?? null,
+    needsLogin: row.kind === "onedrive" && !cfg.refreshToken,
   };
 }
 
@@ -110,6 +117,11 @@ export function updateDrive(userId: string, id: string, name: string, cfg: Drive
   return info(row(userId, id));
 }
 
+/** Stores new settings without touching the name (token refresh). */
+export function saveConfig(userId: string, id: string, cfg: DriveConfig) {
+  db.prepare("UPDATE drives SET data_enc = ?, updated_at = ? WHERE id = ? AND user_id = ?").run(encrypt(cfg), now(), id, userId);
+}
+
 export function deleteDrive(userId: string, id: string) {
   db.prepare("DELETE FROM drives WHERE id = ? AND user_id = ?").run(id, userId);
 }
@@ -119,7 +131,8 @@ export function reorderDrives(userId: string, ids: string[]) {
   ids.forEach((id, i) => stmt.run(i, id, userId));
 }
 
-export function connect(kind: DriveKind, cfg: DriveConfig): Promise<Driver> {
+/** onUpdate: called when the driver changed its settings (OneDrive refreshed its tokens). */
+export function connect(kind: DriveKind, cfg: DriveConfig, onUpdate?: (cfg: DriveConfig) => void): Promise<Driver> {
   switch (kind) {
     case "sftp":
       return connectSftp(cfg);
@@ -129,6 +142,8 @@ export function connect(kind: DriveKind, cfg: DriveConfig): Promise<Driver> {
       return connectWebdav(cfg);
     case "smb":
       return connectSmb(cfg);
+    case "onedrive":
+      return connectOnedrive(cfg, onUpdate);
   }
 }
 
@@ -146,7 +161,8 @@ export class DriveSession {
 
   static async open(userId: string, id: string) {
     const d = getDrive(userId, id);
-    return new DriveSession(id, d.kind, await connect(d.kind, d.config), cleanPath(d.config.root || "/"));
+    const persist = (cfg: DriveConfig) => saveConfig(userId, id, cfg);
+    return new DriveSession(id, d.kind, await connect(d.kind, d.config, persist), cleanPath(d.config.root || "/"));
   }
 
   /** Runs fn and always closes the connection afterwards. */
