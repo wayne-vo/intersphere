@@ -216,7 +216,7 @@ export function UsersPage() {
         )}
         {users.data?.map((u) => (
           <div key={u.id} className="flex items-center gap-3 px-4 py-3.5">
-            <Avatar name={u.displayName} className={u.disabled ? "opacity-40" : ""} />
+            <Avatar name={u.displayName} userId={u.id} version={u.avatar} className={u.disabled ? "opacity-40" : ""} />
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="truncate text-[15px] font-semibold">{u.displayName}</span>

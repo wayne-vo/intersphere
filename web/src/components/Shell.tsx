@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState, type DragEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { FileText, FolderClosed, Home, Image, LogOut, MoreHorizontal, Settings } from "lucide-react";
@@ -7,6 +7,8 @@ import { useT, type MessageKey } from "@/lib/i18n";
 import { cn } from "./ui";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { DownloadStatus } from "./DownloadStatus";
+import { readEntries, SidebarPlaces, useMoveInto } from "./SidebarPlaces";
+import { DRAG_ENTRIES } from "@/lib/files";
 
 const mainNav: { to: string; key: MessageKey; icon: typeof Home; end?: boolean }[] = [
   { to: "/", key: "nav.today", icon: Home, end: true },
@@ -19,18 +21,38 @@ export function Logo({ className }: { className?: string }) {
   return <img src="/icons/favicon.svg" alt="" className={cn("size-8 rounded-[10px]", className)} />;
 }
 
-export function Avatar({ name, className }: { name: string; className?: string }) {
+/** Profile picture, or initials on the accent gradient. */
+export function Avatar({ name, userId, version, className }: { name: string; userId?: string; version?: number; className?: string }) {
+  const [failed, setFailed] = useState(false);
   const initials = name
     .split(/\s+/)
     .map((p) => p[0])
     .join("")
     .slice(0, 2)
     .toUpperCase();
+  if (userId && version && !failed) {
+    return (
+      <img
+        src={avatarUrl(userId, version)}
+        alt=""
+        onError={() => setFailed(true)}
+        className={cn("inline-block size-9 shrink-0 rounded-full bg-surface-2 object-cover", className)}
+      />
+    );
+  }
   return (
     <span className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-gradient text-[13px] font-bold text-white", className)}>
       {initials || "?"}
     </span>
   );
+}
+
+export const avatarUrl = (userId: string, version: number) => `/api/avatars/${encodeURIComponent(userId)}?v=${version}`;
+
+/** The signed-in user's picture. */
+export function MyAvatar({ className }: { className?: string }) {
+  const { user } = useMe();
+  return <Avatar name={user.displayName} userId={user.id} version={user.avatar} className={className} />;
 }
 
 export function useLogout() {
@@ -46,23 +68,44 @@ function Sidebar() {
   const { t } = useT();
   const { user } = useMe();
   const logout = useLogout();
+  const moveInto = useMoveInto();
+  const [over, setOver] = useState(false);
+  // "Dateien" accepts dragged Nextcloud items: moves them to the top folder.
+  const filesDrop = {
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG_ENTRIES)) return;
+      e.preventDefault();
+      setOver(true);
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (e: DragEvent) => {
+      setOver(false);
+      const entries = readEntries(e);
+      if (!entries) return;
+      e.preventDefault();
+      void moveInto(entries, "/");
+    },
+  };
   return (
-    <aside className="fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col border-r border-line glass pt-safe md:flex lg:w-[248px]">
+    <aside className="group/side fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col border-r border-line glass pt-safe md:flex lg:w-[248px]">
       <div className="flex h-16 items-center gap-2.5 px-5 lg:px-5">
         <Logo />
         <span className="hidden font-display text-[17px] font-extrabold tracking-tight lg:inline">NexDesk</span>
       </div>
-      <nav className="mt-2 flex-1 space-y-1 px-3">
+      <nav className="no-scrollbar mt-2 flex-1 overflow-y-auto px-3 pb-3">
+        <div className="space-y-1">
         {mainNav.map(({ to, key, icon: Icon, end }) => (
           <NavLink
             key={to}
             to={to}
             end={end}
             title={t(key)}
+            {...(to === "/files" ? filesDrop : {})}
             className={({ isActive }) =>
               cn(
                 "group flex h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] font-semibold transition justify-center lg:justify-start",
                 isActive ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
+                to === "/files" && over && "bg-accent-soft text-accent ring-2 ring-accent",
               )
             }
           >
@@ -70,6 +113,8 @@ function Sidebar() {
             <span className="hidden lg:inline">{t(key)}</span>
           </NavLink>
         ))}
+        </div>
+        <SidebarPlaces />
       </nav>
       <div className="space-y-1 border-t border-line px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <NavLink
@@ -86,7 +131,9 @@ function Sidebar() {
           <span className="hidden lg:inline">{t("nav.settings")}</span>
         </NavLink>
         <div className="flex items-center gap-3 rounded-xl px-1.5 py-1.5 justify-center lg:justify-start lg:px-2">
-          <Avatar name={user.displayName} />
+          <NavLink to="/settings/profile" title={t("settings.profile")} className="shrink-0 rounded-full">
+            <MyAvatar />
+          </NavLink>
           <div className="hidden min-w-0 flex-1 lg:block">
             <div className="truncate text-[13.5px] font-semibold">{user.displayName}</div>
             <div className="truncate text-[12px] text-subtle">@{user.username}</div>

@@ -67,6 +67,8 @@ export interface User {
   disabled: boolean;
   createdAt: number;
   twoFactor: boolean;
+  /** 0 = no picture, otherwise a version for /api/avatars/:id */
+  avatar: number;
 }
 
 export interface ServiceConfig {

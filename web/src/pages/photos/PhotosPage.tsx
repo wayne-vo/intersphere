@@ -10,6 +10,7 @@ import { serviceColor } from "@/components/ServiceIcon";
 import { Card, Notice, Spinner, cn } from "@/components/ui";
 import { GridSkeleton, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
+import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 
 type Tab = "timeline" | "albums" | "people" | "favorites";
@@ -243,7 +244,10 @@ export function AlbumPage() {
     <div className="-mx-4 sm:mx-0">
       <div className="px-4 sm:px-0">
         <BackTo to="/photos?tab=albums" label={t("photos.albums")} />
-        <h1 className="mt-2 mb-1 font-display text-[30px] leading-tight font-extrabold tracking-tight md:text-[38px]">{album.data?.name ?? " "}</h1>
+        <div className="mt-2 mb-1 flex items-center gap-2">
+          <h1 className="font-display text-[30px] leading-tight font-extrabold tracking-tight md:text-[38px]">{album.data?.name ?? " "}</h1>
+          {album.data && <PinButton spec={{ kind: "album", target: id, label: album.data.name }} />}
+        </div>
         <p className="mb-5 text-[14px] text-muted">{album.data ? t("photos.items", { n: formatNumber(album.data.count, locale) }) : t("common.loading")}</p>
         {album.data?.description && <p className="mb-5 text-[14.5px] text-muted">{album.data.description}</p>}
       </div>
@@ -299,6 +303,7 @@ export function PersonPage() {
         <div className="mt-3 mb-5 flex items-center gap-4">
           <img src={personThumb(id)} alt="" className="size-16 rounded-full object-cover shadow-card" />
           <h1 className="font-display text-[28px] leading-tight font-extrabold tracking-tight md:text-[36px]">{name || t("photos.unnamed")}</h1>
+          <PinButton spec={{ kind: "person", target: id, label: name || t("photos.unnamed") }} />
         </div>
       </div>
       <PagedGrid queryKey={["photos", "person", id]} path={`/photos/people/${id}/assets`} empty={t("photos.empty")} />

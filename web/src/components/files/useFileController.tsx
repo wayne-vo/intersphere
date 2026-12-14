@@ -1,11 +1,12 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, Copy, Download, ImageUp, ExternalLink, FileInput, FolderInput, PencilLine, Share2, Star, Trash2, Eye } from "lucide-react";
+import { Archive, Copy, Download, ImageUp, ExternalLink, FileInput, FolderInput, PencilLine, Pin, PinOff, Share2, Star, Trash2, Eye, CloudUpload } from "lucide-react";
 import { api, useConnections, useMe } from "@/lib/api";
 import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
 import { download } from "@/lib/download";
-import { downloadUrl, fileKind, folderRoute, joinPath, OFFICE_KINDS, parentOf, zipUrl, type FileEntry } from "@/lib/files";
+import { downloadUrl, fileKind, folderRoute, fsBase, joinPath, OFFICE_KINDS, parentOf, useDrives, zipUrl, type FileEntry } from "@/lib/files";
+import { useShortcuts } from "@/lib/sidebar";
 import { errorMessage, useT } from "@/lib/i18n";
 import { ActionSheet, ContextMenu, MoveDialog, NameDialog, PhotoTargetDialog, ShareDialog, type SheetAction } from "./Dialogs";
 import { Viewer } from "./Viewer";
@@ -14,12 +15,12 @@ import { AreaPicker } from "@/components/areas/AreaPicker";
 type Dialog =
   | { kind: "menu"; entry: FileEntry }
   | { kind: "rename"; entry: FileEntry }
-  | { kind: "move"; entries: FileEntry[]; mode: "move" | "copy" }
+  | { kind: "move"; entries: FileEntry[]; mode: "move" | "copy" | "toNextcloud" }
   | { kind: "share"; entry: FileEntry }
   | { kind: "fileInto"; entries: FileEntry[] }
   | { kind: "photos"; entries: FileEntry[] }
   | { kind: "context"; entry: FileEntry; x: number; y: number }
-  | { kind: "mkdir"; dir: string }
+  | { kind: "mkdir"; dir: string; drive?: string }
   | { kind: "newdoc"; dir: string; type: "docx" | "xlsx" | "pptx" }
   | null;
 
@@ -38,10 +39,17 @@ export function useFileController() {
   const { sendFromNextcloud, fileIntoArea, toPhotos } = usePaperlessUpload();
   const immichConnected = !!connections.data?.find((c) => c.service === "immich" && c.connected);
   const [viewer, setViewer] = useState<{ items: FileEntry[]; index: number } | null>(null);
+  const shortcuts = useShortcuts();
+  const drives = useDrives();
+  const ncConnected = !!connections.data?.find((c) => c.service === "nextcloud" && c.connected);
+  const canCopy = (e: FileEntry) => !e.drive || !!drives.data?.find((d) => d.id === e.drive)?.canCopy;
+  const pinSpec = (e: FileEntry) => ({ kind: "folder" as const, target: e.path, drive: e.drive, label: e.name || drives.data?.find((d) => d.id === e.drive)?.name || "/" });
 
   const refresh = useCallback(
     (...dirs: string[]) => {
       for (const d of dirs) void qc.invalidateQueries({ queryKey: ["files", "folder", d] });
+      // Drive folders are cheap to reload and keyed by drive, so refresh them all.
+      void qc.invalidateQueries({ queryKey: ["files", "drive"] });
       void qc.invalidateQueries({ queryKey: ["files", "recent"] });
       void qc.invalidateQueries({ queryKey: ["files", "favorites"] });
       void qc.invalidateQueries({ queryKey: ["files", "search"] });
@@ -59,8 +67,8 @@ export function useFileController() {
 
   const open = useCallback(
     (e: FileEntry, siblings?: FileEntry[]) => {
-      if (e.type === "dir") return navigate(folderRoute(e.path));
-      if (OFFICE_KINDS.includes(fileKind(e)) && services.office.enabled) return openOffice(e);
+      if (e.type === "dir") return navigate(folderRoute(e.path, e.drive));
+      if (!e.drive && OFFICE_KINDS.includes(fileKind(e)) && services.office.enabled) return openOffice(e);
       const list = (siblings ?? [e]).filter((s) => s.type === "file");
       const index = Math.max(0, list.findIndex((s) => s.path === e.path));
       setViewer({ items: list, index });
@@ -98,7 +106,11 @@ export function useFileController() {
       if (!confirm(question)) return false;
       const gone = new Set(entries.map((e) => e.path));
       try {
-        await api("/files/delete", { body: { paths: entries.map((e) => e.path) } });
+        await api(`${fsBase(entries[0].drive)}/delete`, { body: { paths: entries.map((e) => e.path) } });
+        for (const e of entries) {
+          const pinned = e.type === "dir" ? shortcuts.find({ kind: "folder", target: e.path, drive: e.drive }) : undefined;
+          if (pinned) shortcuts.remove(pinned.id);
+        }
         setViewer((v) => {
           if (!v) return v;
           const items = v.items.filter((x) => !gone.has(x.path));
@@ -113,7 +125,7 @@ export function useFileController() {
         void qc.invalidateQueries({ queryKey: ["files", "trash"] });
       }
     },
-    [qc, refresh, t],
+    [qc, refresh, t, shortcuts],
   );
   const remove = useCallback((e: FileEntry) => removeMany([e]), [removeMany]);
 
@@ -127,84 +139,136 @@ export function useFileController() {
     [refresh],
   );
 
-  /** Folders come as ZIP. On iPhone/iPad apps this goes through the share sheet. */
-  const downloadMany = useCallback((entries: FileEntry[]) => {
-    download(entries.map((e) => (e.type === "dir" ? { url: zipUrl(e.path), name: `${e.name}.zip` } : { url: downloadUrl(e.path), name: e.name })));
+  /** Folders come as ZIP (not on external drives). On iPhone/iPad apps this goes through the share sheet. */
+  const downloadMany = useCallback((all: FileEntry[]) => {
+    const entries = all.filter((e) => !(e.drive && e.type === "dir"));
+    download(
+      entries.map((e) =>
+        e.type === "dir" ? { url: zipUrl(e.path), name: `${e.name}.zip` } : { url: downloadUrl(e.path, false, e.drive), name: e.name },
+      ),
+    );
   }, []);
 
   const isDoc = (e: FileEntry) => e.type === "file" && ["pdf", "image", ...OFFICE_KINDS].includes(fileKind(e));
   const isMedia = (e: FileEntry) => e.type === "file" && (e.mime.startsWith("image/") || e.mime.startsWith("video/"));
 
   /** Actions for a selection of several items (toolbar on desktop, bar at the bottom on phones). */
-  const bulkActions = (entries: FileEntry[], done: () => void): SheetAction[] => [
-    { key: "move", label: t("files.move"), icon: <FolderInput />, onClick: () => setDialog({ kind: "move", entries, mode: "move" }) },
-    { key: "copy", label: t("files.copyAction"), icon: <Copy />, onClick: () => setDialog({ kind: "move", entries, mode: "copy" }) },
-    { key: "download", label: t("files.download"), icon: <Download />, onClick: () => downloadMany(entries) },
-    { key: "fav", label: t("files.favorite"), icon: <Star />, onClick: () => void favoriteMany(entries).then(done) },
-    {
-      key: "fileInto",
-      label: t("areas.fileInto"),
-      icon: <Archive />,
-      hidden: !paperlessConnected || !entries.every(isDoc),
-      onClick: () => setDialog({ kind: "fileInto", entries }),
-    },
-    {
-      key: "photos",
-      label: t("photos.toPhotos"),
-      icon: <ImageUp />,
-      hidden: !immichConnected || !entries.every(isMedia),
-      onClick: () => setDialog({ kind: "photos", entries }),
-    },
-    { key: "delete", label: t("common.delete"), icon: <Trash2 />, danger: true, onClick: () => void removeMany(entries).then((ok) => ok && done()) },
-  ];
+  const bulkActions = (entries: FileEntry[], done: () => void): SheetAction[] => {
+    const drive = entries[0]?.drive;
+    return [
+      { key: "move", label: t("files.move"), icon: <FolderInput />, onClick: () => setDialog({ kind: "move", entries, mode: "move" }) },
+      {
+        key: "copy",
+        label: t("files.copyAction"),
+        icon: <Copy />,
+        hidden: !!drive && !(canCopy(entries[0]) && entries.every((e) => e.type === "file")),
+        onClick: () => setDialog({ kind: "move", entries, mode: "copy" }),
+      },
+      {
+        key: "toNextcloud",
+        label: t("drives.toNextcloud"),
+        icon: <CloudUpload />,
+        hidden: !drive || !ncConnected,
+        onClick: () => setDialog({ kind: "move", entries, mode: "toNextcloud" }),
+      },
+      { key: "download", label: t("files.download"), icon: <Download />, hidden: !!drive && entries.every((e) => e.type === "dir"), onClick: () => downloadMany(entries) },
+      { key: "fav", label: t("files.favorite"), icon: <Star />, hidden: !!drive, onClick: () => void favoriteMany(entries).then(done) },
+      {
+        key: "pin",
+        label: t("sidebar.pin"),
+        icon: <Pin />,
+        hidden: !entries.every((e) => e.type === "dir"),
+        onClick: () => (shortcuts.add(entries.map(pinSpec)), done()),
+      },
+      {
+        key: "fileInto",
+        label: t("areas.fileInto"),
+        icon: <Archive />,
+        hidden: !!drive || !paperlessConnected || !entries.every(isDoc),
+        onClick: () => setDialog({ kind: "fileInto", entries }),
+      },
+      {
+        key: "photos",
+        label: t("photos.toPhotos"),
+        icon: <ImageUp />,
+        hidden: !!drive || !immichConnected || !entries.every(isMedia),
+        onClick: () => setDialog({ kind: "photos", entries }),
+      },
+      { key: "delete", label: t("common.delete"), icon: <Trash2 />, danger: true, onClick: () => void removeMany(entries).then((ok) => ok && done()) },
+    ];
+  };
 
   const menuActions = (e: FileEntry) => {
     const kind = fileKind(e);
     const isOffice = OFFICE_KINDS.includes(kind);
+    const nc = !e.drive;
+    const pinned = e.type === "dir" ? shortcuts.find({ kind: "folder", target: e.path, drive: e.drive }) : undefined;
     return [
-      { key: "open", label: t("common.open"), icon: <Eye />, onClick: () => (isOffice ? openOffice(e) : open(e)) },
-      { key: "share", label: t("files.share"), icon: <Share2 />, onClick: () => setDialog({ kind: "share", entry: e }) },
+      { key: "open", label: t("common.open"), icon: <Eye />, onClick: () => (nc && isOffice ? openOffice(e) : open(e)) },
+      { key: "share", label: t("files.share"), icon: <Share2 />, hidden: !nc, onClick: () => setDialog({ kind: "share", entry: e }) },
       {
         key: "fav",
         label: e.favorite ? t("files.unfavorite") : t("files.favorite"),
         icon: <Star />,
+        hidden: !nc,
         onClick: () => void toggleFavorite(e),
+      },
+      {
+        key: "pin",
+        label: pinned ? t("sidebar.unpin") : t("sidebar.pin"),
+        icon: pinned ? <PinOff /> : <Pin />,
+        hidden: e.type !== "dir",
+        onClick: () => (pinned ? shortcuts.remove(pinned.id) : shortcuts.add([pinSpec(e)])),
       },
       { key: "rename", label: t("files.rename"), icon: <PencilLine />, onClick: () => setDialog({ kind: "rename", entry: e }) },
       { key: "move", label: t("files.move"), icon: <FolderInput />, onClick: () => setDialog({ kind: "move", entries: [e], mode: "move" }) },
-      { key: "copy", label: t("files.copyAction"), icon: <Copy />, onClick: () => setDialog({ kind: "move", entries: [e], mode: "copy" }) },
+      {
+        key: "copy",
+        label: t("files.copyAction"),
+        icon: <Copy />,
+        hidden: !nc && !(canCopy(e) && e.type === "file"),
+        onClick: () => setDialog({ kind: "move", entries: [e], mode: "copy" }),
+      },
+      {
+        key: "toNextcloud",
+        label: t("drives.toNextcloud"),
+        icon: <CloudUpload />,
+        hidden: nc || !ncConnected,
+        onClick: () => setDialog({ kind: "move", entries: [e], mode: "toNextcloud" }),
+      },
       {
         key: "download",
         label: e.type === "dir" ? t("files.downloadZip") : t("files.download"),
         icon: <Download />,
+        hidden: !nc && e.type === "dir",
         onClick: () => downloadMany([e]),
       },
       {
         key: "fileInto",
         label: t("areas.fileInto"),
         icon: <Archive />,
-        hidden: !paperlessConnected || !(kind === "pdf" || kind === "image" || isOffice),
+        hidden: !nc || !paperlessConnected || !(kind === "pdf" || kind === "image" || isOffice),
         onClick: () => setDialog({ kind: "fileInto", entries: [e] }),
       },
       {
         key: "photos",
         label: t("photos.toPhotos"),
         icon: <ImageUp />,
-        hidden: !immichConnected || !isMedia(e),
+        hidden: !nc || !immichConnected || !isMedia(e),
         onClick: () => setDialog({ kind: "photos", entries: [e] }),
       },
       {
         key: "paperless",
         label: t("documents.sendToPaperless"),
         icon: <FileInput />,
-        hidden: !paperlessConnected || !(kind === "pdf" || kind === "image" || isOffice),
+        hidden: !nc || !paperlessConnected || !(kind === "pdf" || kind === "image" || isOffice),
         onClick: () => sendFromNextcloud(e.path),
       },
       {
         key: "nextcloud",
         label: t("soon.openIn", { service: "Nextcloud" }),
         icon: <ExternalLink />,
-        hidden: !e.fileId || !services.nextcloud.url,
+        hidden: !nc || !e.fileId || !services.nextcloud.url,
         onClick: () =>
           window.open(
             e.type === "dir"
@@ -247,7 +311,8 @@ export function useFileController() {
           onSubmit={async (name) => {
             const e = dialog.entry;
             const dir = parentOf(e.path);
-            await api("/files/move", { body: { from: e.path, to: joinPath(dir, name) } });
+            await api(`${fsBase(e.drive)}/move`, { body: { from: e.path, to: joinPath(dir, name) } });
+            if (e.type === "dir") shortcuts.followMove(e.path, joinPath(dir, name), e.drive);
             refresh(dir);
           }}
         />
@@ -258,7 +323,7 @@ export function useFileController() {
           submitLabel={t("files.create")}
           onClose={() => setDialog(null)}
           onSubmit={async (name) => {
-            await api("/files/mkdir", { body: { path: dialog.dir, name } });
+            await api(`${fsBase(dialog.drive)}/mkdir`, { body: { path: dialog.dir, name } });
             refresh(dialog.dir);
           }}
         />
@@ -281,7 +346,10 @@ export function useFileController() {
           entries={dialog.entries}
           mode={dialog.mode}
           onClose={() => setDialog(null)}
-          onDone={(target) => refresh(...new Set(dialog.entries.map((e) => parentOf(e.path))), target)}
+          onDone={(target) => {
+            if (dialog.mode === "move") for (const e of dialog.entries) if (e.type === "dir") shortcuts.followMove(e.path, joinPath(target, e.name), e.drive);
+            refresh(...new Set(dialog.entries.map((e) => parentOf(e.path))), target);
+          }}
         />
       )}
       {dialog?.kind === "share" && <ShareDialog entry={dialog.entry} onClose={() => setDialog(null)} />}
@@ -311,19 +379,20 @@ export function useFileController() {
     rename: (entry: FileEntry) => setDialog({ kind: "rename", entry }),
     bulkActions,
     removeMany,
-    /** Moves items into a folder (drag and drop). */
+    /** Moves items into a folder (drag and drop). Only within the same place (Nextcloud or one drive). */
     moveInto: async (entries: FileEntry[], target: string) => {
       const list = entries.filter((e) => e.path !== target && !target.startsWith(e.path + "/") && parentOf(e.path) !== target);
       for (const e of list) {
         try {
-          await api("/files/move", { body: { from: e.path, to: joinPath(target, e.name) } });
+          await api(`${fsBase(e.drive)}/move`, { body: { from: e.path, to: joinPath(target, e.name) } });
+          if (e.type === "dir") shortcuts.followMove(e.path, joinPath(target, e.name), e.drive);
         } catch (err) {
           alert(`${e.name}: ${(err as { code?: string }).code === "conflict" ? t("files.exists") : errorMessage(t, err)}`);
         }
       }
       refresh(...new Set(list.map((e) => parentOf(e.path))), target);
     },
-    newFolder: (dir: string) => setDialog({ kind: "mkdir", dir }),
+    newFolder: (dir: string, drive?: string) => setDialog({ kind: "mkdir", dir, drive }),
     newDocument: (dir: string, type: "docx" | "xlsx" | "pptx") => setDialog({ kind: "newdoc", dir, type }),
     officeEnabled: services.office.enabled,
     share: (entry: FileEntry) => setDialog({ kind: "share", entry }),

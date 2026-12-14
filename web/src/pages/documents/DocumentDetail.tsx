@@ -7,6 +7,7 @@ import { errorMessage, useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
 import { downloadDocUrl, previewDocUrl, useDocument, usePaperlessMeta, type PDocDetail, type PTag } from "@/lib/paperless";
 import { PdfView } from "@/components/PdfView";
+import { PrintButton } from "@/components/PrintButton";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { TagPill } from "./DocumentsPage";
 
@@ -190,6 +191,13 @@ function DetailsCard({ doc }: { doc: PDocDetail }) {
         <Button size="sm" icon={<Download className="size-3.5" />} onClick={() => download({ url: downloadDocUrl(doc.id) })}>
           {t("files.download")}
         </Button>
+        <PrintButton
+          url={previewDocUrl(doc.id)}
+          kind="pdf"
+          title={doc.title}
+          label
+          className="h-8 rounded-lg border border-line bg-surface px-3 text-[13px] font-semibold hover:bg-surface-2 [&>svg]:size-3.5"
+        />
         <Button size="sm" icon={<FileDown className="size-3.5" />} onClick={() => download({ url: downloadDocUrl(doc.id, true) })}>
           {t("documents.downloadOriginal")}
         </Button>

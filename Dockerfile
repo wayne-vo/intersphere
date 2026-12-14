@@ -19,6 +19,8 @@ ENV NODE_ENV=production \
     DATA_DIR=/data \
     PORT=3000
 WORKDIR /app
+# smbclient for SMB drives (SMB2/3 with signing and encryption).
+RUN apk add --no-cache samba-client
 COPY package.json package-lock.json ./
 COPY server/package.json server/
 COPY web/package.json web/

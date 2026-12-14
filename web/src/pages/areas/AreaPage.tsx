@@ -9,6 +9,7 @@ import { useT } from "@/lib/i18n";
 import { emptyFilter, thumbUrl, useDocuments, usePaperlessMeta, type PDoc } from "@/lib/paperless";
 import { thumb, useAlbum } from "@/lib/photos";
 import { AreaEditor } from "@/components/areas/AreaDialogs";
+import { PinButton } from "@/components/PinButton";
 import { useAreaSubtitle } from "@/components/areas/useAreaSubtitle";
 import { FileIcon } from "@/components/files/FileThumb";
 import { useIsDesktop } from "@/components/files/FileCollection";
@@ -95,13 +96,16 @@ export function AreaPage() {
             <ArrowLeft className="size-4" />
             {t("nav.today")}
           </Link>
-          <button
-            onClick={() => setEditing(true)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 text-[13px] font-semibold backdrop-blur hover:bg-white/30"
-          >
-            <Pencil className="size-3.5" />
-            {t("areas.edit")}
-          </button>
+          <div className="flex items-center gap-2">
+            <PinButton spec={{ kind: "area", target: area.id, label: area.name }} className="rounded-full bg-white/20 p-1.5 text-white backdrop-blur hover:bg-white/30 hover:text-white [&>svg]:size-4" />
+            <button
+              onClick={() => setEditing(true)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/20 px-3 py-1.5 text-[13px] font-semibold backdrop-blur hover:bg-white/30"
+            >
+              <Pencil className="size-3.5" />
+              {t("areas.edit")}
+            </button>
+          </div>
         </div>
         <h1 className="relative mt-8 font-display text-[34px] leading-none font-extrabold tracking-tight sm:text-[42px]">{area.name}</h1>
         <p className="relative mt-2 text-[14px] font-medium opacity-80">{subtitle(area) || " "}</p>

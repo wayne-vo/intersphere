@@ -4,7 +4,7 @@ import { useAlbums } from "@/lib/photos";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, Copy, Folder, Link2, Lock, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
-import { filesKey, joinPath, parentOf, sortEntries, useFolder, type FileEntry, type Share } from "@/lib/files";
+import { filesKey, fsBase, joinPath, parentOf, sortEntries, useFolder, type FileEntry, type Share } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
 import { Button, Input, Modal, Notice, Segmented, Spinner, Toggle, cn } from "@/components/ui";
@@ -129,26 +129,35 @@ export function MoveDialog({
   onDone,
 }: {
   entries: FileEntry[];
-  mode: "move" | "copy";
+  /** toNextcloud: copy from an external drive into a Nextcloud folder. */
+  mode: "move" | "copy" | "toNextcloud";
   onClose: () => void;
   onDone: (targetDir: string) => void;
 }) {
   const { t } = useT();
-  const start = parentOf(entries[0].path);
+  const source = entries[0].drive;
+  // The folder list shows the target: the same place, or Nextcloud when copying over.
+  const browse = mode === "toNextcloud" ? undefined : source;
+  const start = mode === "toNextcloud" ? "/" : parentOf(entries[0].path);
   const [dir, setDir] = useState(start);
-  const folder = useFolder(dir);
+  const folder = useFolder(dir, true, browse);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const moving = new Set(entries.map((e) => e.path));
+  const moving = new Set(mode === "toNextcloud" ? [] : entries.map((e) => e.path));
   const dirs = sortEntries(folder.data?.items.filter((i) => i.type === "dir") ?? [], "name", 1);
-  const invalid = entries.some((e) => dir === e.path || dir.startsWith(e.path + "/")) || (mode === "move" && dir === start);
+  const invalid =
+    mode !== "toNextcloud" && (entries.some((e) => dir === e.path || dir.startsWith(e.path + "/")) || (mode === "move" && dir === start));
 
   async function submit() {
     setBusy(true);
     setError(null);
     try {
-      for (const e of entries) {
-        await api("/files/move", { body: { from: e.path, to: joinPath(dir, e.name), copy: mode === "copy" } });
+      if (mode === "toNextcloud") {
+        await api(`${fsBase(source)}/to-nextcloud`, { body: { paths: entries.map((e) => e.path), dir } });
+      } else {
+        for (const e of entries) {
+          await api(`${fsBase(source)}/move`, { body: { from: e.path, to: joinPath(dir, e.name), copy: mode === "copy" } });
+        }
       }
       onDone(dir);
       onClose();
@@ -162,7 +171,7 @@ export function MoveDialog({
   const crumbs = dir.split("/").filter(Boolean);
 
   return (
-    <Modal open onClose={onClose} title={mode === "move" ? t("files.moveTo") : t("files.copyTo")}>
+    <Modal open onClose={onClose} title={mode === "move" ? t("files.moveTo") : mode === "toNextcloud" ? t("drives.toNextcloud") : t("files.copyTo")}>
       <div className="mb-2 flex min-h-8 items-center gap-1 text-[13.5px]">
         {dir !== "/" && (
           <button onClick={() => setDir(parentOf(dir))} className="mr-1 rounded-lg p-1 text-accent hover:bg-surface-2" aria-label={t("common.back")}>
