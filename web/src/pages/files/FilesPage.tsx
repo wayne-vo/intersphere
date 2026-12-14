@@ -16,6 +16,8 @@ import {
   Pin,
   PinOff,
   List,
+  Eye,
+  EyeOff,
   PanelRightOpen,
   Plus,
   RotateCcw,
@@ -56,6 +58,11 @@ import { Inspector, useMedia } from "@/components/files/Inspector";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { useShortcuts } from "@/lib/sidebar";
 import { driveColor } from "@/pages/settings/Drives";
+
+const HIDDEN_KEY = "nexdesk.files.showHidden";
+const isHidden = (name: string) => name.startsWith(".");
+/** Inside a hidden folder counts as hidden too (e.g. /.git/config). */
+const hiddenPath = (path: string) => path.split("/").some(isHidden);
 
 type View = "all" | "recent" | "favorites" | "shared" | "trash";
 const views: { key: View; label: MessageKey; icon: typeof Clock }[] = [
@@ -219,11 +226,14 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
     setSelectMode(false);
   };
 
+  const [showHidden, setShowHidden] = useStored<"1" | "0">(HIDDEN_KEY, "0");
+  // Dot-files (.DS_Store, .git …) stay out of sight unless switched on.
+  const visible = useMemo(() => (folder.data?.items ?? []).filter((i) => showHidden === "1" || !isHidden(i.name)), [folder.data, showHidden]);
   const items = useMemo(() => {
-    const all = sortEntries(folder.data?.items ?? [], sort, Number(dir) as 1 | -1);
+    const all = sortEntries(visible, sort, Number(dir) as 1 | -1);
     const f = filter.trim().toLowerCase();
     return f ? all.filter((i) => i.name.toLowerCase().includes(f)) : all;
-  }, [folder.data, sort, dir, filter]);
+  }, [visible, sort, dir, filter]);
   const selectedEntries = items.filter((i) => selected.has(i.path));
   const selection: Selection = {
     selected,
@@ -296,13 +306,14 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
   });
 
   const global = useFileSearch(drive ? "" : filter.trim());
-  const globalHits = (global.data ?? []).filter((g) => !items.some((i) => i.path === g.path));
+  const globalHits = (global.data ?? []).filter((g) => !items.some((i) => i.path === g.path) && (showHidden === "1" || !hiddenPath(g.path)));
 
   const crumbs = path.split("/").filter(Boolean);
   const rootLabel = drive ? drive.name : t("nav.files");
   const title = crumbs.length ? crumbs[crumbs.length - 1] : rootLabel;
-  const fileCount = folder.data?.items.filter((i) => i.type === "file").length ?? 0;
-  const dirCount = folder.data?.items.filter((i) => i.type === "dir").length ?? 0;
+  const fileCount = visible.filter((i) => i.type === "file").length;
+  const dirCount = visible.filter((i) => i.type === "dir").length;
+  const hiddenCount = (folder.data?.items.length ?? 0) - visible.length;
 
   const pickFiles = () => fileInput.current?.click();
 
@@ -335,8 +346,6 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
         }}
       />
 
-      <div className="flex items-start gap-6">
-      <div className="min-w-0 flex-1">
       {/* Breadcrumbs */}
       <nav className="no-scrollbar mb-2 flex items-center gap-1 overflow-x-auto text-[13.5px] font-medium whitespace-nowrap text-subtle" aria-label="breadcrumb">
         <CrumbLink to="/" drive={drive?.id} current={crumbs.length === 0} onDropPaths={desktop ? dropInto : undefined}>
@@ -376,6 +385,7 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
                   dirCount ? t("files.folderCount", { n: dirCount }) : null,
                   fileCount === 0 && dirCount ? null : fileCount === 1 ? t("files.fileCountOne") : t("files.fileCount", { n: fileCount }),
                   folder.data?.self ? formatBytes(folder.data.self.size, locale) : null,
+                  hiddenCount > 0 && showHidden !== "1" ? t("files.hiddenCount", { n: hiddenCount }) : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -406,6 +416,18 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
               <CheckSquare className="size-4" />
             </button>
           )}
+          <button
+            onClick={() => setShowHidden(showHidden === "1" ? "0" : "1")}
+            className={cn(
+              "rounded-xl border p-2.5",
+              showHidden === "1" ? "border-accent bg-accent-soft text-accent" : "border-line bg-surface text-muted hover:text-fg",
+            )}
+            title={showHidden === "1" ? t("files.hideHidden") : t("files.showHidden")}
+            aria-label={showHidden === "1" ? t("files.hideHidden") : t("files.showHidden")}
+            aria-pressed={showHidden === "1"}
+          >
+            {showHidden === "1" ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+          </button>
           <div className="flex rounded-xl border border-line bg-surface p-0.5">
             {(["grid", "list"] as const).map((m) => (
               <button
@@ -436,6 +458,9 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
         </div>
       </div>
 
+      {/* List and info panel side by side: the panel starts level with the table. */}
+      <div className="flex items-start gap-6">
+      <div className="min-w-0 flex-1">
       {folder.isError ? (
         <Notice tone="danger">{errorMessage(t, folder.error)}</Notice>
       ) : folder.isLoading ? (
@@ -495,7 +520,7 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
           folderName={title}
           folderPath={path}
           folderSize={folder.data?.self?.size}
-          items={folder.data?.items ?? []}
+          items={visible}
           selected={selectedEntries}
           onClose={() => setPanelPref("0")}
           onSelect={(e) => selection.only?.(e)}
@@ -741,7 +766,8 @@ function FlatView({ title, kind, ctl }: { title: string; kind: "recent" | "favor
   const recent = useRecent(kind === "recent");
   const favs = useFavorites(kind === "favorites");
   const q = kind === "recent" ? recent : favs;
-  const items = q.data ?? [];
+  const [showHidden] = useStored<"1" | "0">(HIDDEN_KEY, "0");
+  const items = (q.data ?? []).filter((i) => showHidden === "1" || !hiddenPath(i.path));
   return (
     <div>
       <Header title={title} />
