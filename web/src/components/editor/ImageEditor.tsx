@@ -648,7 +648,7 @@ export default function ImageEditor({
       max={100}
       onChange={(v) => setAdjust(key, v)}
       onCommit={() => commit()}
-      onReset={() => commit({ ...st, look: { ...st.look, adjust: { ...st.look.adjust, [key]: 0 } } })}
+      onReset={() => commit({ ...stRef.current, look: { ...stRef.current.look, adjust: { ...stRef.current.look.adjust, [key]: 0 } } })}
       label={adjustLabel(key)}
     />
   );
@@ -731,7 +731,7 @@ export default function ImageEditor({
               label={t("editor.strength")}
               onChange={(v) => live({ ...stRef.current, look: { ...stRef.current.look, filterAmount: v } })}
               onCommit={() => commit()}
-              onReset={() => commit({ ...st, look: { ...st.look, filterAmount: 100 } })}
+              onReset={() => commit({ ...stRef.current, look: { ...stRef.current.look, filterAmount: 100 } })}
             />
           </div>
           <span className="w-8 text-right text-[12px] tabular-nums text-white/60">{st.look.filterAmount}</span>
@@ -753,7 +753,7 @@ export default function ImageEditor({
             label={t("editor.straighten")}
             onChange={(v) => live({ ...stRef.current, geo: withVisualAngle(stRef.current.geo, v) })}
             onCommit={() => commit()}
-            onReset={() => commit({ ...st, geo: withVisualAngle(st.geo, 0) })}
+            onReset={() => commit({ ...stRef.current, geo: withVisualAngle(stRef.current.geo, 0) })}
           />
         </div>
         <span className="w-10 text-right text-[12px] tabular-nums text-white/60">{Math.round(visualAngle(st.geo))}°</span>
@@ -1085,7 +1085,7 @@ function AutoButton({ on, onClick, label }: { on: boolean; onClick: () => void; 
   );
 }
 
-/** Range slider with a centre mark; double-click/tap on the label resets. Commits when released. */
+/** Range slider with a centre mark. Double-tap / double-click on the slider resets it; commits when released. */
 function EditSlider({
   value,
   min,
@@ -1110,6 +1110,10 @@ function EditSlider({
   const span = max - min;
   const o = ((Math.max(min, Math.min(max, origin)) - min) / span) * 100;
   const v = ((value - min) / span) * 100;
+  // Own double-tap detection: "dblclick" never fires for touch on iOS, and with a mouse the
+  // second click would move the thumb to the pointer right after the reset.
+  const lastDown = useRef({ t: 0, x: 0, y: 0 });
+  const resetting = useRef(false);
   return (
     <input
       type="range"
@@ -1118,11 +1122,23 @@ function EditSlider({
       step={step}
       value={value}
       aria-label={label}
-      onChange={(e) => onChange(Number(e.target.value))}
-      onPointerUp={onCommit}
+      onPointerDown={(e) => {
+        const now = performance.now();
+        const l = lastDown.current;
+        if (now - l.t < 350 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 40) {
+          e.preventDefault();
+          lastDown.current = { t: 0, x: 0, y: 0 };
+          resetting.current = true;
+          onReset();
+        } else {
+          lastDown.current = { t: now, x: e.clientX, y: e.clientY };
+        }
+      }}
+      onChange={(e) => !resetting.current && onChange(Number(e.target.value))}
+      onPointerUp={() => (resetting.current ? (resetting.current = false) : onCommit())}
+      onPointerCancel={() => (resetting.current = false)}
       onKeyUp={onCommit}
-      onTouchEnd={onCommit}
-      onDoubleClick={onReset}
+      onTouchEnd={() => !resetting.current && onCommit()}
       className="ed-range w-full"
       style={{
         background: `linear-gradient(to right, rgba(255,255,255,.18) ${Math.min(o, v)}%, #ffcc00 ${Math.min(o, v)}%, #ffcc00 ${Math.max(o, v)}%, rgba(255,255,255,.18) ${Math.max(o, v)}%)`,
