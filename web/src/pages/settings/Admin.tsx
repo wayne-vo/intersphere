@@ -260,15 +260,31 @@ function OnedriveBlock({ value, onChange }: { value: Form["onedrive"]; onChange:
             <div className="text-[13px] font-medium text-muted">{t("services.tenant")}</div>
             <Segmented
               className="w-full"
-              value={["common", "consumers", "organizations"].includes(value.tenant) ? value.tenant : "common"}
-              onChange={(tenant) => onChange({ tenant })}
+              value={["common", "consumers", "organizations"].includes(value.tenant) ? value.tenant : "own"}
+              onChange={(tenant) => onChange({ tenant: tenant === "own" ? "" : tenant })}
               options={[
-                { value: "common", label: t("services.tenant.common") },
-                { value: "consumers", label: t("services.tenant.consumers") },
+                { value: "own", label: t("services.tenant.own") },
                 { value: "organizations", label: t("services.tenant.organizations") },
+                { value: "consumers", label: t("services.tenant.consumers") },
+                { value: "common", label: t("services.tenant.common") },
               ]}
             />
           </div>
+          {!["common", "consumers", "organizations"].includes(value.tenant) && (
+            <Field label={t("services.tenantId")} hint={t("services.tenantIdHint")}>
+              {(id) => (
+                <Input
+                  id={id}
+                  value={value.tenant}
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder="00000000-0000-0000-0000-000000000000"
+                  onChange={(e) => onChange({ tenant: e.target.value.trim() })}
+                  required
+                />
+              )}
+            </Field>
+          )}
         </div>
       )}
     </Card>

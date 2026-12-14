@@ -90,7 +90,9 @@ export function fileKind(e: { type: string; mime: string; name: string }): FileK
 
 export const OFFICE_KINDS: FileKind[] = ["document", "spreadsheet", "presentation"];
 
-export function previewUrl(e: { fileId: number | null; etag: string }, size = 256, crop = true) {
+export function previewUrl(e: { fileId: number | null; etag: string; drive?: string; path?: string }, size = 256, crop = true) {
+  // External drives with previews (OneDrive): through the drive route.
+  if (e.drive && e.path) return `/api${fsBase(e.drive)}/thumb?path=${encodeURIComponent(e.path)}&size=${size}&v=${encodeURIComponent(e.etag)}`;
   if (!e.fileId) return null;
   return `/api/files/preview?fileId=${e.fileId}&size=${size}&crop=${crop ? 1 : 0}&etag=${encodeURIComponent(e.etag)}`;
 }
