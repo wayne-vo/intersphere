@@ -164,7 +164,7 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ send, sendFromNextcloud, fileIntoArea, toPhotos }}>
       {children}
       {jobs.length > 0 && (
-        <div className="fixed right-3 bottom-[calc(env(safe-area-inset-bottom)+6.2rem)] left-3 z-40 mx-auto max-w-sm md:right-6 md:bottom-24 md:left-auto md:w-96">
+        <div className="fixed right-3 bottom-[calc(env(safe-area-inset-bottom)+4.9rem)] left-3 z-40 mx-auto max-w-sm md:right-6 md:bottom-24 md:left-auto md:w-96">
           <div className="overflow-hidden rounded-3xl border border-line glass shadow-float">
             <div className="flex items-center gap-3 px-4 pt-3 pb-1">
               {jobs.every((j) => j.service === "immich") ? (

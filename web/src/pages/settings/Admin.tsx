@@ -97,7 +97,7 @@ export function ServicesPage() {
           </>
         }
       />
-      <div className="sticky bottom-28 z-10 flex items-center gap-3 rounded-2xl border border-line glass p-3 shadow-float md:bottom-6">
+      <div className="sticky bottom-24 z-10 flex items-center gap-3 rounded-2xl border border-line glass p-3 shadow-float md:bottom-6">
         <Button type="submit" variant="primary" loading={save.isPending}>
           {t("common.save")}
         </Button>
