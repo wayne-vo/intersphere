@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { useQueryClient } from "@tanstack/react-query";
+import { Camera, ChevronLeft, ChevronRight, Download, ExternalLink, Heart, Info, MapPin, Users, X } from "lucide-react";
+import { api, useMe } from "@/lib/api";
+import { formatBytes } from "@/lib/format";
+import { useT } from "@/lib/i18n";
+import { original, thumb, useAssetInfo, videoUrl, type Asset } from "@/lib/photos";
+import { Spinner, cn } from "@/components/ui";
+
+export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+  const { t, locale } = useT();
+  const { services } = useMe();
+  const qc = useQueryClient();
+  const asset = assets[index];
+  const [chrome, setChrome] = useState(true);
+  const [showInfo, setShowInfo] = useState(false);
+  const [fav, setFav] = useState<Record<string, boolean>>({});
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const info = useAssetInfo(showInfo ? asset?.id : null);
+
+  const prev = useCallback(() => index > 0 && onIndex(index - 1), [index, onIndex]);
+  const next = useCallback(() => index < assets.length - 1 && onIndex(index + 1), [index, assets.length, onIndex]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowLeft") prev();
+      else if (e.key === "ArrowRight") next();
+    };
+    document.addEventListener("keydown", onKey);
+    const o = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = o;
+    };
+  }, [onClose, prev, next]);
+
+  // Preload neighbours.
+  useEffect(() => {
+    for (const n of [assets[index - 1], assets[index + 1]]) if (n && n.type === "IMAGE") new Image().src = thumb(n.id, "preview");
+  }, [assets, index]);
+
+  if (!asset) return null;
+  const isFav = fav[asset.id] ?? asset.favorite;
+
+  async function toggleFav() {
+    const value = !isFav;
+    setFav((f) => ({ ...f, [asset.id]: value }));
+    try {
+      await api("/photos/favorite", { method: "PUT", body: { ids: [asset.id], favorite: value } });
+      void qc.invalidateQueries({ queryKey: ["photos"] });
+    } catch {
+      setFav((f) => ({ ...f, [asset.id]: !value }));
+    }
+  }
+
+  const date = new Date(asset.createdAt);
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[60] flex bg-black text-white"
+      role="dialog"
+      aria-modal="true"
+      onTouchStart={(e) => (touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
+      onTouchEnd={(e) => {
+        const s = touch.current;
+        touch.current = null;
+        if (!s) return;
+        const dx = e.changedTouches[0].clientX - s.x;
+        const dy = e.changedTouches[0].clientY - s.y;
+        if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)();
+        else if (dy > 120 && Math.abs(dy) > Math.abs(dx) * 1.5) onClose();
+        else if (dy < -100 && Math.abs(dy) > Math.abs(dx) * 1.5) setShowInfo(true);
+      }}
+    >
+      <div className="relative flex min-w-0 flex-1 flex-col">
+        <div
+          className={cn(
+            "absolute inset-x-0 top-0 z-10 flex items-center gap-1 bg-gradient-to-b from-black/80 to-transparent px-2 pt-[max(0.75rem,env(safe-area-inset-top))] pb-6 transition-opacity",
+            !chrome && "pointer-events-none opacity-0",
+          )}
+        >
+          <button onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label={t("common.close")}>
+            <X className="size-6" />
+          </button>
+          <div className="min-w-0 flex-1 px-1">
+            <div className="truncate text-[15px] font-semibold">{date.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" })}</div>
+            <div className="text-[12px] text-white/60">{date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</div>
+          </div>
+          <button onClick={toggleFav} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.favorite")}>
+            <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
+          </button>
+          <a href={original(asset.id)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
+            <Download className="size-5" />
+          </a>
+          <button onClick={() => setShowInfo((s) => !s)} className={cn("rounded-full p-2 hover:bg-white/10", showInfo && "bg-white/15")} aria-label={t("files.details")}>
+            <Info className="size-5" />
+          </button>
+        </div>
+
+        <div className="relative flex min-h-0 flex-1 items-center justify-center" onClick={() => setChrome((c) => !c)}>
+          {asset.type === "VIDEO" ? (
+            <video key={asset.id} src={videoUrl(asset.id)} poster={thumb(asset.id, "preview")} controls autoPlay playsInline className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />
+          ) : (
+            <Photo key={asset.id} id={asset.id} />
+          )}
+          {index > 0 && (
+            <button
+              onClick={(e) => (e.stopPropagation(), prev())}
+              className={cn("absolute left-3 hidden rounded-full bg-white/10 p-2.5 backdrop-blur hover:bg-white/20 md:block", !chrome && "opacity-0")}
+              aria-label="previous"
+            >
+              <ChevronLeft className="size-6" />
+            </button>
+          )}
+          {index < assets.length - 1 && (
+            <button
+              onClick={(e) => (e.stopPropagation(), next())}
+              className={cn("absolute right-3 hidden rounded-full bg-white/10 p-2.5 backdrop-blur hover:bg-white/20 md:block", !chrome && "opacity-0")}
+              aria-label="next"
+            >
+              <ChevronRight className="size-6" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showInfo && (
+        <aside className="absolute inset-x-0 bottom-0 z-20 max-h-[60vh] overflow-y-auto rounded-t-[28px] bg-[#16181f] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] md:static md:max-h-none md:w-[340px] md:rounded-none md:border-l md:border-white/10">
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="font-display text-lg font-bold">{t("photos.info")}</h2>
+            <button onClick={() => setShowInfo(false)} className="rounded-full p-1.5 text-white/60 hover:bg-white/10" aria-label={t("common.close")}>
+              <X className="size-5" />
+            </button>
+          </div>
+          {info.isLoading ? (
+            <Spinner className="text-white/60" />
+          ) : info.data ? (
+            <div className="space-y-4 text-[14px]">
+              {info.data.description && <p className="text-white/80">{info.data.description}</p>}
+              <InfoRow icon={<Info className="size-4" />} title={info.data.fileName}>
+                {[info.data.width && info.data.height ? `${info.data.width} × ${info.data.height}` : null, info.data.size ? formatBytes(info.data.size, locale) : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </InfoRow>
+              {info.data.camera && (
+                <InfoRow icon={<Camera className="size-4" />} title={info.data.camera}>
+                  {[info.data.lens, info.data.exposure].filter(Boolean).join(" · ")}
+                </InfoRow>
+              )}
+              {info.data.place && <InfoRow icon={<MapPin className="size-4" />} title={info.data.place} />}
+              {info.data.people.length > 0 && <InfoRow icon={<Users className="size-4" />} title={info.data.people.map((p) => p.name).join(", ")} />}
+              {services.immich.url && (
+                <a href={`${services.immich.url}/photos/${asset.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--svc-immich)]">
+                  <ExternalLink className="size-4" /> {t("soon.openIn", { service: "Immich" })}
+                </a>
+              )}
+            </div>
+          ) : null}
+        </aside>
+      )}
+    </div>,
+    document.body,
+  );
+}
+
+function Photo({ id }: { id: string }) {
+  const [loaded, setLoaded] = useState(false);
+  return (
+    <>
+      {/* Small thumbnail first (usually cached from the grid), sharp preview on top. */}
+      <img src={thumb(id)} alt="" className={cn("absolute max-h-full max-w-full object-contain blur-sm", loaded && "hidden")} draggable={false} />
+      <img
+        src={thumb(id, "preview")}
+        alt=""
+        onLoad={() => setLoaded(true)}
+        className={cn("relative max-h-full max-w-full object-contain transition-opacity select-none", loaded ? "opacity-100" : "opacity-0")}
+        draggable={false}
+      />
+    </>
+  );
+}
+
+function InfoRow({ icon, title, children }: { icon: React.ReactNode; title: string; children?: React.ReactNode }) {
+  return (
+    <div className="flex gap-3">
+      <span className="mt-0.5 text-white/50">{icon}</span>
+      <div className="min-w-0">
+        <div className="break-words font-medium">{title}</div>
+        {children && <div className="text-[12.5px] text-white/55">{children}</div>}
+      </div>
+    </div>
+  );
+}
