@@ -156,28 +156,6 @@ const fsRoutes = new Hono<AppEnv>()
       throw err;
     }
   })
-  .get("/thumb", async (c) => {
-    const q = z.object({ path: z.string(), size: z.coerce.number().int().min(16).max(4096).default(256) }).parse(c.req.query());
-    const path = files.cleanPath(q.path);
-    const s = await DriveSession.open(userId(c), c.req.param("id")!);
-    try {
-      if (!s.driver.thumbnail) throw new ServiceError("not_found", "drive");
-      const res = await s.driver.thumbnail(s.real(path), q.size > 200 ? "large" : "small");
-      res.stream.on("close", () => void s.close());
-      res.stream.on("error", () => void s.close());
-      const headers: Record<string, string> = {
-        "content-type": /^image\//.test(res.type) ? res.type : "image/jpeg",
-        // The URL carries the file's etag, so a changed file gets a new URL.
-        "cache-control": "private, max-age=86400",
-        "x-content-type-options": "nosniff",
-      };
-      if (res.size !== null) headers["content-length"] = String(res.size);
-      return new Response(Readable.toWeb(res.stream) as ReadableStream, { headers });
-    } catch (err) {
-      await s.close();
-      throw err;
-    }
-  })
   .put("/upload", async (c) => {
     const q = z.object({ path: z.string(), overwrite: z.enum(["0", "1"]).default("0") }).parse(c.req.query());
     const path = files.cleanPath(q.path);

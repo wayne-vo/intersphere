@@ -60,8 +60,6 @@ export interface Driver {
   /** Only where the protocol can copy on the server. */
   copy?(from: string, to: string): Promise<void>;
   close(): Promise<void>;
-  /** Preview image (OneDrive only), "small" ≈ 176 px, "large" ≈ 800 px. */
-  thumbnail?(path: string, size: "small" | "large"): Promise<ReadResult & { type: string }>;
   /** SFTP only: the host key seen during this connection. */
   fingerprint?: string;
 }

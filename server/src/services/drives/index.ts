@@ -13,8 +13,6 @@ import { connectWebdav } from "./webdav.js";
 
 export * from "./types.js";
 
-const PREVIEWABLE = /\.(jpe?g|png|gif|webp|heic|heif|bmp|tiff?|mp4|mov|m4v|pdf|docx?|xlsx?|pptx?)$/i;
-
 interface DriveRow {
   id: string;
   user_id: string;
@@ -193,8 +191,7 @@ export class DriveSession {
       etag: `${raw.mtime}-${raw.size}`,
       fileId: null,
       favorite: false,
-      // OneDrive renders previews for pictures, videos, PDFs and Office files.
-      hasPreview: !!this.driver.thumbnail && raw.type === "file" && PREVIEWABLE.test(raw.name || p),
+      hasPreview: false,
       shared: false,
       permissions: "",
       drive: this.id,
