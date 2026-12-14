@@ -1,0 +1,144 @@
+import { NavLink, Outlet, useLocation } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { FileText, FolderClosed, Home, Image, LogOut, MoreHorizontal, Settings } from "lucide-react";
+import { api, useMe } from "@/lib/api";
+import { useT, type MessageKey } from "@/lib/i18n";
+import { cn } from "./ui";
+
+const mainNav: { to: string; key: MessageKey; icon: typeof Home; end?: boolean }[] = [
+  { to: "/", key: "nav.today", icon: Home, end: true },
+  { to: "/files", key: "nav.files", icon: FolderClosed },
+  { to: "/documents", key: "nav.documents", icon: FileText },
+  { to: "/photos", key: "nav.photos", icon: Image },
+];
+
+export function Logo({ className }: { className?: string }) {
+  return <img src="/icons/favicon.svg" alt="" className={cn("size-8 rounded-[10px]", className)} />;
+}
+
+export function Avatar({ name, className }: { name: string; className?: string }) {
+  const initials = name
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+  return (
+    <span className={cn("inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-gradient text-[13px] font-bold text-white", className)}>
+      {initials || "?"}
+    </span>
+  );
+}
+
+export function useLogout() {
+  const qc = useQueryClient();
+  return async () => {
+    await api("/auth/logout", { method: "POST" }).catch(() => undefined);
+    qc.clear();
+    await qc.invalidateQueries({ queryKey: ["status"] });
+  };
+}
+
+function Sidebar() {
+  const { t } = useT();
+  const { user } = useMe();
+  const logout = useLogout();
+  return (
+    <aside className="fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col border-r border-line glass pt-safe md:flex lg:w-[248px]">
+      <div className="flex h-16 items-center gap-2.5 px-5 lg:px-5">
+        <Logo />
+        <span className="hidden font-display text-[17px] font-extrabold tracking-tight lg:inline">NexDesk</span>
+      </div>
+      <nav className="mt-2 flex-1 space-y-1 px-3">
+        {mainNav.map(({ to, key, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            title={t(key)}
+            className={({ isActive }) =>
+              cn(
+                "group flex h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] font-semibold transition justify-center lg:justify-start",
+                isActive ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
+              )
+            }
+          >
+            <Icon className="size-[20px] shrink-0" strokeWidth={2.1} />
+            <span className="hidden lg:inline">{t(key)}</span>
+          </NavLink>
+        ))}
+      </nav>
+      <div className="space-y-1 border-t border-line px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <NavLink
+          to="/settings"
+          title={t("nav.settings")}
+          className={({ isActive }) =>
+            cn(
+              "flex h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] font-semibold transition justify-center lg:justify-start",
+              isActive ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
+            )
+          }
+        >
+          <Settings className="size-[20px] shrink-0" strokeWidth={2.1} />
+          <span className="hidden lg:inline">{t("nav.settings")}</span>
+        </NavLink>
+        <div className="flex items-center gap-3 rounded-xl px-1.5 py-1.5 justify-center lg:justify-start lg:px-2">
+          <Avatar name={user.displayName} />
+          <div className="hidden min-w-0 flex-1 lg:block">
+            <div className="truncate text-[13.5px] font-semibold">{user.displayName}</div>
+            <div className="truncate text-[12px] text-subtle">@{user.username}</div>
+          </div>
+          <button
+            onClick={logout}
+            title={t("nav.logout")}
+            className="hidden rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-fg lg:inline-flex"
+          >
+            <LogOut className="size-4" />
+          </button>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+function TabBar() {
+  const { t } = useT();
+  const items = [...mainNav, { to: "/settings", key: "nav.more" as MessageKey, icon: MoreHorizontal, end: false }];
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.6rem,env(safe-area-inset-bottom))] md:hidden">
+      <div className="mx-auto flex max-w-md items-stretch justify-between rounded-[26px] border border-line glass p-1.5 shadow-float">
+        {items.map(({ to, key, icon: Icon, end }) => (
+          <NavLink
+            key={to}
+            to={to}
+            end={end}
+            className={({ isActive }) =>
+              cn(
+                "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-[20px] py-1.5 text-[10.5px] font-semibold transition",
+                isActive ? "bg-accent-soft text-accent" : "text-subtle active:text-fg",
+              )
+            }
+          >
+            <Icon className="size-[22px]" strokeWidth={2} />
+            {t(key)}
+          </NavLink>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+export function Shell() {
+  const { pathname } = useLocation();
+  return (
+    <div className="min-h-dvh">
+      <Sidebar />
+      <main className="pt-safe md:pl-[76px] lg:pl-[248px]">
+        <div key={pathname.split("/")[1]} className="mx-auto w-full max-w-6xl px-4 pt-6 pb-32 sm:px-6 md:px-8 md:pt-10 md:pb-12">
+          <Outlet />
+        </div>
+      </main>
+      <TabBar />
+    </div>
+  );
+}
