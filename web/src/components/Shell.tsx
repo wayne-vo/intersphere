@@ -1,7 +1,7 @@
 import { useEffect, useState, type DragEvent } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { FileText, FolderClosed, Home, Image, LogOut, MoreHorizontal, Settings } from "lucide-react";
+import { FileText, FolderClosed, Home, Image, LogOut, MoreHorizontal, Settings, WifiOff } from "lucide-react";
 import { api, useConnections, useMe } from "@/lib/api";
 import { clearPhotoCache, prefetchPhotos } from "@/lib/photos";
 import { useT, type MessageKey } from "@/lib/i18n";
@@ -61,6 +61,8 @@ export function useLogout() {
   return async () => {
     await api("/auth/logout", { method: "POST" }).catch(() => undefined);
     clearPhotoCache();
+    // Cached lists and thumbnails belong to this account.
+    navigator.serviceWorker?.controller?.postMessage("clear");
     qc.clear();
     await qc.invalidateQueries({ queryKey: ["status"] });
   };
@@ -201,6 +203,30 @@ function usePhotoWarmup() {
   return immich ? () => void prefetchPhotos(qc, user.id) : undefined;
 }
 
+/** Small note while the device has no connection (lists then come from the offline cache). */
+function OfflineBanner() {
+  const { t } = useT();
+  const [offline, setOffline] = useState(() => typeof navigator !== "undefined" && !navigator.onLine);
+  useEffect(() => {
+    const on = () => setOffline(!navigator.onLine);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", on);
+    return () => {
+      window.removeEventListener("online", on);
+      window.removeEventListener("offline", on);
+    };
+  }, []);
+  if (!offline) return null;
+  return (
+    <div className="pointer-events-none fixed inset-x-0 top-[calc(env(safe-area-inset-top)+0.5rem)] z-50 flex justify-center px-4">
+      <div className="flex items-center gap-2 rounded-full border border-line glass px-3.5 py-1.5 text-[13px] font-semibold shadow-float animate-fade-up">
+        <WifiOff className="size-4 text-warning" />
+        {t("offline.banner")}
+      </div>
+    </div>
+  );
+}
+
 export function Shell() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -235,6 +261,7 @@ export function Shell() {
       </main>
       <TabBar warmPhotos={warmPhotos} />
       <DownloadStatus />
+      <OfflineBanner />
     </div>
   );
 }
