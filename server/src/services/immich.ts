@@ -1,16 +1,19 @@
-import { callJson, type Target } from "./http.js";
+import { call, callJson, type Target } from "./http.js";
 import type { ImmichCreds } from "./connections.js";
 
 const S = "immich";
 
-function headers(creds: ImmichCreds) {
+export function headers(creds: ImmichCreds) {
   return { "x-api-key": creds.apiKey, accept: "application/json" };
 }
 
+export interface Ctx {
+  target: Target;
+  creds: ImmichCreds;
+}
+
 export async function getMe(target: Target, creds: ImmichCreds) {
-  const me = await callJson<{ id: string; email: string; name: string }>(S, target, "/api/users/me", {
-    headers: headers(creds),
-  });
+  const me = await callJson<{ id: string; email: string; name: string }>(S, target, "/api/users/me", { headers: headers(creds) });
   return { account: me.name || me.email };
 }
 
@@ -30,8 +33,7 @@ export async function createApiKey(target: Target, email: string, password: stri
     });
     return key.secret;
   } finally {
-    // End the temporary session again.
-    await callJson(S, target, "/api/auth/logout", { method: "POST", headers: auth }).catch(() => undefined);
+    await call(S, target, "/api/auth/logout", { method: "POST", headers: auth, raw: true }).catch(() => undefined);
   }
 }
 
@@ -40,4 +42,208 @@ export async function stats(target: Target, creds: ImmichCreds) {
     headers: headers(creds),
   });
   return { images: s.images, videos: s.videos, total: s.total };
+}
+
+// ---- Assets ---------------------------------------------------------------------
+
+export interface Asset {
+  id: string;
+  type: "IMAGE" | "VIDEO";
+  ratio: number;
+  createdAt: string;
+  duration: string | null;
+  favorite: boolean;
+}
+
+interface RawAsset {
+  id: string;
+  type: string;
+  fileCreatedAt?: string;
+  localDateTime?: string;
+  duration?: string | null;
+  isFavorite?: boolean;
+  exifInfo?: { exifImageWidth?: number | null; exifImageHeight?: number | null; orientation?: string | null } | null;
+  thumbhash?: string | null;
+  width?: number | null;
+  height?: number | null;
+}
+
+function ratioOf(a: RawAsset) {
+  const w = a.width ?? a.exifInfo?.exifImageWidth ?? 0;
+  const h = a.height ?? a.exifInfo?.exifImageHeight ?? 0;
+  if (!w || !h) return 1;
+  const rotated = ["5", "6", "7", "8"].includes(String(a.exifInfo?.orientation ?? ""));
+  return rotated ? h / w : w / h;
+}
+
+export function toAsset(a: RawAsset): Asset {
+  return {
+    id: a.id,
+    type: a.type === "VIDEO" ? "VIDEO" : "IMAGE",
+    ratio: ratioOf(a),
+    createdAt: a.localDateTime ?? a.fileCreatedAt ?? "",
+    duration: a.duration && a.duration !== "0:00:00.00000" ? a.duration : null,
+    favorite: !!a.isFavorite,
+  };
+}
+
+/** Months with photos, newest first. */
+export async function buckets(ctx: Ctx) {
+  const res = await callJson<{ timeBucket: string; count: number }[]>(
+    S,
+    ctx.target,
+    "/api/timeline/buckets?size=MONTH&visibility=timeline&withPartners=false&withStacked=true",
+    { headers: headers(ctx.creds) },
+  );
+  return res.map((b) => ({ bucket: b.timeBucket, count: b.count }));
+}
+
+/**
+ * Assets of one month. Immich ≥ 1.134 answers with column arrays, older versions with objects.
+ */
+export async function bucket(ctx: Ctx, timeBucket: string): Promise<Asset[]> {
+  const p = new URLSearchParams({ timeBucket, size: "MONTH", visibility: "timeline", withPartners: "false", withStacked: "true" });
+  const res = await callJson<unknown>(S, ctx.target, `/api/timeline/bucket?${p}`, { headers: headers(ctx.creds) });
+  if (Array.isArray(res)) return (res as RawAsset[]).map(toAsset);
+  const c = res as {
+    id: string[];
+    isImage: boolean[];
+    ratio: number[];
+    fileCreatedAt: string[];
+    localOffsetHours?: number[];
+    duration: (string | null)[];
+    isFavorite: boolean[];
+  };
+  return c.id.map((id, i) => ({
+    id,
+    type: c.isImage[i] ? "IMAGE" : "VIDEO",
+    ratio: c.ratio?.[i] || 1,
+    createdAt: c.fileCreatedAt[i],
+    duration: c.duration?.[i] ?? null,
+    favorite: !!c.isFavorite?.[i],
+  }));
+}
+
+export async function assetInfo(ctx: Ctx, id: string) {
+  const a = await callJson<
+    RawAsset & {
+      originalFileName: string;
+      originalMimeType?: string;
+      exifInfo?: {
+        make?: string | null;
+        model?: string | null;
+        lensModel?: string | null;
+        fNumber?: number | null;
+        exposureTime?: string | null;
+        iso?: number | null;
+        focalLength?: number | null;
+        city?: string | null;
+        state?: string | null;
+        country?: string | null;
+        latitude?: number | null;
+        longitude?: number | null;
+        fileSizeInByte?: number | null;
+        exifImageWidth?: number | null;
+        exifImageHeight?: number | null;
+        description?: string | null;
+      } | null;
+      people?: { id: string; name: string }[];
+    }
+  >(S, ctx.target, `/api/assets/${encodeURIComponent(id)}`, { headers: headers(ctx.creds) });
+  const e = a.exifInfo ?? {};
+  return {
+    ...toAsset(a),
+    fileName: a.originalFileName,
+    mime: a.originalMimeType ?? null,
+    camera: [e.make, e.model].filter(Boolean).join(" ") || null,
+    lens: e.lensModel ?? null,
+    exposure: [e.fNumber ? `ƒ/${e.fNumber}` : null, e.exposureTime ? `${e.exposureTime}s` : null, e.iso ? `ISO ${e.iso}` : null, e.focalLength ? `${e.focalLength} mm` : null]
+      .filter(Boolean)
+      .join(" · "),
+    place: [e.city, e.state, e.country].filter(Boolean).join(", ") || null,
+    lat: e.latitude ?? null,
+    lon: e.longitude ?? null,
+    size: e.fileSizeInByte ?? null,
+    width: e.exifImageWidth ?? null,
+    height: e.exifImageHeight ?? null,
+    description: e.description ?? null,
+    people: (a.people ?? []).filter((p) => p.name).map((p) => ({ id: p.id, name: p.name })),
+  };
+}
+
+export async function setFavorite(ctx: Ctx, ids: string[], favorite: boolean) {
+  await call(S, ctx.target, "/api/assets", {
+    method: "PUT",
+    headers: { ...headers(ctx.creds), "content-type": "application/json" },
+    body: JSON.stringify({ ids, isFavorite: favorite }),
+  });
+}
+
+// ---- Albums & people ---------------------------------------------------------------
+
+export async function albums(ctx: Ctx) {
+  const res = await callJson<
+    { id: string; albumName: string; albumThumbnailAssetId: string | null; assetCount: number; startDate?: string; endDate?: string; shared: boolean; updatedAt: string }[]
+  >(S, ctx.target, "/api/albums", { headers: headers(ctx.creds) });
+  return res
+    .map((a) => ({
+      id: a.id,
+      name: a.albumName,
+      cover: a.albumThumbnailAssetId,
+      count: a.assetCount,
+      start: a.startDate ?? null,
+      end: a.endDate ?? null,
+      shared: a.shared,
+      updatedAt: a.updatedAt,
+    }))
+    .sort((a, b) => (b.end ?? b.updatedAt).localeCompare(a.end ?? a.updatedAt));
+}
+
+export async function album(ctx: Ctx, id: string) {
+  const a = await callJson<{ id: string; albumName: string; description?: string; assetCount: number; assets?: RawAsset[] }>(
+    S,
+    ctx.target,
+    `/api/albums/${encodeURIComponent(id)}?withoutAssets=false`,
+    { headers: headers(ctx.creds) },
+  );
+  const assets = (a.assets ?? []).map(toAsset).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+  return { id: a.id, name: a.albumName, description: a.description ?? "", count: a.assetCount, assets };
+}
+
+export async function people(ctx: Ctx) {
+  const res = await callJson<{ people: { id: string; name: string; isHidden: boolean }[] }>(S, ctx.target, "/api/people?withHidden=false&size=500", {
+    headers: headers(ctx.creds),
+  });
+  return res.people.filter((p) => !p.isHidden).map((p) => ({ id: p.id, name: p.name }));
+}
+
+interface SearchResult {
+  assets: { items: RawAsset[]; nextPage: string | null };
+}
+
+export async function personAssets(ctx: Ctx, personId: string, page: number) {
+  const res = await callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
+    method: "POST",
+    headers: { ...headers(ctx.creds), "content-type": "application/json" },
+    body: JSON.stringify({ personIds: [personId], page, size: 120, order: "desc", withExif: true }),
+  });
+  return { items: res.assets.items.map(toAsset), nextPage: res.assets.nextPage ? Number(res.assets.nextPage) : null };
+}
+
+export async function favoriteAssets(ctx: Ctx, page: number) {
+  const res = await callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
+    method: "POST",
+    headers: { ...headers(ctx.creds), "content-type": "application/json" },
+    body: JSON.stringify({ isFavorite: true, page, size: 120, order: "desc", withExif: true }),
+  });
+  return { items: res.assets.items.map(toAsset), nextPage: res.assets.nextPage ? Number(res.assets.nextPage) : null };
+}
+
+export async function smartSearch(ctx: Ctx, query: string, page: number) {
+  const res = await callJson<SearchResult>(S, ctx.target, "/api/search/smart", {
+    method: "POST",
+    headers: { ...headers(ctx.creds), "content-type": "application/json" },
+    body: JSON.stringify({ query, page, size: 100, withExif: true }),
+  });
+  return { items: res.assets.items.map(toAsset), nextPage: res.assets.nextPage ? Number(res.assets.nextPage) : null };
 }

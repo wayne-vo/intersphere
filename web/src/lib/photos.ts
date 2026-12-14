@@ -1,0 +1,102 @@
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { api } from "./api";
+
+export interface Asset {
+  id: string;
+  type: "IMAGE" | "VIDEO";
+  ratio: number;
+  createdAt: string;
+  duration: string | null;
+  favorite: boolean;
+}
+
+export interface AssetInfo extends Asset {
+  fileName: string;
+  mime: string | null;
+  camera: string | null;
+  lens: string | null;
+  exposure: string;
+  place: string | null;
+  lat: number | null;
+  lon: number | null;
+  size: number | null;
+  width: number | null;
+  height: number | null;
+  description: string | null;
+  people: { id: string; name: string }[];
+}
+
+export interface Album {
+  id: string;
+  name: string;
+  cover: string | null;
+  count: number;
+  start: string | null;
+  end: string | null;
+  shared: boolean;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+}
+
+export const thumb = (id: string, size: "thumbnail" | "preview" = "thumbnail") => `/api/photos/assets/${id}/thumb?size=${size}`;
+export const original = (id: string) => `/api/photos/assets/${id}/original`;
+export const videoUrl = (id: string) => `/api/photos/assets/${id}/video`;
+export const personThumb = (id: string) => `/api/photos/people/${id}/thumb`;
+
+export const bucketKey = (b: string) => ["photos", "bucket", b] as const;
+
+export function useBuckets() {
+  return useQuery({ queryKey: ["photos", "buckets"], queryFn: () => api<{ bucket: string; count: number }[]>("/photos/buckets"), staleTime: 60_000 });
+}
+
+export function useBucket(b: string, enabled: boolean) {
+  return useQuery({
+    queryKey: bucketKey(b),
+    queryFn: () => api<Asset[]>(`/photos/bucket?b=${encodeURIComponent(b)}`),
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useAlbums() {
+  return useQuery({ queryKey: ["photos", "albums"], queryFn: () => api<Album[]>("/photos/albums"), staleTime: 60_000 });
+}
+
+export function useAlbum(id: string) {
+  return useQuery({
+    queryKey: ["photos", "album", id],
+    queryFn: () => api<{ id: string; name: string; description: string; count: number; assets: Asset[] }>(`/photos/albums/${id}`),
+  });
+}
+
+export function usePeople() {
+  return useQuery({ queryKey: ["photos", "people"], queryFn: () => api<Person[]>("/photos/people"), staleTime: 5 * 60_000 });
+}
+
+type Paged = { items: Asset[]; nextPage: number | null };
+
+export function usePaged(key: readonly unknown[], path: string, enabled = true) {
+  return useInfiniteQuery({
+    queryKey: key,
+    initialPageParam: 1,
+    queryFn: ({ pageParam }) => api<Paged>(`${path}${path.includes("?") ? "&" : "?"}page=${pageParam}`),
+    getNextPageParam: (last) => last.nextPage ?? undefined,
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+export function useAssetInfo(id: string | null) {
+  return useQuery({ queryKey: ["photos", "asset", id], queryFn: () => api<AssetInfo>(`/photos/assets/${id}`), enabled: !!id, staleTime: 5 * 60_000 });
+}
+
+export function formatDuration(d: string | null) {
+  if (!d) return "";
+  const [h, m, s] = d.split(":");
+  const sec = Math.round(Number(s));
+  const mm = Number(h) * 60 + Number(m);
+  return `${mm}:${String(sec).padStart(2, "0")}`;
+}

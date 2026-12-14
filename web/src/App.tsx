@@ -7,12 +7,12 @@ import { Shell } from "@/components/Shell";
 import { Button, Spinner } from "@/components/ui";
 import { LoginPage, SetupPage } from "@/pages/Auth";
 import { TodayPage } from "@/pages/Today";
-import { ComingSoonPage } from "@/pages/ComingSoon";
 import { FilesPage } from "@/pages/files/FilesPage";
 import { OfficePage } from "@/pages/OfficePage";
 import { DocumentsPage } from "@/pages/documents/DocumentsPage";
 import { DocumentDetailPage } from "@/pages/documents/DocumentDetail";
 import { PaperlessUploadProvider } from "@/components/documents/PaperlessUploads";
+import { AlbumPage, PersonPage, PhotosPage } from "@/pages/photos/PhotosPage";
 import { UploadProvider } from "@/components/files/Uploads";
 import { SettingsIndex, SettingsLayout } from "@/pages/settings/Layout";
 import { AboutPage, AppearancePage, ProfilePage, SecurityPage } from "@/pages/settings/Account";
@@ -58,7 +58,9 @@ export function App() {
           <Route path="files/*" element={<FilesPage />} />
           <Route path="documents" element={<DocumentsPage />} />
           <Route path="documents/:id" element={<DocumentDetailPage />} />
-          <Route path="photos/*" element={<ComingSoonPage service="immich" />} />
+          <Route path="photos" element={<PhotosPage />} />
+          <Route path="photos/albums/:id" element={<AlbumPage />} />
+          <Route path="photos/people/:id" element={<PersonPage />} />
           <Route path="settings" element={<SettingsLayout />}>
             <Route index element={<SettingsIndex />} />
             <Route path="profile" element={<ProfilePage />} />

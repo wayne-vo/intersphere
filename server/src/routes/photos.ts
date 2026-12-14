@@ -1,0 +1,71 @@
+import { Hono, type Context } from "hono";
+import { z } from "zod";
+import { requireUser, type AppEnv } from "../auth.js";
+import { resolve } from "../services/connections.js";
+import { call, ServiceError } from "../services/http.js";
+import * as immich from "../services/immich.js";
+
+function ctxFor(c: Context<AppEnv>): immich.Ctx {
+  const r = resolve(c.get("user").id, "immich");
+  return { target: r.target, creds: r.creds };
+}
+
+const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
+const pageQ = (c: Context) => z.coerce.number().int().min(1).max(1000).default(1).parse(c.req.query("page"));
+
+async function relay(c: Context<AppEnv>, path: string, cache: string, attachment = false) {
+  const ctx = ctxFor(c);
+  const h: Record<string, string> = { ...immich.headers(ctx.creds), accept: "*/*" };
+  const range = c.req.header("range");
+  if (range) h.range = range;
+  const res = await call("immich", ctx.target, path, { headers: h, raw: true, timeoutMs: 120000 });
+  if (res.status === 404) throw new ServiceError("not_found", "immich");
+  if (res.status >= 400) throw new ServiceError("bad_response", "immich", `HTTP ${res.status}`, res.status);
+  const out = new Headers();
+  for (const k of ["content-type", "content-length", "content-range", "accept-ranges", "etag", "last-modified"]) {
+    const v = res.headers.get(k);
+    if (v) out.set(k, v);
+  }
+  const disp = res.headers.get("content-disposition");
+  if (attachment && disp) out.set("content-disposition", disp.replace(/^inline/, "attachment"));
+  out.set("cache-control", cache);
+  out.set("x-content-type-options", "nosniff");
+  return new Response(res.body as unknown as ReadableStream, { status: res.status, headers: out });
+}
+
+export const photoRoutes = new Hono<AppEnv>()
+  .use(requireUser)
+
+  .get("/buckets", async (c) => c.json(await immich.buckets(ctxFor(c))))
+  .get("/bucket", async (c) => {
+    const b = z.string().min(4).max(40).parse(c.req.query("b"));
+    return c.json(await immich.bucket(ctxFor(c), b));
+  })
+
+  .get("/albums", async (c) => c.json(await immich.albums(ctxFor(c))))
+  .get("/albums/:id", async (c) => c.json(await immich.album(ctxFor(c), uuid.parse(c.req.param("id")))))
+
+  .get("/people", async (c) => c.json(await immich.people(ctxFor(c))))
+  .get("/people/:id/assets", async (c) => c.json(await immich.personAssets(ctxFor(c), uuid.parse(c.req.param("id")), pageQ(c))))
+  .get("/people/:id/thumb", (c) => relay(c, `/api/people/${uuid.parse(c.req.param("id"))}/thumbnail`, "private, max-age=86400"))
+
+  .get("/favorites", async (c) => c.json(await immich.favoriteAssets(ctxFor(c), pageQ(c))))
+
+  .get("/search", async (c) => {
+    const q = z.string().trim().min(1).max(200).parse(c.req.query("q"));
+    return c.json(await immich.smartSearch(ctxFor(c), q, pageQ(c)));
+  })
+
+  .get("/assets/:id", async (c) => c.json(await immich.assetInfo(ctxFor(c), uuid.parse(c.req.param("id")))))
+  .get("/assets/:id/thumb", (c) => {
+    const size = c.req.query("size") === "preview" ? "preview" : "thumbnail";
+    return relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/thumbnail?size=${size}`, "private, max-age=2592000, immutable");
+  })
+  .get("/assets/:id/original", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/original`, "private, no-cache", true))
+  .get("/assets/:id/video", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/video/playback`, "private, max-age=3600"))
+
+  .put("/favorite", async (c) => {
+    const body = z.object({ ids: z.array(uuid).min(1).max(500), favorite: z.boolean() }).parse(await c.req.json());
+    await immich.setFavorite(ctxFor(c), body.ids, body.favorite);
+    return c.json({ ok: true });
+  });
