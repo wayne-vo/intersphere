@@ -12,7 +12,9 @@
 set -euo pipefail
 DIR="$(cd "${1:-$PWD}" && pwd)"
 [ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen."; exit 1; }
-ls "$DIR"/docker-compose.y*ml "$DIR"/compose.y*ml >/dev/null 2>&1 || { echo "In $DIR liegt keine docker-compose.yml."; exit 1; }
+FOUND=""
+for f in docker-compose.yml docker-compose.yaml compose.yml compose.yaml; do [ -f "$DIR/$f" ] && FOUND="$f" && break; done
+[ -n "$FOUND" ] || { echo "In $DIR liegt keine docker-compose.yml."; exit 1; }
 for cmd in git curl flock docker; do command -v "$cmd" >/dev/null || { echo "Es fehlt: $cmd (z. B. apt install $cmd)"; exit 1; }; done
 docker compose version >/dev/null 2>&1 || { echo "Es fehlt das Docker-Compose-Plugin."; exit 1; }
 SERVICE="${NEXDESK_SERVICE:-nexdesk}"
