@@ -9,6 +9,7 @@ import { getServices } from "../settings.js";
 import { expiry, shareSchema } from "./share.js";
 
 const MAX_UPLOAD = 200 * 1024 * 1024;
+const indexCache = new Map<string, { at: number; data: paperless.IndexEntry[] }>();
 
 function ctxFor(c: Context<AppEnv>): paperless.Ctx {
   const r = resolve(c.get("user").id, "paperless");
@@ -55,9 +56,10 @@ export const paperlessRoutes = new Hono<AppEnv>()
         pageSize: z.coerce.number().int().min(1).max(100).default(30),
         query: z.string().trim().max(200).optional(),
         tags: csv,
-        correspondent: z.coerce.number().int().positive().optional(),
-        documentType: z.coerce.number().int().positive().optional(),
+        correspondent: z.coerce.number().int().min(0).optional(),
+        documentType: z.coerce.number().int().min(0).optional(),
         inbox: z.enum(["0", "1"]).optional(),
+        year: z.coerce.number().int().min(1900).max(2999).optional(),
         ordering: z.enum(["-created", "created", "-added", "added", "title", "-title"]).optional(),
       })
       .parse(c.req.query());
@@ -68,6 +70,16 @@ export const paperlessRoutes = new Hono<AppEnv>()
         inbox: q.inbox === "1",
       }),
     );
+  })
+
+  /** Virtual folders: a compact list of all documents, kept for half a minute per user. */
+  .get("/index", async (c) => {
+    const user = c.get("user").id;
+    const hit = indexCache.get(user);
+    if (hit && Date.now() - hit.at < 30_000 && c.req.query("fresh") !== "1") return c.json(hit.data);
+    const data = await paperless.documentIndex(ctxFor(c));
+    indexCache.set(user, { at: Date.now(), data });
+    return c.json(data);
   })
 
   .get("/documents/:id", async (c) => c.json(await paperless.getDocument(ctxFor(c), idParam(c))))

@@ -19,6 +19,7 @@ const FilesPage = lazy(() => import("@/pages/files/FilesPage").then((m) => ({ de
 const DrivePage = lazy(() => import("@/pages/files/FilesPage").then((m) => ({ default: m.DrivePage })));
 const OfficePage = lazy(() => import("@/pages/OfficePage").then((m) => ({ default: m.OfficePage })));
 const DocumentsPage = lazy(() => import("@/pages/documents/DocumentsPage").then((m) => ({ default: m.DocumentsPage })));
+const FoldersPage = lazy(() => import("@/pages/documents/FoldersPage").then((m) => ({ default: m.FoldersPage })));
 const DocumentDetailPage = lazy(() => import("@/pages/documents/DocumentDetail").then((m) => ({ default: m.DocumentDetailPage })));
 const AreaPage = lazy(() => import("@/pages/areas/AreaPage").then((m) => ({ default: m.AreaPage })));
 const AreasPage = lazy(() => import("@/pages/areas/AreasPage").then((m) => ({ default: m.AreasPage })));
@@ -81,6 +82,7 @@ export function App() {
           <Route path="files/*" element={<FilesPage />} />
           <Route path="drives/:driveId/*" element={<DrivePage />} />
           <Route path="documents" element={<DocumentsPage />} />
+          <Route path="documents/folders/:by?/:first?/:second?" element={<FoldersPage />} />
           <Route path="documents/:id" element={<DocumentDetailPage />} />
           <Route path="photos" element={<PhotosPage />} />
           <Route path="photos/albums/:id" element={<AlbumPage />} />
