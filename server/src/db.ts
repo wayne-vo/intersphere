@@ -51,6 +51,40 @@ const migrations: string[] = [
     created_at INTEGER NOT NULL
   );
   `,
+  // 2: two-factor authentication (TOTP + recovery codes)
+  `
+  ALTER TABLE users ADD COLUMN totp_enc TEXT;
+  ALTER TABLE users ADD COLUMN totp_pending_enc TEXT;
+  ALTER TABLE users ADD COLUMN totp_last_step INTEGER NOT NULL DEFAULT 0;
+  CREATE TABLE recovery_codes (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    code_hash TEXT NOT NULL,
+    used_at INTEGER,
+    PRIMARY KEY (user_id, code_hash)
+  );
+  CREATE TABLE login_challenges (
+    id_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+  );
+  `,
+  // 3: areas ("Bereiche") – one place that bundles a folder, a Paperless tag and a photo album
+  `
+  CREATE TABLE areas (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    color TEXT NOT NULL,
+    nc_path TEXT,
+    paperless_tag INTEGER,
+    immich_album TEXT,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX areas_user ON areas(user_id, position);
+  `,
 ];
 
 function migrate() {

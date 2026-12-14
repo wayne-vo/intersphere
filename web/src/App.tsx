@@ -17,6 +17,9 @@ const FilesPage = lazy(() => import("@/pages/files/FilesPage").then((m) => ({ de
 const OfficePage = lazy(() => import("@/pages/OfficePage").then((m) => ({ default: m.OfficePage })));
 const DocumentsPage = lazy(() => import("@/pages/documents/DocumentsPage").then((m) => ({ default: m.DocumentsPage })));
 const DocumentDetailPage = lazy(() => import("@/pages/documents/DocumentDetail").then((m) => ({ default: m.DocumentDetailPage })));
+const AreaPage = lazy(() => import("@/pages/areas/AreaPage").then((m) => ({ default: m.AreaPage })));
+const AreasPage = lazy(() => import("@/pages/areas/AreasPage").then((m) => ({ default: m.AreasPage })));
+const InboxPage = lazy(() => import("@/pages/areas/InboxPage").then((m) => ({ default: m.InboxPage })));
 const SearchPage = lazy(() => import("@/pages/SearchPage").then((m) => ({ default: m.SearchPage })));
 const ConnectionsPage = lazy(() => import("@/pages/settings/Connections").then((m) => ({ default: m.ConnectionsPage })));
 const PhotosPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PhotosPage })));
@@ -69,6 +72,9 @@ export function App() {
         <Route element={<Shell />}>
           <Route index element={<TodayPage />} />
           <Route path="search" element={<SearchPage />} />
+          <Route path="areas" element={<AreasPage />} />
+          <Route path="areas/:id" element={<AreaPage />} />
+          <Route path="inbox" element={<InboxPage />} />
           <Route path="files/*" element={<FilesPage />} />
           <Route path="documents" element={<DocumentsPage />} />
           <Route path="documents/:id" element={<DocumentDetailPage />} />

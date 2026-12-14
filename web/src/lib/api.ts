@@ -66,6 +66,7 @@ export interface User {
   locale: Locale;
   disabled: boolean;
   createdAt: number;
+  twoFactor: boolean;
 }
 
 export interface ServiceConfig {

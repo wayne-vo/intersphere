@@ -5,10 +5,11 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
 ## Layout
 - `server/` – Node 24 / TypeScript / Hono. Entry `src/index.ts`.
   - `db.ts` – `node:sqlite`, append-only migrations (never edit an existing one, add a new entry).
+  - `totp.ts` / `twofactor.ts` – TOTP 2FA, recovery codes, login challenges; `cli.ts reset-2fa <user>` for lockouts.
   - `auth.ts` – cookie sessions (hashed tokens), `requireUser` / `requireAdmin`, CSRF via mandatory `x-nexdesk: 1` header on non-GET requests.
   - `settings.ts` – admin service config (encrypted in `settings`), zod schema.
   - `services/` – one module per upstream service. All upstream calls go through `services/http.ts` (`call`/`callJson`), which maps failures to `ServiceError` codes. Never call upstream services from the browser.
-  - `routes/` – `auth`, `me`, `admin`, `connections`, `dashboard`, `files` (Nextcloud WebDAV/OCS), `office` (Euro-Office integrator: signed file links + save callback, exempt from CSRF), `paperless`, `photos` (Immich).
+  - `routes/` – `auth`, `me`, `admin`, `connections`, `dashboard`, `files` (Nextcloud WebDAV/OCS), `office` (Euro-Office integrator: signed file links + save callback, exempt from CSRF), `paperless`, `photos` (Immich), `areas` (per-user “Bereiche”: NC folder + Paperless tag + Immich album, suggestions from tags, filing inbox documents).
   - `templates/` – blank docx/xlsx/pptx for “new document”.
 - `web/` – React 19 + Vite + Tailwind 4 + TanStack Query + react-router 7.
   - Design tokens are CSS variables in `src/index.css` (light default, `.dark` override). Use `bg-surface`, `text-muted`, `border-line`, `text-accent` etc. – no hard-coded colours outside the service palette.

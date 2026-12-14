@@ -143,8 +143,9 @@ export const filesKey = {
   search: (q: string) => ["files", "search", q] as const,
 };
 
-export function useFolder(path: string) {
+export function useFolder(path: string, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: filesKey.folder(path),
     queryFn: () => api<{ self: FileEntry; items: FileEntry[] }>(`/files/list?path=${encodeURIComponent(path)}`),
     staleTime: 10_000,

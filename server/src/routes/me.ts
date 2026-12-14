@@ -5,6 +5,19 @@ import { requireUser, type AppEnv } from "../auth.js";
 import { hashPassword, verifyPassword } from "../crypto.js";
 import { db, now } from "../db.js";
 import { displayNameSchema, passwordSchema } from "./auth.js";
+import { decryptTotp, disableTwoFactor, encryptTotp, issueRecoveryCodes, recoveryCodesLeft, verifySecondFactor } from "../twofactor.js";
+import { currentStep, generateSecret, otpauthUri, qrSvg, verifyTotp } from "../totp.js";
+import type { UserRow } from "../auth.js";
+
+async function requirePassword(user: UserRow, password: string) {
+  if (!(await verifyPassword(password, user.password_hash))) {
+    throw new HTTPException(400, { message: "wrong_password" });
+  }
+}
+
+function reloadUser(id: string) {
+  return db.prepare("SELECT * FROM users WHERE id = ?").get(id) as unknown as UserRow;
+}
 
 export const meRoutes = new Hono<AppEnv>()
   .use(requireUser)
@@ -59,5 +72,59 @@ export const meRoutes = new Hono<AppEnv>()
   .delete("/sessions/others", (c) => {
     const user = c.get("user");
     db.prepare("DELETE FROM sessions WHERE user_id = ? AND id_hash != ?").run(user.id, c.get("sessionHash"));
+    return c.json({ ok: true });
+  })
+
+  // ---- Two-factor authentication ---------------------------------------------
+  .get("/2fa", (c) => {
+    const user = c.get("user");
+    return c.json({ enabled: !!user.totp_enc, recoveryCodesLeft: user.totp_enc ? recoveryCodesLeft(user.id) : 0 });
+  })
+
+  /** Step 1: confirm the password, get a new secret as QR code. Nothing is active yet. */
+  .post("/2fa/setup", async (c) => {
+    const user = c.get("user");
+    const body = z.object({ password: z.string().min(1).max(200) }).parse(await c.req.json());
+    if (user.totp_enc) throw new HTTPException(409, { message: "two_factor_already_enabled" });
+    await requirePassword(user, body.password);
+    const secret = generateSecret();
+    db.prepare("UPDATE users SET totp_pending_enc = ?, updated_at = ? WHERE id = ?").run(encryptTotp(secret), now(), user.id);
+    const uri = otpauthUri(secret, user.username);
+    return c.json({ secret, uri, qr: await qrSvg(uri) });
+  })
+
+  /** Step 2: the first code from the app proves it is set up. Returns the recovery codes once. */
+  .post("/2fa/enable", async (c) => {
+    const user = c.get("user");
+    const body = z.object({ code: z.string().trim().min(6).max(12) }).parse(await c.req.json());
+    if (user.totp_enc) throw new HTTPException(409, { message: "two_factor_already_enabled" });
+    if (!user.totp_pending_enc) throw new HTTPException(400, { message: "no_pending_setup" });
+    const step = verifyTotp(decryptTotp(user.totp_pending_enc), body.code);
+    if (step === null) throw new HTTPException(400, { message: "invalid_code" });
+    db.prepare(
+      "UPDATE users SET totp_enc = totp_pending_enc, totp_pending_enc = NULL, totp_last_step = ?, updated_at = ? WHERE id = ?",
+    ).run(Math.max(step, currentStep() - 1), now(), user.id);
+    const recoveryCodes = issueRecoveryCodes(user.id);
+    // Other devices were signed in with the password alone.
+    db.prepare("DELETE FROM sessions WHERE user_id = ? AND id_hash != ?").run(user.id, c.get("sessionHash"));
+    return c.json({ ok: true, recoveryCodes });
+  })
+
+  .post("/2fa/recovery-codes", async (c) => {
+    const user = c.get("user");
+    const body = z.object({ password: z.string().min(1).max(200), code: z.string().trim().min(6).max(40) }).parse(await c.req.json());
+    if (!user.totp_enc) throw new HTTPException(400, { message: "two_factor_not_enabled" });
+    await requirePassword(user, body.password);
+    if (!verifySecondFactor(reloadUser(user.id), body.code)) throw new HTTPException(400, { message: "invalid_code" });
+    return c.json({ ok: true, recoveryCodes: issueRecoveryCodes(user.id) });
+  })
+
+  .post("/2fa/disable", async (c) => {
+    const user = c.get("user");
+    const body = z.object({ password: z.string().min(1).max(200), code: z.string().trim().min(6).max(40) }).parse(await c.req.json());
+    if (!user.totp_enc) throw new HTTPException(400, { message: "two_factor_not_enabled" });
+    await requirePassword(user, body.password);
+    if (!verifySecondFactor(reloadUser(user.id), body.code)) throw new HTTPException(400, { message: "invalid_code" });
+    disableTwoFactor(user.id);
     return c.json({ ok: true });
   });

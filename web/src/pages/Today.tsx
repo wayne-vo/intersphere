@@ -1,6 +1,10 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { ArrowRight, ChevronRight, FilePlus2, FolderClosed, Inbox, ScanLine, Search, Settings2, Upload } from "lucide-react";
+import { ArrowRight, ChevronRight, FilePlus2, FolderClosed, Inbox, ScanLine, Search, Settings2, Sparkles, Upload } from "lucide-react";
+import { useAreas } from "@/lib/areas";
+import { AreaTile } from "@/components/areas/AreaTile";
+import { AreaSuggestions } from "@/components/areas/AreaDialogs";
+import { useAreaSubtitle } from "@/components/areas/useAreaSubtitle";
 import { useConnections, useDashboard, useMe, type Connection, type Dashboard, type ServiceName } from "@/lib/api";
 import { folderRoute, useFolder, useRecent, type FileEntry } from "@/lib/files";
 import { formatBytes, formatNumber, greetingKey } from "@/lib/format";
@@ -67,7 +71,7 @@ export function TodayPage() {
         <>
           {(nc || pl) && <QuickActions nc={nc} pl={pl} />}
           {nc && <Recent />}
-          {nc && <Areas />}
+          {(nc || pl) && <Areas nc={nc} pl={pl} />}
           {pl && <InboxSection />}
           {im && <PhotoStrip />}
           <Section
@@ -181,15 +185,64 @@ function RecentCard({ entry, onOpen }: { entry: FileEntry; onOpen: () => void })
   );
 }
 
-// ---- Areas (top-level folders) -----------------------------------------------------------
+// ---- Areas ------------------------------------------------------------------------------
+// Configured areas bundle folder, tag and album. Until there are any, the top-level folders
+// are shown as before, with an offer to set areas up from the Paperless tags.
 
-function Areas() {
+function Areas({ nc, pl }: { nc: boolean; pl: boolean }) {
+  const { t } = useT();
+  const areas = useAreas();
+  const subtitle = useAreaSubtitle();
+  const [suggest, setSuggest] = useState(false);
+  const list = areas.data ?? [];
+  if (areas.isLoading) return null;
+  if (list.length === 0) {
+    return (
+      <>
+        <Card className="relative overflow-hidden p-5">
+          <div className="pointer-events-none absolute -top-12 -right-12 size-40 rounded-full bg-accent opacity-15 blur-3xl" />
+          <h2 className="font-display text-[18px] font-bold">{t("areas.setupTitle")}</h2>
+          <p className="mt-1 max-w-xl text-[14px] text-muted">{pl ? t("areas.setupText") : t("areas.setupTextNoTags")}</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="primary" icon={<Sparkles className="size-4" />} onClick={() => setSuggest(true)}>
+              {t("areas.suggest")}
+            </Button>
+            <Link to="/areas" className="inline-flex h-10 items-center rounded-xl border border-line bg-surface-2 px-4 text-sm font-semibold transition hover:border-line-strong">
+              {t("areas.manage")}
+            </Link>
+          </div>
+        </Card>
+        {nc && <FolderTiles />}
+        {suggest && <AreaSuggestions onClose={() => setSuggest(false)} />}
+      </>
+    );
+  }
+  return (
+    <Section
+      title={t("today.areas")}
+      action={
+        <Link to="/areas" className="flex items-center gap-1 text-[14px] font-semibold text-accent">
+          <Settings2 className="size-4" />
+          {t("areas.manage")}
+        </Link>
+      }
+    >
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+        {list.map((a) => (
+          <AreaTile key={a.id} area={a} subtitle={subtitle(a)} />
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+function FolderTiles() {
   const { t, locale } = useT();
   const root = useFolder("/");
   const dirs = (root.data?.items ?? []).filter((i) => i.type === "dir").sort((a, b) => a.name.localeCompare(b.name, locale));
   if (!dirs.length) return null;
   return (
-    <Section title={t("today.areas")}>
+    <Section title={t("today.folders")}>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">
         {dirs.slice(0, 12).map((d) => {
           const color = areaColor(d.name);
@@ -224,7 +277,7 @@ function InboxSection() {
       title={t("today.inboxTitle")}
       description={count ? t("today.inboxCount", { n: count }) : undefined}
       action={
-        <Link to="/documents?inbox=1" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
+        <Link to="/inbox" className="flex items-center gap-0.5 text-[14px] font-semibold text-accent">
           {t("today.all")}
           <ChevronRight className="size-4" />
         </Link>

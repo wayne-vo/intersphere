@@ -112,3 +112,13 @@ Stack: Node 24, [Hono](https://hono.dev), `node:sqlite`, React 19, Vite, Tailwin
 ## License
 
 [AGPL-3.0-or-later](LICENSE). NexDesk is an independent project and is not affiliated with Nextcloud GmbH, Paperless-ngx or Immich.
+
+## Two-factor sign-in
+
+Every user can turn on two-factor sign-in (TOTP) under **Settings → Security**. It works with any authenticator app (Vaultwarden/Bitwarden, Apple Passwords, 2FAS, Google Authenticator …). Ten one-time recovery codes are shown once when it is turned on.
+
+- An administrator can reset another user's second factor under **Settings → Users**.
+- Locked out yourself? Run inside the container:
+  ```sh
+  docker exec -it nexdesk node server/dist/cli.js reset-2fa <username>
+  ```

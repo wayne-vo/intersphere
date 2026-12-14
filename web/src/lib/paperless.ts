@@ -54,12 +54,13 @@ export interface DocFilter {
 
 export const emptyFilter: DocFilter = { query: "", tags: [], correspondent: null, documentType: null, inbox: false, ordering: "-created" };
 
-export function usePaperlessMeta() {
-  return useQuery({ queryKey: ["paperless", "meta"], queryFn: () => api<PMeta>("/paperless/meta"), staleTime: 5 * 60_000 });
+export function usePaperlessMeta(enabled = true) {
+  return useQuery({ enabled, queryKey: ["paperless", "meta"], queryFn: () => api<PMeta>("/paperless/meta"), staleTime: 5 * 60_000 });
 }
 
-export function useDocuments(f: DocFilter) {
+export function useDocuments(f: DocFilter, enabled = true) {
   return useInfiniteQuery({
+    enabled,
     queryKey: ["paperless", "documents", f],
     initialPageParam: 1,
     queryFn: ({ pageParam }) => {
