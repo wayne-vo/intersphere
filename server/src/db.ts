@@ -124,6 +124,15 @@ const migrations: string[] = [
   );
   CREATE INDEX passkeys_user ON passkeys(user_id);
   `,
+  // 7: photos the user marked as "not a document" (document detection in Immich)
+  `
+  CREATE TABLE photo_not_document (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    asset_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, asset_id)
+  );
+  `,
 ];
 
 function migrate() {

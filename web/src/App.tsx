@@ -27,6 +27,7 @@ const InboxPage = lazy(() => import("@/pages/areas/InboxPage").then((m) => ({ de
 const SearchPage = lazy(() => import("@/pages/SearchPage").then((m) => ({ default: m.SearchPage })));
 const ConnectionsPage = lazy(() => import("@/pages/settings/Connections").then((m) => ({ default: m.ConnectionsPage })));
 const PhotosPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PhotosPage })));
+const DocumentPhotosPage = lazy(() => import("@/pages/photos/DocumentPhotos").then((m) => ({ default: m.DocumentPhotosPage })));
 const AlbumPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.AlbumPage })));
 const PersonPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PersonPage })));
 const ServicesPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.ServicesPage })));
@@ -85,6 +86,7 @@ export function App() {
           <Route path="documents/folders/:by?/:first?/:second?" element={<FoldersPage />} />
           <Route path="documents/:id" element={<DocumentDetailPage />} />
           <Route path="photos" element={<PhotosPage />} />
+          <Route path="photos/documents" element={<DocumentPhotosPage />} />
           <Route path="photos/albums/:id" element={<AlbumPage />} />
           <Route path="photos/people/:id" element={<PersonPage />} />
           <Route path="settings" element={<SettingsLayout />}>

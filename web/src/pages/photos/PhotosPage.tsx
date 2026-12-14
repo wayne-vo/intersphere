@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Clock, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
+import { ChevronLeft, Clock, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
 import { PhotoPanelButton, PhotoSelectionProvider, SelectButton, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -57,6 +57,8 @@ function PhotosInner() {
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { view } = usePhotoGrid();
+  const conns = useConnections();
+  const paperless = !!conns.data?.find((c) => c.service === "paperless" && c.connected);
   // The info panel where single photos are shown: search, favourites and the day/all timeline.
   const inspector = !!q || tab === "favorites" || (tab === "timeline" && (view === "days" || view === "all"));
 
@@ -105,6 +107,15 @@ function PhotosInner() {
                 {t(label)}
               </button>
             ))}
+            {paperless && (
+              <Link
+                to="/photos/documents"
+                className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-semibold text-muted transition hover:text-fg"
+              >
+                <ScanText className="size-4" />
+                {t("docPhotos.chip")}
+              </Link>
+            )}
           </div>
         )}
       </div>
