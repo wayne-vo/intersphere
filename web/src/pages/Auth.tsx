@@ -1,4 +1,6 @@
 import { useState, type FormEvent, type ReactNode } from "react";
+import { Fingerprint } from "lucide-react";
+import { isAbort, passkeysSupported, signInWithPasskey } from "@/lib/passkey";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { errorMessage, useT } from "@/lib/i18n";
@@ -49,6 +51,20 @@ export function LoginPage() {
       setError(errorMessage(t, err));
     } finally {
       setBusy(false);
+    }
+  }
+
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  async function passkey() {
+    setPasskeyBusy(true);
+    setError(null);
+    try {
+      await signInWithPasskey();
+      await qc.invalidateQueries();
+    } catch (err) {
+      if (!isAbort(err)) setError(errorMessage(t, err));
+    } finally {
+      setPasskeyBusy(false);
     }
   }
 
@@ -162,6 +178,18 @@ export function LoginPage() {
         <Button type="submit" variant="primary" size="lg" className="w-full" loading={busy}>
           {t("login.submit")}
         </Button>
+        {passkeysSupported() && (
+          <>
+            <div className="flex items-center gap-3 text-[12.5px] text-subtle">
+              <span className="h-px flex-1 bg-line" />
+              {t("login.or")}
+              <span className="h-px flex-1 bg-line" />
+            </div>
+            <Button type="button" size="lg" className="w-full" icon={<Fingerprint className="size-5" />} loading={passkeyBusy} onClick={() => void passkey()}>
+              {t("login.passkey")}
+            </Button>
+          </>
+        )}
       </form>
     </AuthFrame>
   );

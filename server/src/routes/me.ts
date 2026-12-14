@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { requireUser, type AppEnv } from "../auth.js";
+import { deletePasskey, finishRegistration, listPasskeys, registrationOptions } from "../passkeys.js";
 import { hashPassword, verifyPassword } from "../crypto.js";
 import { db, now } from "../db.js";
 import { displayNameSchema, passwordSchema } from "./auth.js";
@@ -29,6 +30,18 @@ function reloadUser(id: string) {
 
 export const meRoutes = new Hono<AppEnv>()
   .use(requireUser)
+  .get("/passkeys", (c) => c.json(listPasskeys(c.get("user").id)))
+  .post("/passkeys/options", async (c) => c.json(await registrationOptions(c, c.get("user"))))
+  .post("/passkeys", async (c) => {
+    const body = z.object({ name: z.string().trim().max(80).default(""), response: z.record(z.string(), z.unknown()) }).parse(await c.req.json());
+    const res = await finishRegistration(c, c.get("user").id, body.response as never, body.name);
+    if (!res.ok) throw new HTTPException(400, { message: res.error });
+    return c.json({ ok: true }, 201);
+  })
+  .delete("/passkeys/:id", (c) => {
+    deletePasskey(c.get("user").id, c.req.param("id"));
+    return c.json({ ok: true });
+  })
 
   .patch("/", async (c) => {
     const user = c.get("user");

@@ -110,6 +110,20 @@ const migrations: string[] = [
   );
   CREATE INDEX drives_user ON drives(user_id, position);
   `,
+  // 6: passkeys (WebAuthn) for signing in with Face ID / Touch ID / security keys
+  `
+  CREATE TABLE passkeys (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    public_key BLOB NOT NULL,
+    counter INTEGER NOT NULL DEFAULT 0,
+    transports TEXT,
+    name TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    last_used_at INTEGER
+  );
+  CREATE INDEX passkeys_user ON passkeys(user_id);
+  `,
 ];
 
 function migrate() {
