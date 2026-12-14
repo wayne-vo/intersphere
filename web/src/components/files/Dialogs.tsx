@@ -1,4 +1,6 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { useAlbums } from "@/lib/photos";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronLeft, ChevronRight, Copy, Folder, Link2, Lock, Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -376,5 +378,119 @@ function LinkCard({ share, isFolder, onChange }: { share: Share; isFolder: boole
         </button>
       </div>
     </div>
+  );
+}
+
+// ---- Context menu (desktop) --------------------------------------------------------
+
+/** Small menu at the mouse pointer, the desktop counterpart of the action sheet. */
+export function ContextMenu({ x, y, actions, onClose }: { x: number; y: number; actions: SheetAction[]; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setPos({ left: Math.max(8, Math.min(x, window.innerWidth - r.width - 8)), top: Math.max(8, Math.min(y, window.innerHeight - r.height - 8)) });
+    el.querySelector<HTMLElement>("button")?.focus();
+  }, [x, y]);
+  useEffect(() => {
+    const close = (e: Event) => {
+      if (e instanceof MouseEvent && ref.current?.contains(e.target as Node)) return;
+      onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const buttons = Array.from(ref.current?.querySelectorAll<HTMLElement>("button") ?? []);
+        const i = buttons.indexOf(document.activeElement as HTMLElement);
+        buttons[(i + (e.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+      }
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("scroll", close, true);
+    window.addEventListener("resize", close);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("scroll", close, true);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [onClose]);
+  const visible = actions.filter((a) => !a.hidden);
+  return createPortal(
+    <div
+      ref={ref}
+      role="menu"
+      style={pos}
+      className="fixed z-[80] min-w-56 overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-float animate-fade-up"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {visible.map((a) => (
+        <Fragment key={a.key}>
+          {a.danger && <div className="my-1 border-t border-line" />}
+          <button
+            role="menuitem"
+            onClick={() => {
+              onClose();
+              a.onClick();
+            }}
+            className={cn(
+              "flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[13.5px] font-medium outline-none hover:bg-surface-2 focus-visible:bg-surface-2",
+              a.danger ? "text-danger" : "text-fg",
+            )}
+          >
+            <span className={cn("[&>svg]:size-4", a.danger ? "text-danger" : "text-muted")}>{a.icon}</span>
+            {a.label}
+          </button>
+        </Fragment>
+      ))}
+    </div>,
+    document.body,
+  );
+}
+
+// ---- Photos target -----------------------------------------------------------------
+
+/** "Zu Fotos": optional album, then upload to Immich. */
+export function PhotoTargetDialog({ name, onPick, onClose }: { name: string; onPick: (albumId: string | null) => void; onClose: () => void }) {
+  const { t } = useT();
+  const albums = useAlbums();
+  const [album, setAlbum] = useState("");
+  return (
+    <Modal open onClose={onClose} title={t("photos.toPhotos")}>
+      <div className="space-y-4">
+        <p className="truncate text-[14px] font-semibold">{name}</p>
+        <label className="block space-y-1.5">
+          <span className="text-[13px] font-medium text-muted">{t("areas.album")}</span>
+          <select
+            value={album}
+            onChange={(e) => setAlbum(e.target.value)}
+            className="h-11 w-full rounded-xl border border-line bg-surface-2 px-3 text-[15px] text-fg outline-none focus:border-accent"
+          >
+            <option value="">{t("photos.noAlbum")}</option>
+            {(albums.data ?? []).map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <Notice tone="info">{t("photos.toPhotosHint")}</Notice>
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          onClick={() => {
+            onPick(album || null);
+            onClose();
+          }}
+        >
+          {t("photos.toPhotos")}
+        </Button>
+      </div>
+    </Modal>
   );
 }

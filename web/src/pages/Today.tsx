@@ -152,7 +152,8 @@ function Recent() {
   const recent = useRecent();
   const ctl = useFileController();
   const items = (recent.data ?? []).slice(0, 12);
-  if (recent.isError || (!recent.isLoading && items.length === 0)) return null;
+  // Only appear once there is something to show – no placeholder that vanishes again.
+  if (items.length === 0) return null;
   return (
     <Section
       title={t("today.continue")}
@@ -164,9 +165,9 @@ function Recent() {
       }
     >
       <div className="no-scrollbar -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-        {recent.isLoading
-          ? Array.from({ length: 5 }).map((_, i) => <div key={i} className="aspect-[4/3] w-44 shrink-0 animate-pulse rounded-2xl bg-surface-2" />)
-          : items.map((e) => <RecentCard key={e.path} entry={e} onOpen={() => ctl.open(e, items)} />)}
+        {items.map((e) => (
+          <RecentCard key={e.path} entry={e} onOpen={() => ctl.open(e, items)} />
+        ))}
       </div>
       {ctl.elements}
     </Section>
