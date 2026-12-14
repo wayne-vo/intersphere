@@ -80,12 +80,27 @@ export function fileKind(e: { type: string; mime: string; name: string }): FileK
   if (["xlsx", "xls", "ods", "xlsm"].includes(x)) return "spreadsheet";
   if (["pptx", "ppt", "odp", "ppsx"].includes(x)) return "presentation";
   if (["zip", "rar", "7z", "tar", "gz", "bz2", "xz", "tgz"].includes(x)) return "archive";
-  if (
-    m.startsWith("text/") ||
-    ["json", "yml", "yaml", "xml", "log", "ini", "conf", "csv", "ts", "tsx", "js", "mjs", "py", "sh", "toml", "env", "sql", "css", "html"].includes(x)
-  )
-    return "text";
+  if (m.startsWith("text/") || TEXT_EXTS.has(x) || TEXT_NAMES.has(e.name.toLowerCase())) return "text";
+  // Files without an extension ("README", "Dockerfile", ".bashrc", "hosts"): almost always plain text.
+  // The editor checks the content and falls back to "no preview" for binaries.
+  if (!hasExtension(e.name) && (m === "" || m === "application/octet-stream" || m.startsWith("application/x-"))) return "text";
   return "other";
+}
+
+const TEXT_EXTS = new Set(
+  (
+    "txt json jsonc json5 yml yaml xml log ini conf cfg cnf config properties env toml csv tsv ts tsx js jsx mjs cjs py pyw sh bash zsh fish " +
+    "sql css scss sass less html htm xhtml vue svelte astro php rb go rs java kt kts c h cc cpp hpp cs swift lua pl r dart scala " +
+    "ps1 psm1 bat cmd dockerfile containerfile nginx service timer socket mount desktop rules gitignore gitattributes editorconfig " +
+    "npmrc nvmrc lock patch diff srt vtt tex bib rst adoc asciidoc org todo nfo plist gradle cmake mk makefile tf hcl graphql gql proto"
+  ).split(" "),
+);
+const TEXT_NAMES = new Set(["dockerfile", "makefile", "readme", "license", "changelog", "authors", "contributing", "hosts", "crontab", "caddyfile", "procfile", "vagrantfile", "gemfile", "jenkinsfile"]);
+
+/** "Dockerfile", "hosts" and dot-files like ".bashrc" have no extension. */
+export function hasExtension(name: string) {
+  const i = name.lastIndexOf(".");
+  return i > 0 && i < name.length - 1;
 }
 
 export const OFFICE_KINDS: FileKind[] = ["document", "spreadsheet", "presentation"];

@@ -24,6 +24,7 @@ type Dialog =
   | { kind: "context"; entry: FileEntry; x: number; y: number }
   | { kind: "mkdir"; dir: string; drive?: string }
   | { kind: "newdoc"; dir: string; type: "docx" | "xlsx" | "pptx" }
+  | { kind: "newtext"; dir: string; drive?: string }
   | null;
 
 /**
@@ -357,6 +358,26 @@ export function useFileController() {
           }}
         />
       )}
+      {dialog?.kind === "newtext" && (
+        <NameDialog
+          title={t("files.newText")}
+          initial={t("files.newTextName")}
+          submitLabel={t("files.create")}
+          onClose={() => setDialog(null)}
+          onSubmit={async (name) => {
+            const r = await fetch(`/api${fsBase(dialog.drive)}/upload?path=${encodeURIComponent(joinPath(dialog.dir, name))}&overwrite=0`, {
+              method: "PUT",
+              headers: { "x-nexdesk": "1", "content-type": "application/octet-stream" },
+              body: new Blob([""]),
+            });
+            if (r.status === 409) throw Object.assign(new Error("exists"), { code: "conflict" });
+            if (!r.ok) throw new Error(t("error.generic"));
+            const entry = (await r.json()) as FileEntry;
+            refresh(dialog.dir);
+            open(entry);
+          }}
+        />
+      )}
       {dialog?.kind === "move" && (
         <MoveDialog
           entries={dialog.entries}
@@ -413,6 +434,7 @@ export function useFileController() {
     },
     newFolder: (dir: string, drive?: string) => setDialog({ kind: "mkdir", dir, drive }),
     newDocument: (dir: string, type: "docx" | "xlsx" | "pptx") => setDialog({ kind: "newdoc", dir, type }),
+    newTextFile: (dir: string, drive?: string) => setDialog({ kind: "newtext", dir, drive }),
     officeEnabled: services.office.enabled,
     share: (entry: FileEntry) => setDialog({ kind: "share", entry }),
     elements,
