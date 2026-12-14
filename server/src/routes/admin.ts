@@ -21,7 +21,8 @@ function getUserOr404(id: string) {
 /** Paths that answer without credentials, used to test whether an address is reachable. */
 const probes: Record<string, string> = {
   nextcloud: "/status.php",
-  paperless: "/api/",
+  // /api/ redirects to the schema viewer on newer versions; this endpoint answers 401 without a token.
+  paperless: "/api/ui_settings/",
   immich: "/api/server/ping",
   office: "/healthcheck",
 };
@@ -140,7 +141,7 @@ export const adminRoutes = new Hono<AppEnv>()
           /* ignore */
         }
       }
-      // Paperless answers /api/ with 401 when unauthenticated – that still proves it is there.
+      // Paperless answers with 401 when unauthenticated – that still proves it is there.
       const ok = res.ok || (body.service === "paperless" && res.status === 401);
       return c.json({
         ok,
