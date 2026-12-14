@@ -18,16 +18,21 @@ interface Job {
   path?: string;
   /** Transfers to Immich run in one request; they never poll. */
   service?: "paperless" | "immich";
+  /** A photo from Immich sent to Paperless: moved to the Immich trash once Paperless has it (if wanted). */
+  photo?: { id: string; trash: boolean };
 }
 
 type AreaRef = { id: string; name: string; color: string };
 
 const Ctx = createContext<{
-  send: (files: File[]) => void;
+  /** `tag`: Paperless tag to set right away (an area's tag). */
+  send: (files: File[], tag?: number | null) => void;
   sendFromNextcloud: (path: string) => void;
   fileIntoArea: (path: string, area: AreaRef) => void;
   toPhotos: (path: string, albumId: string | null) => void;
+  photoToPaperless: (photo: { id: string; name: string }, opts: { tag?: number | null; trash: boolean }) => void;
 }>({
+  photoToPaperless: () => undefined,
   toPhotos: () => undefined,
   send: () => undefined,
   sendFromNextcloud: () => undefined,
@@ -37,8 +42,8 @@ export const usePaperlessUpload = () => useContext(Ctx);
 
 let seq = 1;
 
-function putDoc(file: File): Promise<{ taskId: string }> {
-  return fetch(`/api/paperless/upload?name=${encodeURIComponent(file.name)}`, {
+function putDoc(file: File, tag?: number | null): Promise<{ taskId: string }> {
+  return fetch(`/api/paperless/upload?name=${encodeURIComponent(file.name)}${tag ? `&tag=${tag}` : ""}`, {
     method: "PUT",
     headers: { "x-nexdesk": "1", "content-type": file.type || "application/octet-stream" },
     body: file,
@@ -65,11 +70,11 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
   );
 
   const send = useCallback(
-    (files: File[]) => {
+    (files: File[], tag?: number | null) => {
       for (const f of files) {
         const id = seq++;
         setJobs((js) => [...js, { id, name: f.name, status: "uploading" }]);
-        track(id, () => putDoc(f));
+        track(id, () => putDoc(f, tag));
       }
     },
     [track],
@@ -91,6 +96,21 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
       track(id, () => api<{ taskId: string }>(`/areas/${area.id}/file-from-nextcloud`, { body: { path } }));
     },
     [track],
+  );
+
+  /** Document photos from Immich to Paperless, one after the other. */
+  const docQueue = useRef(Promise.resolve());
+  const photoToPaperless = useCallback(
+    (photo: { id: string; name: string }, opts: { tag?: number | null; trash: boolean }) => {
+      const id = seq++;
+      setJobs((js) => [...js, { id, name: photo.name, status: "uploading", photo: { id: photo.id, trash: opts.trash } }]);
+      docQueue.current = docQueue.current.then(() =>
+        api<{ taskId: string }>(`/photos/assets/${photo.id}/to-paperless`, { body: { tag: opts.tag ?? null } })
+          .then(({ taskId }) => patch(id, { status: "processing", taskId }))
+          .catch((err) => patch(id, { status: "error", message: errorMessage(t, err) })),
+      );
+    },
+    [patch, t],
   );
 
   /** Pictures and videos to Immich, one after the other so a big folder does not flood the server. */
@@ -140,6 +160,17 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
             patch(j.id, { status: "finishing" });
             void finishFiling(j);
             void qc.invalidateQueries({ queryKey: ["paperless"] });
+          } else if (s.status === "SUCCESS" && j.photo?.trash) {
+            // Paperless has it: the photo can leave the timeline (Immich trash, restorable there).
+            let message: string | null = t("docPhotos.trashed");
+            try {
+              await api("/photos/assets/trash", { body: { ids: [j.photo.id] } });
+            } catch {
+              message = t("docPhotos.notTrashed");
+            }
+            patch(j.id, { status: "done", documentId: s.documentId, message });
+            void qc.invalidateQueries({ queryKey: ["paperless"] });
+            void qc.invalidateQueries({ queryKey: ["photos"] });
           } else if (s.status === "SUCCESS") {
             patch(j.id, { status: "done", documentId: s.documentId });
             void qc.invalidateQueries({ queryKey: ["paperless"] });
@@ -161,7 +192,7 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
   }, [jobs, tick, patch, qc, finishFiling, t]);
 
   return (
-    <Ctx.Provider value={{ send, sendFromNextcloud, fileIntoArea, toPhotos }}>
+    <Ctx.Provider value={{ send, sendFromNextcloud, fileIntoArea, toPhotos, photoToPaperless }}>
       {children}
       {jobs.length > 0 && (
         <div className="fixed right-3 bottom-[calc(env(safe-area-inset-bottom)+4.9rem)] left-3 z-40 mx-auto max-w-sm md:right-6 md:bottom-24 md:left-auto md:w-96">
@@ -205,6 +236,7 @@ export function PaperlessUploadProvider({ children }: { children: ReactNode }) {
                     {j.status === "finishing" && t("areas.fileFinishing")}
                     {j.status === "error" && <span className="text-danger">{j.message ?? t("documents.uploadFailed")}</span>}
                     {j.status === "done" && j.service === "immich" && (j.message ?? t("documents.done"))}
+                    {j.status === "done" && j.photo && j.message && <span className="mr-2">{j.message}</span>}
                     {j.status === "done" &&
                       j.service !== "immich" &&
                       (j.documentId ? (

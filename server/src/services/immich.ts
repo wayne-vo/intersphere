@@ -181,6 +181,10 @@ export async function assetInfo(ctx: Ctx, id: string) {
       people?: { id: string; name: string }[];
     }
   >(S, ctx.target, `/api/assets/${encodeURIComponent(id)}`, { headers: headers(ctx.creds) });
+  // Albums that contain the asset (info panel); an older Immich without the filter just yields none.
+  const inAlbums = await callJson<{ id: string; albumName: string }[]>(S, ctx.target, `/api/albums?assetId=${encodeURIComponent(id)}`, { headers: headers(ctx.creds) }).catch(
+    () => [],
+  );
   const e = a.exifInfo ?? {};
   return {
     ...toAsset(a),
@@ -199,6 +203,7 @@ export async function assetInfo(ctx: Ctx, id: string) {
     height: e.exifImageHeight ?? null,
     description: e.description ?? null,
     people: (a.people ?? []).filter((p) => p.name).map((p) => ({ id: p.id, name: p.name })),
+    albums: (Array.isArray(inAlbums) ? inAlbums : []).map((x) => ({ id: x.id, name: x.albumName })),
   };
 }
 
@@ -346,6 +351,64 @@ export async function smartSearch(ctx: Ctx, query: string, page: number) {
     body: JSON.stringify({ query, page, size: 100, withExif: true, visibility: "timeline" }),
   });
   return paged(res);
+}
+
+/**
+ * Photos that look like paper: CLIP search for a few kinds of documents. Immich returns no
+ * scores, so only the best-ranked hits of each query count; an asset that several queries
+ * find ranks higher. Videos are skipped.
+ */
+const DOC_QUERIES = ["photo of a printed document page", "a shop receipt", "a letter on paper", "an invoice", "a filled out paper form", "screenshot of text"];
+const DOC_TOP = 30;
+/** One top-ranked hit, or the same photo found by several queries. Lower hits are guesses. */
+const DOC_MIN_SCORE = 30;
+
+export async function documentCandidates(ctx: Ctx) {
+  const lists = await Promise.all(
+    DOC_QUERIES.map((query) =>
+      callJson<SearchResult>(S, ctx.target, "/api/search/smart", {
+        method: "POST",
+        headers: { ...headers(ctx.creds), "content-type": "application/json" },
+        body: JSON.stringify({ query, page: 1, size: DOC_TOP, visibility: "timeline", type: "IMAGE" }),
+      })
+        .then((r) => (r.assets?.items ?? []).filter((a) => a.type !== "VIDEO"))
+        .catch(() => [] as RawAsset[]),
+    ),
+  );
+  const score = new Map<string, { a: RawAsset; s: number }>();
+  for (const list of lists) {
+    list.forEach((a, rank) => {
+      const cur = score.get(a.id);
+      const s = DOC_TOP - rank;
+      if (cur) cur.s += s;
+      else score.set(a.id, { a, s });
+    });
+  }
+  return [...score.values()]
+    .filter((x) => x.s >= DOC_MIN_SCORE)
+    .sort((x, y) => y.s - x.s)
+    .map((x) => toAsset(x.a));
+}
+
+/** The picture as a file Paperless can read: the original for JPEG/PNG/TIFF/WebP/GIF/PDF, otherwise Immich's full-size JPEG. */
+export async function documentFile(ctx: Ctx, id: string, max: number) {
+  const info = await callJson<{ originalFileName: string; originalMimeType?: string; type: string }>(S, ctx.target, `/api/assets/${encodeURIComponent(id)}`, {
+    headers: headers(ctx.creds),
+  });
+  if (info.type === "VIDEO") throw new ServiceError("invalid", S, "not_image");
+  const mime = info.originalMimeType ?? "";
+  const readable = /^(image\/(jpeg|png|tiff|webp|gif)|application\/pdf)$/.test(mime);
+  const path = readable ? `/api/assets/${encodeURIComponent(id)}/original` : `/api/assets/${encodeURIComponent(id)}/thumbnail?size=fullsize`;
+  const res = await call(S, ctx.target, path, { headers: { ...headers(ctx.creds), accept: "*/*" }, raw: true, timeoutMs: 120000 });
+  if (!res.ok) throw new ServiceError("bad_response", S, `HTTP ${res.status}`, res.status);
+  const len = Number(res.headers.get("content-length") ?? 0);
+  if (len > max) throw new ServiceError("invalid", S, "too_large");
+  const data = Buffer.from(await res.arrayBuffer());
+  if (data.length > max) throw new ServiceError("invalid", S, "too_large");
+  const type = readable ? mime : (res.headers.get("content-type") ?? "image/jpeg");
+  const base = info.originalFileName.replace(/\.[^.]+$/, "");
+  const ext = readable ? "" : type.includes("webp") ? ".webp" : ".jpg";
+  return { name: readable ? info.originalFileName : base + ext, type, data };
 }
 
 // ---- Upload ----------------------------------------------------------------------

@@ -7,6 +7,7 @@ import { errorMessage, useT } from "@/lib/i18n";
 import { original, thumb, useAlbums } from "@/lib/photos";
 import { Button, Input, Modal, Notice, Spinner, cn } from "@/components/ui";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
+import { PanelToggle, PhotoInspector, usePhotoPanel } from "./Inspector";
 
 /**
  * Selecting photos: a provider per page; tiles read it (components/photos/PhotoGrid.tsx Tile).
@@ -19,13 +20,19 @@ interface Ctx {
   toggle: (id: string) => void;
   start: () => void;
   clear: () => void;
+  /** The photo viewed last: shown in the info panel when nothing is selected. */
+  focus: string | null;
+  setFocus: (id: string | null) => void;
+  panel: { available: boolean; shown: boolean; setOpen: (v: boolean) => void };
 }
 
 const SelectionContext = createContext<Ctx | null>(null);
 export const usePhotoSelection = () => useContext(SelectionContext);
 
-export function PhotoSelectionProvider({ children, albumId }: { children: ReactNode; albumId?: string }) {
+export function PhotoSelectionProvider({ children, albumId, inspector = false }: { children: ReactNode; albumId?: string; inspector?: boolean }) {
   const [active, setActive] = useState(false);
+  const [focus, setFocus] = useState<string | null>(null);
+  const panel = usePhotoPanel(inspector);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const clear = useCallback(() => {
     setActive(false);
@@ -40,7 +47,10 @@ export function PhotoSelectionProvider({ children, albumId }: { children: ReactN
       return next;
     });
   }, []);
-  const ctx = useMemo<Ctx>(() => ({ active, selected, toggle, start: () => setActive(true), clear }), [active, selected, toggle, clear]);
+  const ctx = useMemo<Ctx>(
+    () => ({ active, selected, toggle, start: () => setActive(true), clear, focus, setFocus, panel }),
+    [active, selected, toggle, clear, focus, panel],
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -58,6 +68,25 @@ export function PhotoSelectionProvider({ children, albumId }: { children: ReactN
       {active && <div className="h-36" aria-hidden />}
     </SelectionContext.Provider>
   );
+}
+
+/** Grid and info panel side by side; the panel starts level with the grid. */
+export function WithPhotoPanel({ children }: { children: ReactNode }) {
+  const sel = usePhotoSelection();
+  if (!sel?.panel.shown) return <>{children}</>;
+  return (
+    <div className="flex items-start gap-6">
+      <div className="min-w-0 flex-1">{children}</div>
+      <PhotoInspector selected={[...sel.selected]} focus={sel.focus} onClose={() => sel.panel.setOpen(false)} />
+    </div>
+  );
+}
+
+/** Header button that brings a hidden info panel back. */
+export function PhotoPanelButton() {
+  const sel = usePhotoSelection();
+  if (!sel?.panel.available || sel.panel.shown) return null;
+  return <PanelToggle onOpen={() => sel.panel.setOpen(true)} />;
 }
 
 /** "Auswählen" / "Fertig" in the page header. */

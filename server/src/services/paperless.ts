@@ -114,9 +114,12 @@ export interface ListQuery {
   query?: string;
   tags?: number[];
   correspondent?: number;
+  /** 0 = documents without a correspondent / document type. */
   documentType?: number;
   inbox?: boolean;
   ordering?: string;
+  /** Created in this year (virtual folders). */
+  year?: number;
 }
 
 export async function listDocuments(ctx: Ctx, q: ListQuery) {
@@ -129,13 +132,43 @@ export async function listDocuments(ctx: Ctx, q: ListQuery) {
   if (q.query) p.set("query", q.query);
   else p.set("ordering", q.ordering ?? "-created");
   if (q.tags?.length) p.set("tags__id__all", q.tags.join(","));
-  if (q.correspondent) p.set("correspondent__id", String(q.correspondent));
-  if (q.documentType) p.set("document_type__id", String(q.documentType));
+  if (q.correspondent === 0) p.set("correspondent__isnull", "true");
+  else if (q.correspondent) p.set("correspondent__id", String(q.correspondent));
+  if (q.documentType === 0) p.set("document_type__isnull", "true");
+  else if (q.documentType) p.set("document_type__id", String(q.documentType));
+  if (q.year) p.set("created__year", String(q.year));
   if (q.inbox) p.set("is_in_inbox", "true");
   const res = await callJson<{ count: number; next: string | null; results: RawDoc[] }>(S, ctx.target, `/api/documents/?${p}`, {
     headers: headers(ctx.creds),
   });
   return { count: res.count, hasMore: !!res.next, results: res.results.map(toDoc) };
+}
+
+/** One line per document, just enough to build the virtual folders (year, correspondent, type, tags). */
+export interface IndexEntry {
+  id: number;
+  y: number;
+  c: number | null;
+  t: number | null;
+  g: number[];
+}
+
+export async function documentIndex(ctx: Ctx): Promise<IndexEntry[]> {
+  const out: IndexEntry[] = [];
+  for (let page = 1; page <= 200; page++) {
+    const p = new URLSearchParams({ page: String(page), page_size: "1000", fields: "id,tags,correspondent,document_type,created,created_date", ordering: "-created" });
+    const res = await callJson<{ next: string | null; results: Pick<RawDoc, "id" | "tags" | "correspondent" | "document_type" | "created" | "created_date">[] }>(
+      S,
+      ctx.target,
+      `/api/documents/?${p}`,
+      { headers: headers(ctx.creds), timeoutMs: 60000 },
+    );
+    for (const d of res.results) {
+      out.push({ id: d.id, y: Number((d.created_date ?? d.created ?? "").slice(0, 4)) || 0, c: d.correspondent ?? null, t: d.document_type ?? null, g: d.tags ?? [] });
+    }
+    if (!res.next) break;
+  }
+  return out;
 }
 
 export async function getDocument(ctx: Ctx, id: number) {

@@ -19,6 +19,7 @@ const FilesPage = lazy(() => import("@/pages/files/FilesPage").then((m) => ({ de
 const DrivePage = lazy(() => import("@/pages/files/FilesPage").then((m) => ({ default: m.DrivePage })));
 const OfficePage = lazy(() => import("@/pages/OfficePage").then((m) => ({ default: m.OfficePage })));
 const DocumentsPage = lazy(() => import("@/pages/documents/DocumentsPage").then((m) => ({ default: m.DocumentsPage })));
+const FoldersPage = lazy(() => import("@/pages/documents/FoldersPage").then((m) => ({ default: m.FoldersPage })));
 const DocumentDetailPage = lazy(() => import("@/pages/documents/DocumentDetail").then((m) => ({ default: m.DocumentDetailPage })));
 const AreaPage = lazy(() => import("@/pages/areas/AreaPage").then((m) => ({ default: m.AreaPage })));
 const AreasPage = lazy(() => import("@/pages/areas/AreasPage").then((m) => ({ default: m.AreasPage })));
@@ -26,6 +27,7 @@ const InboxPage = lazy(() => import("@/pages/areas/InboxPage").then((m) => ({ de
 const SearchPage = lazy(() => import("@/pages/SearchPage").then((m) => ({ default: m.SearchPage })));
 const ConnectionsPage = lazy(() => import("@/pages/settings/Connections").then((m) => ({ default: m.ConnectionsPage })));
 const PhotosPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PhotosPage })));
+const DocumentPhotosPage = lazy(() => import("@/pages/photos/DocumentPhotos").then((m) => ({ default: m.DocumentPhotosPage })));
 const AlbumPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.AlbumPage })));
 const PersonPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PersonPage })));
 const ServicesPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.ServicesPage })));
@@ -81,8 +83,10 @@ export function App() {
           <Route path="files/*" element={<FilesPage />} />
           <Route path="drives/:driveId/*" element={<DrivePage />} />
           <Route path="documents" element={<DocumentsPage />} />
+          <Route path="documents/folders/:by?/:first?/:second?" element={<FoldersPage />} />
           <Route path="documents/:id" element={<DocumentDetailPage />} />
           <Route path="photos" element={<PhotosPage />} />
+          <Route path="photos/documents" element={<DocumentPhotosPage />} />
           <Route path="photos/albums/:id" element={<AlbumPage />} />
           <Route path="photos/people/:id" element={<PersonPage />} />
           <Route path="settings" element={<SettingsLayout />}>

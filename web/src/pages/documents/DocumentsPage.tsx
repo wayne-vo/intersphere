@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowDownUp, Building2, Check, ChevronDown, FileStack, Inbox, LayoutGrid, List, Plus, Search, Tag as TagIcon, X } from "lucide-react";
+import { ArrowDownUp, Building2, Check, ChevronDown, FileStack, FolderTree, Inbox, LayoutGrid, List, Plus, Search, Tag as TagIcon, X } from "lucide-react";
 import { useNavigate } from "react-router";
 import { dash, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
 import { useIsDesktop } from "@/components/files/FileCollection";
@@ -149,6 +149,13 @@ function DocumentsInner() {
       </label>
 
       <div className="no-scrollbar -mx-4 mb-5 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <Link
+          to="/documents/folders"
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-semibold text-muted transition hover:text-fg"
+        >
+          <FolderTree className="size-4" />
+          {t("folders.title")}
+        </Link>
         <Chip active={filter.inbox} icon={<Inbox className="size-4" />} onClick={() => setFilter({ inbox: !filter.inbox })}>
           {t("documents.inbox")}
         </Chip>
@@ -229,7 +236,7 @@ const sortLabels: Record<DocFilter["ordering"], MessageKey> = {
   "-title": "documents.sortTitleDesc",
 };
 
-function Grid({ children }: { children: React.ReactNode }) {
+export function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{children}</div>;
 }
 
@@ -257,7 +264,7 @@ export function TagPill({ tag }: { tag: PTag }) {
   );
 }
 
-function DocCard({ doc, tagMap, correspondent }: { doc: PDoc; tagMap: Map<number, PTag>; correspondent?: string }) {
+export function DocCard({ doc, tagMap, correspondent }: { doc: PDoc; tagMap: Map<number, PTag>; correspondent?: string }) {
   const { locale } = useT();
   const [failed, setFailed] = useState(false);
   return (
@@ -372,7 +379,7 @@ const orderFor: Record<string, [DocFilter["ordering"], DocFilter["ordering"]]> =
   added: ["added", "-added"],
 };
 
-function DocTable({
+export function DocTable({
   items,
   tagMap,
   corrMap,

@@ -50,6 +50,8 @@ export interface DocFilter {
   documentType: number | null;
   inbox: boolean;
   ordering: "-created" | "created" | "-added" | "added" | "title" | "-title";
+  /** Virtual folders: created in this year. correspondent/documentType 0 = none set. */
+  year?: number | null;
 }
 
 export const emptyFilter: DocFilter = { query: "", tags: [], correspondent: null, documentType: null, inbox: false, ordering: "-created" };
@@ -68,14 +70,28 @@ export function useDocuments(f: DocFilter, enabled = true, pageSize = 30) {
       if (f.query.trim()) p.set("query", f.query.trim());
       else p.set("ordering", f.ordering);
       if (f.tags.length) p.set("tags", f.tags.join(","));
-      if (f.correspondent) p.set("correspondent", String(f.correspondent));
-      if (f.documentType) p.set("documentType", String(f.documentType));
+      if (f.correspondent != null) p.set("correspondent", String(f.correspondent));
+      if (f.documentType != null) p.set("documentType", String(f.documentType));
+      if (f.year) p.set("year", String(f.year));
       if (f.inbox) p.set("inbox", "1");
       return api<{ count: number; hasMore: boolean; results: PDoc[] }>(`/paperless/documents?${p}`);
     },
     getNextPageParam: (last, pages) => (last.hasMore ? pages.length + 1 : undefined),
     staleTime: 30_000,
   });
+}
+
+export interface IndexEntry {
+  id: number;
+  y: number;
+  c: number | null;
+  t: number | null;
+  g: number[];
+}
+
+/** All documents in short form, for the virtual folders. */
+export function useDocumentIndex() {
+  return useQuery({ queryKey: ["paperless", "index"], queryFn: () => api<IndexEntry[]>("/paperless/index"), staleTime: 60_000 });
 }
 
 export function useDocument(id: number) {

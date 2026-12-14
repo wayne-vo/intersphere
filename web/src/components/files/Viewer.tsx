@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Info, Share2, Star, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, ExternalLink, Info, Link2, Star, X } from "lucide-react";
 import { downloadUrl, fileKind, OFFICE_KINDS, previewUrl, type FileEntry } from "@/lib/files";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
@@ -110,13 +110,11 @@ export function Viewer({
           </button>
         )}
         {actions.onShare && !entry.drive && (
-          <button onClick={() => actions.onShare!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.share")}>
-            <Share2 className="size-5" />
+          <button onClick={() => actions.onShare!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("share.link")} title={t("share.link")}>
+            <Link2 className="size-5" />
           </button>
         )}
-        {printKindOf(kind) && (
-          <PrintButton url={downloadUrl(entry.path, true, entry.drive)} kind={printKindOf(kind)!} title={entry.name} className="rounded-full p-2 hover:bg-white/10" />
-        )}
+        <PrintButton url={downloadUrl(entry.path, true, entry.drive)} kind={printKindOf(kind) ?? undefined} title={entry.name} className="rounded-full p-2 hover:bg-white/10" />
         <button onClick={() => download({ url: downloadUrl(entry.path, false, entry.drive), name: entry.name })} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
           <Download className="size-5" />
         </button>

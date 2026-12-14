@@ -5,6 +5,8 @@ import { resolve } from "../services/connections.js";
 import { call, ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
 import * as files from "../services/files.js";
+import * as paperless from "../services/paperless.js";
+import { db, now } from "../db.js";
 import { getServices } from "../settings.js";
 import { expiry, shareSchema } from "./share.js";
 
@@ -15,6 +17,7 @@ function ctxFor(c: Context<AppEnv>): immich.Ctx {
 
 /** Files are passed through memory; large videos are better uploaded with the Immich app. */
 const MAX_MEDIA = 1024 * 1024 * 1024;
+const MAX_DOC = 200 * 1024 * 1024;
 
 const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
 const pageQ = (c: Context) => z.coerce.number().int().min(1).max(1000).default(1).parse(c.req.query("page"));
@@ -102,6 +105,33 @@ export const photoRoutes = new Hono<AppEnv>()
   .get("/search", async (c) => {
     const q = z.string().trim().min(1).max(200).parse(c.req.query("q"));
     return c.json(await immich.smartSearch(ctxFor(c), q, pageQ(c)));
+  })
+
+  /** Photos that look like documents (receipts, letters, forms …), minus the ones marked "not a document". */
+  .get("/document-candidates", async (c) => {
+    const uid = c.get("user").id;
+    const dismissed = new Set(
+      (db.prepare("SELECT asset_id FROM photo_not_document WHERE user_id = ?").all(uid) as { asset_id: string }[]).map((r) => r.asset_id),
+    );
+    const items = (await immich.documentCandidates(ctxFor(c))).filter((a) => !dismissed.has(a.id));
+    return c.json({ items });
+  })
+  .post("/document-candidates/dismiss", async (c) => {
+    const body = z.object({ ids: z.array(uuid).min(1).max(1000) }).parse(await c.req.json());
+    const uid = c.get("user").id;
+    const ins = db.prepare("INSERT OR IGNORE INTO photo_not_document (user_id, asset_id, created_at) VALUES (?, ?, ?)");
+    for (const id of body.ids) ins.run(uid, id, now());
+    return c.json({ ok: true });
+  })
+  /**
+   * Hands a photo to Paperless (optionally with an area's tag). The photo stays in Immich;
+   * the client moves it to the Immich trash once Paperless reports the document as consumed.
+   */
+  .post("/assets/:id/to-paperless", async (c) => {
+    const body = z.object({ tag: z.number().int().positive().nullable().optional() }).parse(await c.req.json().catch(() => ({})));
+    const file = await immich.documentFile(ctxFor(c), uuid.parse(c.req.param("id")), MAX_DOC);
+    const pl = resolve(c.get("user").id, "paperless");
+    return c.json(await paperless.upload({ target: pl.target, creds: pl.creds }, file, { tags: body.tag ? [body.tag] : undefined }));
   })
 
   .get("/assets/:id", async (c) => c.json(await immich.assetInfo(ctxFor(c), uuid.parse(c.req.param("id")))))

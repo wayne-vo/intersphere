@@ -1,3 +1,4 @@
+import { longPressDragHandlers, touchDragging } from "@/lib/touchDrag";
 import { useState, type DragEvent, type ReactNode } from "react";
 import { NavLink, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -202,6 +203,8 @@ export function SidebarPlaces() {
                     e.preventDefault();
                     setMenu({ s, x: e.clientX, y: e.clientY });
                   }}
+                  {...longPressDragHandlers({ label: () => s.label, onHold: (x, y) => setMenu({ s, x, y }) })}
+                  onClick={(e) => touchDragging() && e.preventDefault()}
                   className={({ isActive }) => rowClass(isActive, drop?.kind === "into" && drop.id === s.id)}
                 >
                   <ShortcutIcon s={s} drives={driveList} areaColor={s.kind === "area" ? areas.data?.find((a) => a.id === s.target)?.color : undefined} />

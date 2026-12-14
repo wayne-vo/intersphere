@@ -28,6 +28,7 @@ export interface AssetInfo extends Asset {
   height: number | null;
   description: string | null;
   people: { id: string; name: string }[];
+  albums: { id: string; name: string }[];
 }
 
 export interface Album {
