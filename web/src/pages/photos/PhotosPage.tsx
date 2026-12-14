@@ -226,10 +226,17 @@ function Timeline() {
   const [viewer, setViewer] = useState<{ list: Asset[]; index: number } | null>(null);
   const [jump, setJump] = useState<string | null>(null);
 
-  // After switching views (year → months, month → days) scroll to what was tapped.
+  // After switching views (year → months, month → days) bring what was tapped into view.
+  // If it is visible from the top of the page anyway (the newest year/month), stay at the top
+  // so the title, search and tabs remain on screen; only targets further down are scrolled to.
   useEffect(() => {
     if (!jump) return;
-    const go = () => document.getElementById(jump)?.scrollIntoView({ block: "start" });
+    const go = () => {
+      const el = document.getElementById(jump);
+      if (!el) return;
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo({ top: top < window.innerHeight * 0.7 ? 0 : top - 12 });
+    };
     const h1 = window.setTimeout(go, 30);
     // Months above load and change height: scroll once more.
     const h2 = window.setTimeout(go, 700);
