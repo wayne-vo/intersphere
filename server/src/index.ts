@@ -17,6 +17,7 @@ import { connectionRoutes } from "./routes/connections.js";
 import { dashboardRoutes } from "./routes/dashboard.js";
 import { fileRoutes } from "./routes/files.js";
 import { officeRoutes } from "./routes/office.js";
+import { paperlessRoutes } from "./routes/paperless.js";
 
 const app = new Hono<AppEnv>();
 
@@ -41,7 +42,8 @@ const api = new Hono<AppEnv>()
   .route("/connections", connectionRoutes)
   .route("/dashboard", dashboardRoutes)
   .route("/files", fileRoutes)
-  .route("/office", officeRoutes);
+  .route("/office", officeRoutes)
+  .route("/paperless", paperlessRoutes);
 
 api.notFound((c) => c.json({ error: "not_found" }, 404));
 

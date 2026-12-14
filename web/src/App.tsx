@@ -10,6 +10,9 @@ import { TodayPage } from "@/pages/Today";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { FilesPage } from "@/pages/files/FilesPage";
 import { OfficePage } from "@/pages/OfficePage";
+import { DocumentsPage } from "@/pages/documents/DocumentsPage";
+import { DocumentDetailPage } from "@/pages/documents/DocumentDetail";
+import { PaperlessUploadProvider } from "@/components/documents/PaperlessUploads";
 import { UploadProvider } from "@/components/files/Uploads";
 import { SettingsIndex, SettingsLayout } from "@/pages/settings/Layout";
 import { AboutPage, AppearancePage, ProfilePage, SecurityPage } from "@/pages/settings/Account";
@@ -47,12 +50,14 @@ export function App() {
   } else {
     content = (
       <UploadProvider>
+      <PaperlessUploadProvider>
       <Routes>
         <Route path="office" element={<OfficePage />} />
         <Route element={<Shell />}>
           <Route index element={<TodayPage />} />
           <Route path="files/*" element={<FilesPage />} />
-          <Route path="documents/*" element={<ComingSoonPage service="paperless" />} />
+          <Route path="documents" element={<DocumentsPage />} />
+          <Route path="documents/:id" element={<DocumentDetailPage />} />
           <Route path="photos/*" element={<ComingSoonPage service="immich" />} />
           <Route path="settings" element={<SettingsLayout />}>
             <Route index element={<SettingsIndex />} />
@@ -67,6 +72,7 @@ export function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
+      </PaperlessUploadProvider>
       </UploadProvider>
     );
   }

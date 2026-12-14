@@ -1,8 +1,9 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, ExternalLink, FolderInput, PencilLine, Share2, Star, Trash2, Eye } from "lucide-react";
-import { api, useMe } from "@/lib/api";
+import { Copy, Download, ExternalLink, FileInput, FolderInput, PencilLine, Share2, Star, Trash2, Eye } from "lucide-react";
+import { api, useConnections, useMe } from "@/lib/api";
+import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
 import { downloadUrl, fileKind, folderRoute, joinPath, OFFICE_KINDS, parentOf, zipUrl, type FileEntry } from "@/lib/files";
 import { errorMessage, useT } from "@/lib/i18n";
 import { ActionSheet, MoveDialog, NameDialog, ShareDialog } from "./Dialogs";
@@ -27,6 +28,9 @@ export function useFileController() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [dialog, setDialog] = useState<Dialog>(null);
+  const connections = useConnections();
+  const paperlessConnected = !!connections.data?.find((c) => c.service === "paperless" && c.connected);
+  const { sendFromNextcloud } = usePaperlessUpload();
   const [viewer, setViewer] = useState<{ items: FileEntry[]; index: number } | null>(null);
 
   const refresh = useCallback(
@@ -123,6 +127,13 @@ export function useFileController() {
         onClick: () => {
           window.location.href = e.type === "dir" ? zipUrl(e.path) : downloadUrl(e.path);
         },
+      },
+      {
+        key: "paperless",
+        label: t("documents.sendToPaperless"),
+        icon: <FileInput />,
+        hidden: !paperlessConnected || !(kind === "pdf" || kind === "image" || isOffice),
+        onClick: () => sendFromNextcloud(e.path),
       },
       {
         key: "nextcloud",
