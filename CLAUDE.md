@@ -32,13 +32,8 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
 - Paperless-ngx: do not pin an API version in `Accept` (new releases reject old ones with 406).
 - Errors inside a page must never blank the whole app: pages render inside `ErrorBoundary` (Shell). Stale lazy chunks after an update trigger one automatic reload.
 
-## Former name (NexDesk)
-The project was renamed from NexDesk to Intersphere (2026-12). Keep these compatibility paths:
-- `config.ts` `env()` reads `INTERSPHERE_*`, then `NEXDESK_*`. `db.ts` keeps using an existing `nexdesk.db`.
-- The encryption salts in `crypto.ts` (`nexdesk:enc:`) and `routes/office.ts` (`nexdesk:office:`) must never change.
-- `auth.ts` still reads the `nexdesk_session` cookie (moved to `intersphere_session`) and accepts the `x-nexdesk` CSRF header.
-- `settings.ts` maps `office.nexdeskUrl` → `office.intersphereUrl`. `web/src/lib/legacyStorage.ts` moves `nexdesk.*` localStorage keys.
-- CI also publishes every tag as `ghcr.io/<owner>/nexdesk`; `deploy/auto-update.sh` takes the image from the compose file and accepts service `nexdesk`.
+## Fixed keys
+- The encryption salts in `crypto.ts` (`nexdesk:enc:`) and `routes/office.ts` (`nexdesk:office:`) come from the project's former name and must never change: stored credentials and Euro-Office links depend on them.
 
 ## Conventions
 - Upstream credentials are per user, encrypted with `INTERSPHERE_SECRET` (`crypto.ts`). Never return them to the client.

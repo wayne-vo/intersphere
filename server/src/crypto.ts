@@ -51,6 +51,7 @@ export function sha256(value: string) {
 }
 
 // The salt keeps the project's former name on purpose: changing it would make every stored secret unreadable.
+// Salt from the former project name – never change (stored credentials depend on it).
 const encKey = crypto.createHash("sha256").update(`nexdesk:enc:${config.secret}`).digest();
 
 /** Encrypt a JSON-serialisable value with AES-256-GCM. */

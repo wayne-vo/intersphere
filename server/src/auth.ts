@@ -6,11 +6,8 @@ import { randomToken, sha256 } from "./crypto.js";
 import { db, now } from "./db.js";
 
 export const SESSION_COOKIE = "intersphere_session";
-/** Cookie name before the rename; still read so nobody is signed out by the update. */
-const LEGACY_COOKIE = "nexdesk_session";
-
 function sessionToken(c: Context) {
-  return getCookie(c, SESSION_COOKIE) ?? getCookie(c, LEGACY_COOKIE);
+  return getCookie(c, SESSION_COOKIE);
 }
 
 export type Role = "admin" | "user";
@@ -94,7 +91,6 @@ export function destroySession(c: Context) {
   const token = sessionToken(c);
   if (token) db.prepare("DELETE FROM sessions WHERE id_hash = ?").run(sha256(token));
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
-  if (getCookie(c, LEGACY_COOKIE)) deleteCookie(c, LEGACY_COOKIE, { path: "/" });
 }
 
 /** Loads the session user if present. Never rejects. */
@@ -117,11 +113,6 @@ export const loadSession: MiddlewareHandler<AppEnv> = async (c, next) => {
           ts + config.sessionDays * DAY,
           hash,
         );
-      }
-      // Move sessions from before the rename over to the new cookie name.
-      if (!getCookie(c, SESSION_COOKIE)) {
-        setSessionCookie(c, token);
-        deleteCookie(c, LEGACY_COOKIE, { path: "/" });
       }
       const { s_expires: _e, s_seen: _s, ...user } = row;
       c.set("user", user as UserRow);
@@ -155,7 +146,7 @@ export const csrfGuard: MiddlewareHandler = async (c, next) => {
   // The Document Server's save callback is authenticated by signed tokens instead.
   if (c.req.path.startsWith("/api/office/callback/")) return next();
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
-    if (c.req.header("x-intersphere") !== "1" && c.req.header("x-nexdesk") !== "1") throw new HTTPException(403, { message: "csrf" });
+    if (c.req.header("x-intersphere") !== "1") throw new HTTPException(403, { message: "csrf" });
   }
   await next();
 };

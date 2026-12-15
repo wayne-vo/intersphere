@@ -15,6 +15,7 @@ import { getServices } from "../settings.js";
 
 /** Key for Intersphere's own short-lived file tokens (independent of the office JWT secret). */
 // Salt keeps the former name, so links handed out before the rename stay valid.
+// Salt from the former project name – never change (signed Euro-Office links depend on it).
 const linkKey = crypto.createHash("sha256").update(`nexdesk:office:${config.secret}`).digest("hex");
 const LINK_TTL = 7 * 24 * 3600;
 

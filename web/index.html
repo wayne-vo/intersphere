@@ -21,7 +21,7 @@
       // Apply the theme before first paint to avoid a flash.
       (function () {
         try {
-          var t = (localStorage.getItem("intersphere.theme") || localStorage.getItem("nexdesk.theme")) || "system";
+          var t = localStorage.getItem("intersphere.theme") || "system";
           var dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
           if (dark) document.documentElement.classList.add("dark");
         } catch (e) {}

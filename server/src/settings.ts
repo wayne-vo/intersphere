@@ -58,9 +58,13 @@ function loadServices(): ServicesConfig {
   if (!row) return servicesSchema.parse({});
   try {
     const raw = decrypt(row.value) as { office?: Record<string, unknown> };
-    // Renamed setting: office.nexdeskUrl → office.intersphereUrl
-    if (raw?.office && raw.office.intersphereUrl === undefined && typeof raw.office.nexdeskUrl === "string") {
-      raw.office.intersphereUrl = raw.office.nexdeskUrl;
+    // One-time rename of an old stored key (office.nexdeskUrl), written back so it is gone afterwards.
+    if (raw?.office && "nexdeskUrl" in raw.office) {
+      if (raw.office.intersphereUrl === undefined) raw.office.intersphereUrl = raw.office.nexdeskUrl;
+      delete raw.office.nexdeskUrl;
+      const cfg = servicesSchema.parse(raw);
+      saveServices(cfg);
+      return cfg;
     }
     return servicesSchema.parse(raw);
   } catch {
