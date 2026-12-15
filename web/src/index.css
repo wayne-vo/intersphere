@@ -112,13 +112,27 @@ body {
   color: var(--fg);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
-  background:
-    radial-gradient(900px 520px at 12% -8%, var(--bg-glow-1), transparent 60%),
-    radial-gradient(700px 480px at 100% 0%, var(--bg-glow-2), transparent 60%),
-    var(--bg);
-  background-attachment: fixed;
+  /* Transparent: html carries the page colour, and an opaque body would paint over the glow layer. */
+  background: transparent;
   /* Nothing may stick out sideways – iOS would otherwise let the page be zoomed out or panned. */
   overflow-x: clip;
+}
+
+/* Coloured glow behind the app, pinned to the screen. A fixed layer instead of background-attachment: fixed
+   (ignored by iOS): the glow no longer moves with the page, so pulling the page down does not reveal a
+   differently coloured band above it. */
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100lvh;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 520px at 12% -8%, var(--bg-glow-1), transparent 60%),
+    radial-gradient(700px 480px at 100% 0%, var(--bg-glow-2), transparent 60%);
 }
 
 /* iOS zooms in when a focused field has text smaller than 16 px – keep fields at 16 px on touch screens.
@@ -144,6 +158,8 @@ body {
   display: none;
 }
 @supports (-webkit-touch-callout: none) {
+  /* Plain page colour, same as the iOS status bar above it and the page background revealed when pulling
+     down – no glow in the strip, otherwise it shows as a tinted band. */
   #status-strip {
     display: block;
     position: fixed;
@@ -153,12 +169,12 @@ body {
     z-index: 45;
     height: max(env(safe-area-inset-top), 12px);
     pointer-events: none;
-    background:
-      radial-gradient(900px 520px at 12% -8%, var(--bg-glow-1), transparent 60%),
-      radial-gradient(700px 480px at 100% 0%, var(--bg-glow-2), transparent 60%),
-      var(--bg);
-    background-size: 100% 100lvh;
-    background-repeat: no-repeat;
+    background: var(--bg);
+  }
+  /* The glow fades in below the strip instead of starting at full strength right under it. */
+  body::before {
+    -webkit-mask-image: linear-gradient(transparent max(env(safe-area-inset-top), 12px), #000 calc(max(env(safe-area-inset-top), 12px) + 72px));
+    mask-image: linear-gradient(transparent max(env(safe-area-inset-top), 12px), #000 calc(max(env(safe-area-inset-top), 12px) + 72px));
   }
 }
 
