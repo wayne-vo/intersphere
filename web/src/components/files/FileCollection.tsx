@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type Reac
 import { Check, MoreHorizontal, Share2, Star } from "lucide-react";
 import { dash, MobileSortHead, TableCells, TableHead, useTableColumns, type Column, type TableColumns } from "@/components/DataTable";
 import { DRAG_ENTRIES, type DragEntry, type FileEntry, type SortKey } from "@/lib/files";
-import { liftForTouchDrag, touchDragging } from "@/lib/touchDrag";
+import { HOLD_SLOP, liftForTouchDrag, touchDragging } from "@/lib/touchDrag";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { cn } from "@/components/ui";
@@ -82,7 +82,11 @@ function usePressMenu(onMenu: (x: number, y: number) => void, onContext: (x: num
         onMenu(x, y);
       }, 480);
     },
-    onTouchMove: () => timer.current && window.clearTimeout(timer.current),
+    onTouchMove: (e: React.TouchEvent) => {
+      // A trembling finger is still a long press; only real movement (scrolling) cancels it.
+      const t = e.touches[0];
+      if (timer.current && (!t || Math.hypot(t.clientX - point.current.x, t.clientY - point.current.y) > HOLD_SLOP)) window.clearTimeout(timer.current);
+    },
     onTouchEnd: (e: React.TouchEvent) => {
       if (timer.current) window.clearTimeout(timer.current);
       if (fired.current) e.preventDefault();

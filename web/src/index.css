@@ -167,9 +167,12 @@ body::before {
     left: 0;
     right: 0;
     z-index: 45;
-    height: max(env(safe-area-inset-top), 12px);
+    height: var(--top-strip);
     pointer-events: none;
     background: var(--bg);
+  }
+  :root {
+    --top-strip: max(env(safe-area-inset-top), 12px);
   }
   /* The glow fades in below the strip instead of starting at full strength right under it. */
   body::before {
@@ -179,6 +182,10 @@ body::before {
 }
 
 /* Safe areas for the iOS home-screen app. */
+/* Top padding that also clears the iOS status strip (sidebar header). */
+.pt-top {
+  padding-top: max(env(safe-area-inset-top), var(--top-strip, 0px));
+}
 .pt-safe {
   padding-top: max(env(safe-area-inset-top), 0px);
 }
@@ -243,6 +250,15 @@ body::before {
     -webkit-user-select: none;
     user-select: none;
   }
+}
+/* While the finger is used (html.touch-input, set in lib/touchDrag.ts), iPadOS must not start its own
+   drag on long press – rows, thumbnails and links would otherwise be lifted natively and the touch
+   cancelled, so the finger drag never starts. Mouse and trackpad keep native drag & drop. */
+.touch-input [draggable="true"],
+.touch-input [draggable="true"] *,
+.touch-input [data-path] img,
+.touch-input [data-path] a {
+  -webkit-user-drag: none;
 }
 .touch-lifted {
   transform: scale(1.02);

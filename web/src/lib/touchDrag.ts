@@ -22,6 +22,29 @@ function supported() {
 
 let active: Session | null = null;
 
+/** Finger movement allowed during the long press before it counts as scrolling. */
+export const HOLD_SLOP = 10;
+
+if (typeof document !== "undefined") {
+  // Remember whether the finger or a mouse/trackpad is in use: CSS switches off iPadOS' native
+  // drag for touch only (see .touch-input in index.css).
+  document.addEventListener(
+    "pointerdown",
+    (e) => document.documentElement.classList.toggle("touch-input", e.pointerType === "touch"),
+    { capture: true, passive: true },
+  );
+  // Must exist before the touch starts: WebKit decides at touchstart whether touchmove can be
+  // cancelled at all. Listeners added later (and React's passive ones) cannot stop the page from
+  // scrolling under a lifted item.
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (active && e.cancelable) e.preventDefault();
+    },
+    { passive: false },
+  );
+}
+
 /** True while a finger drag is running (lets click handlers ignore the release). */
 export function touchDragging() {
   return !!active?.dragging;
@@ -55,12 +78,13 @@ export function liftForTouchDrag(source: HTMLElement, x: number, y: number, opts
     const t = e.touches[0];
     if (!s || !t) return;
     s.point = { x: t.clientX, y: t.clientY };
+    // Once lifted the page must not scroll, also before the drag starts.
+    if (e.cancelable) e.preventDefault();
     if (!s.dragging) {
       if (Math.hypot(t.clientX - s.start.x, t.clientY - s.start.y) < MOVE_THRESHOLD) return;
       begin(s);
     }
-    // Keep the page from scrolling under the finger; edge scrolling is done by hand.
-    if (e.cancelable) e.preventDefault();
+    // Edge scrolling is done by hand (tick in begin).
     hover(s);
   };
   const onEnd = (e: TouchEvent) => {
@@ -193,7 +217,10 @@ export function longPressDragHandlers(opts: { label: () => string; onHold: (x: n
         if (!liftForTouchDrag(el, pt.x, pt.y, { label: opts.label, onHoldEnd: opts.onHold })) opts.onHold(pt.x, pt.y);
       }, 480);
     },
-    onTouchMove: () => window.clearTimeout(timer),
+    onTouchMove: (e: { touches: ArrayLike<{ clientX: number; clientY: number }> }) => {
+      const t = e.touches[0];
+      if (!t || Math.hypot(t.clientX - pt.x, t.clientY - pt.y) > HOLD_SLOP) window.clearTimeout(timer);
+    },
     onTouchEnd: (e: { preventDefault: () => void }) => {
       window.clearTimeout(timer);
       if (fired) e.preventDefault();

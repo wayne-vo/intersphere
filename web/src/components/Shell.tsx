@@ -91,8 +91,8 @@ function Sidebar({ warmPhotos }: { warmPhotos?: () => void }) {
     },
   };
   return (
-    <aside className="group/side fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col border-r border-line glass pt-safe md:flex lg:w-[248px]">
-      <div className="flex h-16 items-center gap-2.5 px-5 lg:px-5">
+    <aside className="group/side fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col border-r border-line glass pt-top md:flex lg:w-[248px]">
+      <div className="mt-2 flex h-16 shrink-0 items-center gap-2.5 px-5 lg:px-5">
         <Logo />
         <span className="hidden font-display text-[17px] font-extrabold tracking-tight lg:inline">Intersphere</span>
       </div>
