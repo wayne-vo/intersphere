@@ -1,17 +1,16 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <!-- No mask: Safari rasterises masked SVG images at low resolution (blurry logo). The stripes are drawn
+       in the background gradient instead, so they look cut out of the sphere. -->
   <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
       <stop offset="0" stop-color="#4f7bff"/>
       <stop offset="0.55" stop-color="#7c5cff"/>
       <stop offset="1" stop-color="#e2559b"/>
     </linearGradient>
-    <mask id="m">
-      <circle cx="256" cy="256" r="145" fill="#fff"/>
-      <rect x="0" y="222" width="512" height="26" fill="#000"/>
-      <rect x="0" y="282" width="512" height="26" fill="#000"/>
-      <rect x="0" y="342" width="512" height="26" fill="#000"/>
-    </mask>
   </defs>
   <rect width="512" height="512" rx="116" fill="url(#g)"/>
-  <rect width="512" height="512" fill="#fff" mask="url(#m)"/>
+  <circle cx="256" cy="256" r="145" fill="#fff"/>
+  <rect x="96" y="222" width="320" height="26" fill="url(#g)"/>
+  <rect x="96" y="282" width="320" height="26" fill="url(#g)"/>
+  <rect x="96" y="342" width="320" height="26" fill="url(#g)"/>
 </svg>
