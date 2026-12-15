@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Info, Link2, SlidersHorizontal, Star, X } from "lucide-react";
 import { downloadUrl, fileKind, OFFICE_KINDS, previewUrl, type FileEntry } from "@/lib/files";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatShortDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
 import { PdfView } from "@/components/PdfView";
@@ -77,6 +77,36 @@ export function Viewer({
   if (!entry) return null;
   const kind = fileKind(entry);
   const swipeable = kind === "image" || kind === "video" || kind === "audio";
+  const btn = "rounded-full p-2 hover:bg-white/10";
+
+  const tools = (
+    <>
+      {actions.onFavorite && !entry.drive && (
+        <button onClick={() => actions.onFavorite!(entry)} className={btn} aria-label={t("files.favorite")}>
+          <Star className={cn("size-5", entry.favorite && "fill-amber-400 text-amber-400")} />
+        </button>
+      )}
+      {actions.onEdit && isEditableImage(entry) && (
+        <button onClick={() => actions.onEdit!(entry)} className={btn} aria-label={t("editor.edit")} title={t("editor.edit")}>
+          <SlidersHorizontal className="size-5" />
+        </button>
+      )}
+      {actions.onShare && !entry.drive && (
+        <button onClick={() => actions.onShare!(entry)} className={btn} aria-label={t("share.link")} title={t("share.link")}>
+          <Link2 className="size-5" />
+        </button>
+      )}
+      <PrintButton url={downloadUrl(entry.path, true, entry.drive)} kind={printKindOf(kind) ?? undefined} title={entry.name} className={btn} />
+      <button onClick={() => download({ url: downloadUrl(entry.path, false, entry.drive), name: entry.name })} className={btn} aria-label={t("files.download")}>
+        <Download className="size-5" />
+      </button>
+      {actions.onDetails && (
+        <button onClick={() => actions.onDetails!(entry)} className={cn(btn, "hidden sm:block")} aria-label={t("files.details")}>
+          <Info className="size-5" />
+        </button>
+      )}
+    </>
+  );
 
   return createPortal(
     <div
@@ -98,47 +128,28 @@ export function Viewer({
         else if (dy > 120 && Math.abs(dy) > Math.abs(dx) * 1.5) onClose();
       }}
     >
-      {/* Top bar */}
+      {/* Top bar: close, name and info. On phones the tools sit in their own bar at the bottom. */}
       <div
         className={cn(
           "absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-6 transition-opacity",
           !chrome && "pointer-events-none opacity-0",
         )}
       >
-        <button onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label={t("common.close")}>
+        <button onClick={onClose} className="shrink-0 rounded-full bg-white/10 p-2 hover:bg-white/20 md:bg-transparent md:hover:bg-white/10" aria-label={t("common.close")}>
           <X className="size-6" />
         </button>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-semibold">{entry.name}</div>
-          <div className="text-[12px] text-white/60">
-            {formatBytes(entry.size, locale)} · {new Date(entry.mtime).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}
-            {items.length > 1 && ` · ${index + 1}/${items.length}`}
+          <FileName name={entry.name} />
+          <div className="truncate text-[12px] text-white/60">
+            {formatBytes(entry.size, locale)} · {formatShortDateTime(entry.mtime, locale)}
           </div>
         </div>
-        {actions.onFavorite && !entry.drive && (
-          <button onClick={() => actions.onFavorite!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.favorite")}>
-            <Star className={cn("size-5", entry.favorite && "fill-amber-400 text-amber-400")} />
-          </button>
+        {items.length > 1 && (
+          <div className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-white/85">
+            {index + 1} / {items.length}
+          </div>
         )}
-        {actions.onEdit && isEditableImage(entry) && (
-          <button onClick={() => actions.onEdit!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("editor.edit")} title={t("editor.edit")}>
-            <SlidersHorizontal className="size-5" />
-          </button>
-        )}
-        {actions.onShare && !entry.drive && (
-          <button onClick={() => actions.onShare!(entry)} className="rounded-full p-2 hover:bg-white/10" aria-label={t("share.link")} title={t("share.link")}>
-            <Link2 className="size-5" />
-          </button>
-        )}
-        <PrintButton url={downloadUrl(entry.path, true, entry.drive)} kind={printKindOf(kind) ?? undefined} title={entry.name} className="rounded-full p-2 hover:bg-white/10" />
-        <button onClick={() => download({ url: downloadUrl(entry.path, false, entry.drive), name: entry.name })} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
-          <Download className="size-5" />
-        </button>
-        {actions.onDetails && (
-          <button onClick={() => actions.onDetails!(entry)} className="hidden rounded-full p-2 hover:bg-white/10 sm:block" aria-label={t("files.details")}>
-            <Info className="size-5" />
-          </button>
-        )}
+        <div className="hidden items-center gap-1 md:flex">{tools}</div>
       </div>
 
       {/* Content */}
@@ -172,6 +183,17 @@ export function Viewer({
             )}
           </>
         )}
+      </div>
+
+      {/* Bottom tool bar (phones). Floats over photos and videos, takes its own row for documents. */}
+      <div
+        className={cn(
+          "z-10 flex shrink-0 items-center justify-around px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-opacity md:hidden [&>button]:p-2.5",
+          swipeable ? "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent pt-6" : "border-t border-white/10 bg-black",
+          !chrome && "pointer-events-none opacity-0",
+        )}
+      >
+        {tools}
       </div>
     </div>,
     document.body,
@@ -260,5 +282,21 @@ function SharpLayer({ src }: { src: string }) {
       className={cn("absolute max-h-full max-w-full object-contain select-none", !ok && "invisible")}
       draggable={false}
     />
+  );
+}
+
+/** File name on one line, shortened in the middle so the end and the extension stay visible. */
+function FileName({ name }: { name: string }) {
+  const dot = name.lastIndexOf(".");
+  const ext = dot > 0 && name.length - dot <= 8 ? name.slice(dot) : "";
+  const stem = ext ? name.slice(0, dot) : name;
+  const keep = Math.min(6, Math.max(0, stem.length - 6));
+  const head = stem.slice(0, stem.length - keep);
+  const tail = stem.slice(stem.length - keep) + ext;
+  return (
+    <div className="flex min-w-0 text-[15px] font-semibold" title={name}>
+      <span className="min-w-0 truncate">{head}</span>
+      <span className="shrink-0 whitespace-pre">{tail}</span>
+    </div>
   );
 }
