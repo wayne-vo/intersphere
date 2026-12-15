@@ -1,10 +1,10 @@
 {
-  "name": "@nexdesk/server",
+  "name": "@intersphere/server",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "NEXDESK_SECRET=dev-secret-dev-secret-dev-secret-123 DATA_DIR=../.data tsx watch src/index.ts",
+    "dev": "INTERSPHERE_SECRET=dev-secret-dev-secret-dev-secret-123 DATA_DIR=../.data tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "start": "node dist/index.js"

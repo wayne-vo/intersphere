@@ -2,9 +2,9 @@ import { Component, type ReactNode } from "react";
 import { AlertTriangle, Home, RotateCw } from "lucide-react";
 import { I18nContext } from "@/lib/i18n";
 
-const RELOAD_KEY = "nexdesk.chunkReload";
+const RELOAD_KEY = "intersphere.chunkReload";
 
-/** A lazily loaded page could not be fetched – usually because NexDesk was updated while the app was open. */
+/** A lazily loaded page could not be fetched – usually because Intersphere was updated while the app was open. */
 export function isChunkError(err: unknown) {
   const msg = String((err as Error)?.message ?? err);
   return /dynamically imported module|Importing a module script failed|error loading dynamically imported|Failed to fetch dynamically|ChunkLoadError|Unable to preload CSS/i.test(msg);
@@ -37,7 +37,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, State> {
   }
 
   componentDidCatch(error: Error) {
-    console.error("[nexdesk]", error);
+    console.error("[intersphere]", error);
     if (isChunkError(error)) reloadForNewVersion();
   }
 

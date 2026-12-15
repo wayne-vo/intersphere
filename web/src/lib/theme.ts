@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import type { Theme } from "./api";
 
-const KEY = "nexdesk.theme";
+const KEY = "intersphere.theme";
 
 export function storedTheme(): Theme {
   try {

@@ -45,7 +45,7 @@ let seq = 1;
 function putDoc(file: File, tag?: number | null): Promise<{ taskId: string }> {
   return fetch(`/api/paperless/upload?name=${encodeURIComponent(file.name)}${tag ? `&tag=${tag}` : ""}`, {
     method: "PUT",
-    headers: { "x-nexdesk": "1", "content-type": file.type || "application/octet-stream" },
+    headers: { "x-intersphere": "1", "content-type": file.type || "application/octet-stream" },
     body: file,
   }).then(async (r) => {
     if (!r.ok) throw new Error(String(r.status));

@@ -61,7 +61,7 @@ import { ComingSoonPage } from "@/pages/ComingSoon";
 import { useShortcuts } from "@/lib/sidebar";
 import { driveColor } from "@/pages/settings/Drives";
 
-const HIDDEN_KEY = "nexdesk.files.showHidden";
+const HIDDEN_KEY = "intersphere.files.showHidden";
 const isHidden = (name: string) => name.startsWith(".");
 /** Inside a hidden folder counts as hidden too (e.g. /.git/config). */
 const hiddenPath = (path: string) => path.split("/").some(isHidden);
@@ -195,12 +195,12 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
   const { upload } = useUploads();
   const desktop = useIsDesktop();
   // Separate view preference per device type: the table on the desktop, tiles on the phone.
-  const [modeDesktop, setModeDesktop] = useStored<ViewMode>("nexdesk.files.view.desktop", "list");
-  const [modeMobile, setModeMobile] = useStored<ViewMode>("nexdesk.files.view", "grid");
+  const [modeDesktop, setModeDesktop] = useStored<ViewMode>("intersphere.files.view.desktop", "list");
+  const [modeMobile, setModeMobile] = useStored<ViewMode>("intersphere.files.view", "grid");
   const mode = desktop ? modeDesktop : modeMobile;
   const setMode = desktop ? setModeDesktop : setModeMobile;
-  const [sort, setSort] = useStored<SortKey>("nexdesk.files.sort", "name");
-  const [dir, setDir] = useStored<"1" | "-1">("nexdesk.files.dir", "1");
+  const [sort, setSort] = useStored<SortKey>("intersphere.files.sort", "name");
+  const [dir, setDir] = useStored<"1" | "-1">("intersphere.files.dir", "1");
   const [filter, setFilter] = useState("");
   const [newOpen, setNewOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
@@ -208,7 +208,7 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
   const location = useLocation();
   // Info panel on the right: wide screens only, can be switched off.
   const wide = useMedia("(min-width: 1280px)");
-  const [panelPref, setPanelPref] = useStored<"1" | "0">("nexdesk.files.inspector", "1");
+  const [panelPref, setPanelPref] = useStored<"1" | "0">("intersphere.files.inspector", "1");
   const showPanel = desktop && wide && panelPref === "1";
 
   useEffect(() => setFilter(""), [path]);

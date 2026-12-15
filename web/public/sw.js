@@ -1,5 +1,5 @@
 /*
- * NexDesk service worker – offline shell.
+ * Intersphere service worker – offline shell.
  *
  * - App pages: network first, the last good index.html when offline (the app opens anyway).
  * - Build files (/assets/*, hashed): cache first, they never change.
@@ -9,10 +9,10 @@
  * Logging out clears everything personal (message "clear" from the page).
  */
 const VERSION = "v1";
-const SHELL = `nexdesk-shell-${VERSION}`;
-const ASSETS = `nexdesk-assets-${VERSION}`;
-const DATA = `nexdesk-data-${VERSION}`;
-const THUMBS = `nexdesk-thumbs-${VERSION}`;
+const SHELL = `intersphere-shell-${VERSION}`;
+const ASSETS = `intersphere-assets-${VERSION}`;
+const DATA = `intersphere-data-${VERSION}`;
+const THUMBS = `intersphere-thumbs-${VERSION}`;
 const KEEP = [SHELL, ASSETS, DATA, THUMBS];
 const MAX_THUMBS = 2500;
 const MAX_ASSETS = 300;
@@ -47,7 +47,7 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith("nexdesk-") && !KEEP.includes(k)).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => (k.startsWith("intersphere-") || k.startsWith("nexdesk-")) && !KEEP.includes(k)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -75,7 +75,7 @@ async function networkFirst(request, cacheName) {
     if (hit) {
       // Mark answers from the cache so the page can say it is showing an older state.
       const headers = new Headers(hit.headers);
-      headers.set("x-nexdesk-offline", "1");
+      headers.set("x-intersphere-offline", "1");
       return new Response(hit.body, { status: hit.status, statusText: hit.statusText, headers });
     }
     throw err;

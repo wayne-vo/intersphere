@@ -34,7 +34,7 @@ export async function verifyPassword(password: string, stored: string): Promise<
 /** A fixed hash so that unknown usernames take as long as wrong passwords. */
 let dummyHash: string | undefined;
 export async function burnPasswordCheck(password: string) {
-  dummyHash ??= await hashPassword("nexdesk-dummy-password");
+  dummyHash ??= await hashPassword("intersphere-dummy-password");
   await verifyPassword(password, dummyHash);
 }
 
@@ -50,6 +50,7 @@ export function sha256(value: string) {
   return crypto.createHash("sha256").update(value).digest("base64url");
 }
 
+// The salt keeps the project's former name on purpose: changing it would make every stored secret unreadable.
 const encKey = crypto.createHash("sha256").update(`nexdesk:enc:${config.secret}`).digest();
 
 /** Encrypt a JSON-serialisable value with AES-256-GCM. */

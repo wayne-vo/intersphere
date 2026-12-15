@@ -32,7 +32,7 @@ import { setUnsavedCheck } from "@/lib/unsaved";
 import { Button, Spinner, cn } from "@/components/ui";
 
 const MAX_BYTES = 5 * 1024 * 1024;
-const PREFS_KEY = "nexdesk.editor";
+const PREFS_KEY = "intersphere.editor";
 
 type Prefs = { wrap: boolean; dupes: boolean };
 function loadPrefs(): Prefs {
@@ -386,7 +386,7 @@ function Editor({
       if (!entry.drive && etag.current && !force) q.set("ifMatch", etag.current);
       const r = await fetch(`/api${fsBase(entry.drive)}/upload?${q}`, {
         method: "PUT",
-        headers: { "x-nexdesk": "1", "content-type": "application/octet-stream" },
+        headers: { "x-intersphere": "1", "content-type": "application/octet-stream" },
         body: new Blob([text]),
       });
       if (r.status === 409 && !force) {

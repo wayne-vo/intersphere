@@ -159,7 +159,7 @@ function CropDialog({ src, onClose }: { src: string; onClose: () => void }) {
       ctx.drawImage(img, -view.x / view.s, -view.y / view.s, side, side, 0, 0, OUT, OUT);
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", 0.9));
       if (!blob) throw new Error("encode");
-      const res = await fetch("/api/me/avatar", { method: "PUT", headers: { "x-nexdesk": "1", "content-type": "image/jpeg" }, body: blob, credentials: "same-origin" });
+      const res = await fetch("/api/me/avatar", { method: "PUT", headers: { "x-intersphere": "1", "content-type": "image/jpeg" }, body: blob, credentials: "same-origin" });
       if (!res.ok) throw Object.assign(new Error("upload"), { code: ((await res.json().catch(() => ({}))) as { error?: string }).error });
     },
     onSuccess: async () => {

@@ -367,7 +367,7 @@ export function useFileController() {
           onSubmit={async (name) => {
             const r = await fetch(`/api${fsBase(dialog.drive)}/upload?path=${encodeURIComponent(joinPath(dialog.dir, name))}&overwrite=0`, {
               method: "PUT",
-              headers: { "x-nexdesk": "1", "content-type": "application/octet-stream" },
+              headers: { "x-intersphere": "1", "content-type": "application/octet-stream" },
               body: new Blob([""]),
             });
             if (r.status === 409) throw Object.assign(new Error("exists"), { code: "conflict" });

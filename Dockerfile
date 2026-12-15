@@ -12,10 +12,10 @@ RUN npm run build
 
 # ---- Runtime -------------------------------------------------------------------
 FROM node:24-alpine
-ARG NEXDESK_VERSION=dev
+ARG INTERSPHERE_VERSION=dev
 ENV NODE_ENV=production \
     NODE_OPTIONS=--disable-warning=ExperimentalWarning \
-    NEXDESK_VERSION=${NEXDESK_VERSION} \
+    INTERSPHERE_VERSION=${INTERSPHERE_VERSION} \
     DATA_DIR=/data \
     PORT=3000
 WORKDIR /app

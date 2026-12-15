@@ -5,7 +5,14 @@ import { config } from "./config.js";
 
 fs.mkdirSync(config.dataDir, { recursive: true });
 
-export const db = new DatabaseSync(path.join(config.dataDir, "nexdesk.db"));
+/** Installations from before the rename keep their database file (nexdesk.db). */
+function dbFile() {
+  const legacy = path.join(config.dataDir, "nexdesk.db");
+  const current = path.join(config.dataDir, "intersphere.db");
+  return !fs.existsSync(current) && fs.existsSync(legacy) ? legacy : current;
+}
+
+export const db = new DatabaseSync(dbFile());
 db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
 
 /** Append-only list of migrations. Never edit an existing entry. */

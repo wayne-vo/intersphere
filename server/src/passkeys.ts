@@ -28,7 +28,7 @@ export interface PasskeyRow {
   last_used_at: number | null;
 }
 
-/** Relying party: the host and origin people open NexDesk at. */
+/** Relying party: the host and origin people open Intersphere at. */
 export function relyingParty(c: Context) {
   const origin = config.publicUrl || new URL(c.req.url).origin;
   return { rpID: new URL(origin).hostname, origin };
@@ -60,7 +60,7 @@ export async function registrationOptions(c: Context, user: { id: string; userna
   const { rpID } = relyingParty(c);
   const existing = db.prepare("SELECT id, transports FROM passkeys WHERE user_id = ?").all(user.id) as { id: string; transports: string | null }[];
   const options = await generateRegistrationOptions({
-    rpName: "NexDesk",
+    rpName: "Intersphere",
     rpID,
     userName: user.username,
     userDisplayName: user.display_name || user.username,

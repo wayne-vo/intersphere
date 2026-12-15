@@ -12,7 +12,7 @@ import { useMedia } from "@/components/files/Inspector";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { Button, Spinner, cn } from "@/components/ui";
 
-const KEY = "nexdesk.photos.inspector";
+const KEY = "intersphere.photos.inspector";
 const PANEL_PX = 340 + 24;
 
 function readPref() {

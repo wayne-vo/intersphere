@@ -5,7 +5,13 @@ import { config } from "./config.js";
 import { randomToken, sha256 } from "./crypto.js";
 import { db, now } from "./db.js";
 
-export const SESSION_COOKIE = "nexdesk_session";
+export const SESSION_COOKIE = "intersphere_session";
+/** Cookie name before the rename; still read so nobody is signed out by the update. */
+const LEGACY_COOKIE = "nexdesk_session";
+
+function sessionToken(c: Context) {
+  return getCookie(c, SESSION_COOKIE) ?? getCookie(c, LEGACY_COOKIE);
+}
 
 export type Role = "admin" | "user";
 
@@ -71,6 +77,10 @@ export function createSession(c: Context, userId: string) {
   db.prepare(
     "INSERT INTO sessions (id_hash, user_id, user_agent, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(sha256(token), userId, c.req.header("user-agent")?.slice(0, 300) ?? null, ts, ts, ts + config.sessionDays * DAY);
+  setSessionCookie(c, token);
+}
+
+function setSessionCookie(c: Context, token: string) {
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
     secure: config.secureCookies,
@@ -81,14 +91,15 @@ export function createSession(c: Context, userId: string) {
 }
 
 export function destroySession(c: Context) {
-  const token = getCookie(c, SESSION_COOKIE);
+  const token = sessionToken(c);
   if (token) db.prepare("DELETE FROM sessions WHERE id_hash = ?").run(sha256(token));
   deleteCookie(c, SESSION_COOKIE, { path: "/" });
+  if (getCookie(c, LEGACY_COOKIE)) deleteCookie(c, LEGACY_COOKIE, { path: "/" });
 }
 
 /** Loads the session user if present. Never rejects. */
 export const loadSession: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const token = getCookie(c, SESSION_COOKIE);
+  const token = sessionToken(c);
   if (token) {
     const hash = sha256(token);
     const row = db
@@ -106,6 +117,11 @@ export const loadSession: MiddlewareHandler<AppEnv> = async (c, next) => {
           ts + config.sessionDays * DAY,
           hash,
         );
+      }
+      // Move sessions from before the rename over to the new cookie name.
+      if (!getCookie(c, SESSION_COOKIE)) {
+        setSessionCookie(c, token);
+        deleteCookie(c, LEGACY_COOKIE, { path: "/" });
       }
       const { s_expires: _e, s_seen: _s, ...user } = row;
       c.set("user", user as UserRow);
@@ -130,7 +146,7 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
 };
 
 /**
- * CSRF protection: state-changing API requests must carry the X-NexDesk header.
+ * CSRF protection: state-changing API requests must carry the X-Intersphere header.
  * Browsers cannot send custom headers cross-origin without a CORS preflight,
  * which this server never approves.
  */
@@ -139,7 +155,7 @@ export const csrfGuard: MiddlewareHandler = async (c, next) => {
   // The Document Server's save callback is authenticated by signed tokens instead.
   if (c.req.path.startsWith("/api/office/callback/")) return next();
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
-    if (c.req.header("x-nexdesk") !== "1") throw new HTTPException(403, { message: "csrf" });
+    if (c.req.header("x-intersphere") !== "1" && c.req.header("x-nexdesk") !== "1") throw new HTTPException(403, { message: "csrf" });
   }
   await next();
 };

@@ -12,7 +12,7 @@ export const serviceColor: Record<ServiceKey, string> = {
 
 const icons = { nextcloud: Cloud, paperless: FileText, immich: Image, office: PenLine };
 
-/** Neutral glyphs in service colours – NexDesk does not use the services' trademarks. */
+/** Neutral glyphs in service colours – Intersphere does not use the services' trademarks. */
 export function ServiceIcon({ service, size = "md", className }: { service: ServiceKey; size?: "sm" | "md" | "lg"; className?: string }) {
   const Icon = icons[service];
   const box = { sm: "size-8 rounded-[10px]", md: "size-10 rounded-xl", lg: "size-12 rounded-2xl" }[size];

@@ -241,7 +241,7 @@ function Documents({ filter }: { filter: DocFilter }) {
   const { t, locale } = useT();
   const desktop = useIsDesktop();
   const [ordering, setOrdering] = useState<DocFilter["ordering"]>("-created");
-  const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("nexdesk.documents.view.desktop") as "grid" | "list" | null) ?? "list");
+  const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("intersphere.documents.view.desktop") as "grid" | "list" | null) ?? "list");
   const docs = useDocuments({ ...filter, ordering });
   const meta = usePaperlessMeta();
   const sentinel = useRef<HTMLDivElement>(null);
@@ -270,7 +270,7 @@ function Documents({ filter }: { filter: DocFilter }) {
               onClick={() => {
                 setView(m);
                 try {
-                  localStorage.setItem("nexdesk.documents.view.desktop", m);
+                  localStorage.setItem("intersphere.documents.view.desktop", m);
                 } catch {
                   /* ignore */
                 }

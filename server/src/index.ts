@@ -68,7 +68,7 @@ app.onError((err, c) => {
     return c.json({ error: err.code, service: err.service, detail: err.message }, status);
   }
   if (err instanceof SyntaxError) return c.json({ error: "invalid_json" }, 400);
-  console.error("[nexdesk]", err);
+  console.error("[intersphere]", err);
   return c.json({ error: "internal" }, 500);
 });
 
@@ -93,10 +93,10 @@ if (fs.existsSync(indexFile)) {
     return c.html(fs.readFileSync(indexFile, "utf8"));
   });
 } else {
-  console.warn(`[nexdesk] Web build not found at ${config.webDir} – serving API only.`);
+  console.warn(`[intersphere] Web build not found at ${config.webDir} – serving API only.`);
 }
 
 serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
-  console.log(`[nexdesk] ${config.version} listening on http://${info.address}:${info.port}`);
-  if (!config.publicUrl) console.warn("[nexdesk] PUBLIC_URL is not set. Set it to the address users open NexDesk at.");
+  console.log(`[intersphere] ${config.version} listening on http://${info.address}:${info.port}`);
+  if (!config.publicUrl) console.warn("[intersphere] PUBLIC_URL is not set. Set it to the address users open Intersphere at.");
 });

@@ -62,7 +62,7 @@ const fetchBucket = (b: string) => api<Asset[]>(`/photos/bucket?b=${encodeURICom
 // timeline shows up at once on the next visit and is refreshed in the background.
 
 const CACHED_MONTHS = 3;
-const cacheKey = (userId: string) => `nexdesk.photos.${userId}`;
+const cacheKey = (userId: string) => `intersphere.photos.${userId}`;
 type DeviceCache = { buckets?: { bucket: string; count: number }[]; months?: Record<string, Asset[]> };
 
 function readCache(userId: string | undefined): DeviceCache {
@@ -89,7 +89,7 @@ function writeCache(userId: string | undefined, update: (c: DeviceCache) => void
 
 export function clearPhotoCache() {
   try {
-    for (const k of Object.keys(localStorage)) if (k.startsWith("nexdesk.photos.")) localStorage.removeItem(k);
+    for (const k of Object.keys(localStorage)) if (k.startsWith("intersphere.photos.")) localStorage.removeItem(k);
   } catch {
     /* ignore */
   }

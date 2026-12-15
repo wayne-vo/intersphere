@@ -48,7 +48,7 @@ export async function call(service: string, target: Target, path: string, opts: 
   try {
     res = await undiciFetch(url, {
       ...init,
-      headers: { "user-agent": "NexDesk", ...(init.headers as Record<string, string> | undefined) },
+      headers: { "user-agent": "Intersphere", ...(init.headers as Record<string, string> | undefined) },
       dispatcher: target.insecureTls ? insecureAgent : defaultAgent,
       signal: AbortSignal.timeout(timeoutMs),
       redirect: "manual",
