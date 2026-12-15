@@ -78,6 +78,8 @@ export function Viewer({
   const kind = fileKind(entry);
   const swipeable = kind === "image" || kind === "video" || kind === "audio";
   const btn = "rounded-full p-2 hover:bg-white/10";
+  // The phone tool bar floats over pictures; under videos and documents it takes its own row (never covers video controls).
+  const floating = kind === "image" || kind === "audio";
 
   const tools = (
     <>
@@ -185,12 +187,12 @@ export function Viewer({
         )}
       </div>
 
-      {/* Bottom tool bar (phones). Floats over photos and videos, takes its own row for documents. */}
+      {/* Bottom tool bar (phones). Floats over pictures, takes its own row under videos and documents. */}
       <div
         className={cn(
           "z-10 flex shrink-0 items-center justify-around px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-opacity md:hidden [&>button]:p-2.5",
-          swipeable ? "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent pt-6" : "border-t border-white/10 bg-black",
-          !chrome && "pointer-events-none opacity-0",
+          floating ? "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent pt-6" : "border-t border-white/10 bg-black",
+          !chrome && floating && "pointer-events-none opacity-0",
         )}
       >
         {tools}

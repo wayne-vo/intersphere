@@ -71,6 +71,26 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
   }
 
   const date = new Date(asset.createdAt);
+  const btn = "rounded-full p-2 hover:bg-white/10";
+
+  const tools = (
+    <>
+      {asset.type === "IMAGE" && (
+        <button onClick={() => void openEditor()} disabled={openingEditor} className={btn} aria-label={t("editor.edit")} title={t("editor.edit")}>
+          {openingEditor ? <Spinner className="size-5" /> : <SlidersHorizontal className="size-5" />}
+        </button>
+      )}
+      <button onClick={toggleFav} className={btn} aria-label={t("files.favorite")}>
+        <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
+      </button>
+      <button onClick={() => download({ url: original(asset.id) })} className={btn} aria-label={t("files.download")}>
+        <Download className="size-5" />
+      </button>
+      <button onClick={() => setShowInfo((s) => !s)} className={cn(btn, showInfo && "bg-white/15")} aria-label={t("files.details")}>
+        <Info className="size-5" />
+      </button>
+    </>
+  );
 
   async function openEditor() {
     setOpeningEditor(true);
@@ -102,33 +122,26 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
       }}
     >
       <div className="relative flex min-w-0 flex-1 flex-col">
+        {/* Top bar: close, date and position. On phones the tools sit in their own bar at the bottom. */}
         <div
           className={cn(
-            "absolute inset-x-0 top-0 z-10 flex items-center gap-1 bg-gradient-to-b from-black/80 to-transparent px-2 pt-[max(0.75rem,env(safe-area-inset-top))] pb-6 transition-opacity",
+            "absolute inset-x-0 top-0 z-10 flex items-center gap-2 bg-gradient-to-b from-black/80 to-transparent px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-6 transition-opacity",
             !chrome && "pointer-events-none opacity-0",
           )}
         >
-          <button onClick={onClose} className="rounded-full p-2 hover:bg-white/10" aria-label={t("common.close")}>
+          <button onClick={onClose} className="shrink-0 rounded-full bg-white/10 p-2 hover:bg-white/20 md:bg-transparent md:hover:bg-white/10" aria-label={t("common.close")}>
             <X className="size-6" />
           </button>
-          <div className="min-w-0 flex-1 px-1">
+          <div className="min-w-0 flex-1">
             <div className="truncate text-[15px] font-semibold">{date.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" })}</div>
-            <div className="text-[12px] text-white/60">{date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</div>
+            <div className="truncate text-[12px] text-white/60">{date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</div>
           </div>
-          {asset.type === "IMAGE" && (
-            <button onClick={() => void openEditor()} disabled={openingEditor} className="rounded-full p-2 hover:bg-white/10" aria-label={t("editor.edit")} title={t("editor.edit")}>
-              {openingEditor ? <Spinner className="size-5" /> : <SlidersHorizontal className="size-5" />}
-            </button>
+          {assets.length > 1 && (
+            <div className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-white/85">
+              {(index + 1).toLocaleString(locale)} / {assets.length.toLocaleString(locale)}
+            </div>
           )}
-          <button onClick={toggleFav} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.favorite")}>
-            <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
-          </button>
-          <button onClick={() => download({ url: original(asset.id) })} className="rounded-full p-2 hover:bg-white/10" aria-label={t("files.download")}>
-            <Download className="size-5" />
-          </button>
-          <button onClick={() => setShowInfo((s) => !s)} className={cn("rounded-full p-2 hover:bg-white/10", showInfo && "bg-white/15")} aria-label={t("files.details")}>
-            <Info className="size-5" />
-          </button>
+          <div className="hidden items-center gap-1 md:flex">{tools}</div>
         </div>
 
         <div className="relative flex min-h-0 flex-1 items-center justify-center" onClick={() => setChrome((c) => !c)}>
@@ -155,6 +168,17 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
               <ChevronRight className="size-6" />
             </button>
           )}
+        </div>
+
+        {/* Bottom tool bar (phones). Floats over photos, takes its own row under videos so it never covers their controls. */}
+        <div
+          className={cn(
+            "z-10 flex shrink-0 items-center justify-around px-4 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] transition-opacity md:hidden [&>button]:p-2.5",
+            asset.type === "VIDEO" ? "border-t border-white/10 bg-black" : "absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent pt-6",
+            !chrome && asset.type !== "VIDEO" && "pointer-events-none opacity-0",
+          )}
+        >
+          {tools}
         </div>
       </div>
 
@@ -193,7 +217,7 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
         </aside>
       )}
       {notice && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-[max(1.5rem,env(safe-area-inset-bottom))] z-30 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(max(0.5rem,env(safe-area-inset-bottom))+4rem)] z-30 md:bottom-[max(1.5rem,env(safe-area-inset-bottom))] flex justify-center">
           <div className="rounded-full bg-white/15 px-4 py-2 text-[13.5px] font-medium backdrop-blur">{notice}</div>
         </div>
       )}
