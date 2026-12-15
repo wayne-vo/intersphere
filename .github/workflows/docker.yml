@@ -56,14 +56,3 @@ jobs:
             INTERSPHERE_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('main-{0}', github.sha) }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      # The project used to be called NexDesk. Existing installations pull ghcr.io/<owner>/nexdesk,
-      # so every tag is also published under the old name (same image, no rebuild).
-      - name: Publish under the former name (nexdesk)
-        continue-on-error: true
-        env:
-          TAGS: ${{ steps.meta.outputs.tags }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          for tag in $TAGS; do
-            docker buildx imagetools create -t "ghcr.io/${OWNER}/nexdesk:${tag##*:}" "$tag"
-          done

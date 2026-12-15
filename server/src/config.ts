@@ -1,8 +1,8 @@
 import path from "node:path";
 
-/** INTERSPHERE_* variables; the former NEXDESK_* names keep working for existing installations. */
+/** INTERSPHERE_* environment variables. */
 export function env(name: string): string | undefined {
-  return process.env[`INTERSPHERE_${name}`] ?? process.env[`NEXDESK_${name}`];
+  return process.env[`INTERSPHERE_${name}`];
 }
 
 function required(name: string): string {

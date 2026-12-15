@@ -17,21 +17,10 @@ for f in docker-compose.yml docker-compose.yaml compose.yml compose.yaml; do [ -
 [ -n "$FOUND" ] || { echo "In $DIR liegt keine docker-compose.yml."; exit 1; }
 for cmd in git curl flock docker; do command -v "$cmd" >/dev/null || { echo "Es fehlt: $cmd (z. B. apt install $cmd)"; exit 1; }; done
 docker compose version >/dev/null 2>&1 || { echo "Es fehlt das Docker-Compose-Plugin."; exit 1; }
-SERVICE="${INTERSPHERE_SERVICE:-${NEXDESK_SERVICE:-}}"
-if [ -z "$SERVICE" ]; then
-  # Dienst "intersphere", bei älteren Installationen noch "nexdesk"
-  if (cd "$DIR" && docker compose config --services | grep -qx intersphere); then SERVICE=intersphere; else SERVICE=nexdesk; fi
-fi
+SERVICE="${INTERSPHERE_SERVICE:-intersphere}"
 (cd "$DIR" && docker compose config --services | grep -qx "$SERVICE") || { echo "Der Dienst \"$SERVICE\" steht nicht in $DIR/docker-compose.yml (anderer Name? INTERSPHERE_SERVICE=… davor setzen)."; exit 1; }
 
-# Timer aus der Zeit, als das Projekt noch NexDesk hieß, ablösen
-if [ -f /etc/systemd/system/nexdesk-update.timer ]; then
-  systemctl disable --now nexdesk-update.timer 2>/dev/null || true
-  rm -f /etc/systemd/system/nexdesk-update.timer /etc/systemd/system/nexdesk-update.service
-fi
-
-curl -fsSL https://raw.githubusercontent.com/wayne-vo/intersphere/main/deploy/auto-update.sh -o "$DIR/auto-update.sh" \
-  || curl -fsSL https://raw.githubusercontent.com/wayne-vo/nexdesk/main/deploy/auto-update.sh -o "$DIR/auto-update.sh"
+curl -fsSL https://raw.githubusercontent.com/wayne-vo/intersphere/main/deploy/auto-update.sh -o "$DIR/auto-update.sh"
 chmod 755 "$DIR/auto-update.sh"
 
 cat > /etc/systemd/system/intersphere-update.service <<UNIT

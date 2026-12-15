@@ -117,14 +117,6 @@ Stack: Node 24, [Hono](https://hono.dev), `node:sqlite`, React 19, Vite, Tailwin
 
 [AGPL-3.0-or-later](LICENSE). Intersphere is an independent project and is not affiliated with Nextcloud GmbH, Paperless-ngx or Immich.
 
-### Formerly NexDesk
-
-The project was called NexDesk until December 2026. Existing installations keep working without changes:
-`NEXDESK_*` variables are still read, an existing `nexdesk.db` keeps being used, sessions stay signed in,
-settings stored in the browser are carried over, and every image is also published as `ghcr.io/wayne-vo/nexdesk`.
-To switch to the new names at your own pace, change the image to `ghcr.io/wayne-vo/intersphere` and the variables to `INTERSPHERE_*`.
-On iPhone/iPad, remove the app from the home screen and add it again to get the new name and icon.
-
 ## Two-factor sign-in
 
 Every user can turn on two-factor sign-in (TOTP) under **Settings → Security**. It works with any authenticator app (Vaultwarden/Bitwarden, Apple Passwords, 2FAS, Google Authenticator …). Ten one-time recovery codes are shown once when it is turned on.

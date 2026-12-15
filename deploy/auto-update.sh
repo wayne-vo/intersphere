@@ -18,20 +18,13 @@ main() {
   set -euo pipefail
   export GIT_TERMINAL_PROMPT=0   # nie nach Zugangsdaten fragen (z. B. wenn ein Repo-Name nicht existiert)
   local DIR REPO IMAGE SERVICE FORCE=0
-  # Früher hieß das Projekt NexDesk: NEXDESK_*-Variablen, Dienst "nexdesk" und Image ghcr.io/wayne-vo/nexdesk
-  # funktionieren weiter (GitHub baut beide Image-Namen).
-  DIR="${INTERSPHERE_DIR:-${NEXDESK_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}}"
-  REPO="${INTERSPHERE_REPO:-${NEXDESK_REPO:-}}"
-  IMAGE="${INTERSPHERE_IMAGE:-${NEXDESK_IMAGE:-}}"
-  SERVICE="${INTERSPHERE_SERVICE:-${NEXDESK_SERVICE:-}}"
+  DIR="${INTERSPHERE_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)}"
+  REPO="${INTERSPHERE_REPO:-wayne-vo/intersphere}"
+  IMAGE="${INTERSPHERE_IMAGE:-}"
+  SERVICE="${INTERSPHERE_SERVICE:-intersphere}"
   [ "${1:-}" = "--force" ] && FORCE=1
   cd "$DIR"
 
-  if [ -z "$SERVICE" ]; then
-    local services
-    services=$(docker compose config --services 2>/dev/null || true)
-    if grep -qx intersphere <<<"$services"; then SERVICE=intersphere; else SERVICE=nexdesk; fi
-  fi
   # Image so nehmen, wie es in der eigenen Compose-Datei steht (ohne Etikett)
   if [ -z "$IMAGE" ]; then
     IMAGE=$(docker compose config --images "$SERVICE" 2>/dev/null | head -1 || true)
@@ -46,16 +39,7 @@ main() {
   local STATE=.auto-update
   mkdir -p "$STATE"
   local NEW OLD SHORT
-  local r
-  if [ -z "$REPO" ]; then
-    # Neuer Repo-Name zuerst, sonst der alte (GitHub leitet nach dem Umbenennen weiter)
-    for r in wayne-vo/intersphere wayne-vo/nexdesk; do
-      NEW=$(git ls-remote "https://github.com/$r.git" refs/heads/main 2>/dev/null | cut -f1)
-      [ -n "$NEW" ] && REPO=$r && break
-    done
-  else
-    NEW=$(git ls-remote "https://github.com/$REPO.git" refs/heads/main 2>/dev/null | cut -f1)
-  fi
+  NEW=$(git ls-remote "https://github.com/$REPO.git" refs/heads/main 2>/dev/null | cut -f1)
   [ -n "$NEW" ] || { log "GitHub nicht erreichbar – nächster Versuch beim nächsten Lauf"; return 0; }
   OLD=$(cat "$STATE/aktuell" 2>/dev/null || true)
   if [ "$OLD" = "$NEW" ] && [ "$FORCE" = 0 ]; then return 0; fi
@@ -124,7 +108,7 @@ save_logs() {
   mkdir -p "$d"
   f="$d/intersphere-$(date -u +%Y%m%d-%H%M%S)-$2.log.gz"
   if docker logs --timestamps "$1" 2>&1 | gzip > "$f"; then log "Protokoll gesichert: $f"; else rm -f "$f"; fi
-  ls -1t "$d"/intersphere-*.log.gz "$d"/nexdesk-*.log.gz 2>/dev/null | tail -n +31 | xargs -r rm -f || true
+  ls -1t "$d"/intersphere-*.log.gz 2>/dev/null | tail -n +31 | xargs -r rm -f || true
   return 0
 }
 
