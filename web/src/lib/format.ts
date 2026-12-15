@@ -29,6 +29,24 @@ export function formatRelative(ts: number, locale: Locale) {
   return rtf.format(Math.round(diff / day), "day");
 }
 
+/** Compact date + time: "Heute, 23:11", "Gestern, 23:11", "14. Dez., 23:11", older years with the year. */
+export function formatShortDateTime(ts: number, locale: Locale, now = new Date()) {
+  const d = new Date(ts);
+  const time = d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  const startOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((startOf(now) - startOf(d)) / 86_400_000);
+  let day: string;
+  if (days === 0 || days === 1) {
+    const rel = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-days, "day");
+    day = rel.charAt(0).toLocaleUpperCase(locale) + rel.slice(1);
+  } else if (d.getFullYear() === now.getFullYear()) {
+    day = d.toLocaleDateString(locale, { day: "numeric", month: "short" });
+  } else {
+    day = d.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" });
+  }
+  return `${day}, ${time}`;
+}
+
 export function greetingKey(date = new Date()) {
   const h = date.getHours();
   if (h < 5) return "today.night" as const;
