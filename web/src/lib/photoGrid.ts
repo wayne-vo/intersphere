@@ -13,7 +13,7 @@ export interface PhotoGridPrefs {
   view: TimelineView;
 }
 
-const KEY = "nexdesk.photos.grid";
+const KEY = "intersphere.photos.grid";
 export const COLS_WIDE = { min: 3, max: 16, initial: 8 };
 export const COLS_PHONE = { min: 1, max: 8, initial: 3 };
 const defaults: PhotoGridPrefs = { colsWide: COLS_WIDE.initial, colsPhone: COLS_PHONE.initial, square: true, view: "days" };

@@ -79,7 +79,7 @@ export function NameDialog({
 
   useEffect(() => {
     // Preselect the name without the extension, like Finder.
-    const input = document.querySelector<HTMLInputElement>("#nexdesk-name-input");
+    const input = document.querySelector<HTMLInputElement>("#intersphere-name-input");
     if (input && initial) {
       const dot = initial.lastIndexOf(".");
       input.setSelectionRange(0, dot > 0 ? dot : initial.length);
@@ -105,7 +105,7 @@ export function NameDialog({
   return (
     <Modal open onClose={onClose} title={title}>
       <form onSubmit={submit} className="space-y-4">
-        <Input id="nexdesk-name-input" value={name} onChange={(e) => setName(e.target.value)} autoCapitalize="none" autoCorrect="off" required />
+        <Input id="intersphere-name-input" value={name} onChange={(e) => setName(e.target.value)} autoCapitalize="none" autoCorrect="off" required />
         {error && <Notice tone="danger">{error}</Notice>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>

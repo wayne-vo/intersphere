@@ -69,8 +69,8 @@ export function OfficePage() {
     loadApi(cfg.data.docServerUrl)
       .then(() => {
         if (cancelled || !window.DocsAPI || !holder.current) return;
-        holder.current.innerHTML = '<div id="nexdesk-office-editor"></div>';
-        editor = new window.DocsAPI.DocEditor("nexdesk-office-editor", { ...cfg.data.config, width: "100%", height: "100%" });
+        holder.current.innerHTML = '<div id="intersphere-office-editor"></div>';
+        editor = new window.DocsAPI.DocEditor("intersphere-office-editor", { ...cfg.data.config, width: "100%", height: "100%" });
       })
       .catch(() => !cancelled && setScriptError(true));
     return () => {

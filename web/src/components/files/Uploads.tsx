@@ -34,7 +34,7 @@ function putPhoto(file: File, albumId: string | undefined, onProgress: (loaded: 
     const q = new URLSearchParams({ name: file.name, mtime: String(file.lastModified || Date.now()), ...(albumId ? { albumId } : {}) });
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", `/api/photos/upload?${q}`);
-    xhr.setRequestHeader("x-nexdesk", "1");
+    xhr.setRequestHeader("x-intersphere", "1");
     xhr.setRequestHeader("content-type", file.type || guessMediaType(file.name));
     xhr.upload.onprogress = (e) => onProgress(e.loaded);
     xhr.onload = () => {
@@ -83,7 +83,7 @@ function putFile(file: File, path: string, drive: string | undefined, onProgress
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open("PUT", `/api${fsBase(drive)}/upload?path=${encodeURIComponent(path)}&overwrite=0&mtime=${file.lastModified}`);
-    xhr.setRequestHeader("x-nexdesk", "1");
+    xhr.setRequestHeader("x-intersphere", "1");
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (e) => onProgress(e.loaded);
     xhr.onload = () => resolve(xhr.status);

@@ -1,17 +1,22 @@
 import path from "node:path";
 
+/** INTERSPHERE_* variables; the former NEXDESK_* names keep working for existing installations. */
+export function env(name: string): string | undefined {
+  return process.env[`INTERSPHERE_${name}`] ?? process.env[`NEXDESK_${name}`];
+}
+
 function required(name: string): string {
-  const value = process.env[name];
+  const value = env(name);
   if (!value || value.trim() === "") {
-    console.error(`[nexdesk] Missing required environment variable ${name}.`);
+    console.error(`[intersphere] Missing required environment variable INTERSPHERE_${name}.`);
     process.exit(1);
   }
   return value.trim();
 }
 
-const secret = required("NEXDESK_SECRET");
+const secret = required("SECRET");
 if (secret.length < 32) {
-  console.error("[nexdesk] NEXDESK_SECRET must be at least 32 characters long (e.g. `openssl rand -hex 32`).");
+  console.error("[intersphere] INTERSPHERE_SECRET must be at least 32 characters long (e.g. `openssl rand -hex 32`).");
   process.exit(1);
 }
 
@@ -31,6 +36,6 @@ export const config = {
       : publicUrl.startsWith("https://"),
   sessionDays: Number(process.env.SESSION_DAYS ?? 30),
   webDir: path.resolve(process.env.WEB_DIR ?? path.join(import.meta.dirname, "../../web/dist")),
-  version: process.env.NEXDESK_VERSION ?? "dev",
+  version: env("VERSION") ?? "dev",
   templatesDir: path.resolve(process.env.TEMPLATES_DIR ?? path.join(import.meta.dirname, "../templates")),
 };

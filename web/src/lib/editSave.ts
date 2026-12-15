@@ -51,7 +51,7 @@ class SaveError extends Error {
 async function putBlob<T>(url: string, file: File): Promise<T> {
   const res = await fetch(url, {
     method: "PUT",
-    headers: { "x-nexdesk": "1", "content-type": file.type },
+    headers: { "x-intersphere": "1", "content-type": file.type },
     body: file,
     credentials: "same-origin",
   });

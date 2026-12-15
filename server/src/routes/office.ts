@@ -13,7 +13,8 @@ import { call, ServiceError } from "../services/http.js";
 import { basicAuth } from "../services/nextcloud.js";
 import { getServices } from "../settings.js";
 
-/** Key for NexDesk's own short-lived file tokens (independent of the office JWT secret). */
+/** Key for Intersphere's own short-lived file tokens (independent of the office JWT secret). */
+// Salt keeps the former name, so links handed out before the rename stay valid.
 const linkKey = crypto.createHash("sha256").update(`nexdesk:office:${config.secret}`).digest("hex");
 const LINK_TTL = 7 * 24 * 3600;
 
@@ -30,7 +31,7 @@ function docType(ext: string) {
 }
 
 interface LinkClaims {
-  u: string; // NexDesk user id
+  u: string; // Intersphere user id
   p: string; // file path
   exp: number;
 }
@@ -41,10 +42,10 @@ function officeConfig() {
   return o;
 }
 
-/** Address the Document Server uses to reach NexDesk. */
-function nexdeskBase() {
+/** Address the Document Server uses to reach Intersphere. */
+function intersphereBase() {
   const o = getServices().office;
-  const base = o.nexdeskUrl || config.publicUrl;
+  const base = o.intersphereUrl || config.publicUrl;
   if (!base) throw new HTTPException(400, { message: "public_url_missing" });
   return base;
 }
@@ -121,7 +122,7 @@ export const officeRoutes = new Hono<AppEnv>()
     return c.json({ error: 0 });
   })
 
-  // ---- Called by the NexDesk web app -------------------------------------------------
+  // ---- Called by the Intersphere web app -------------------------------------------------
   .use("/config", requireUser)
   .get("/config", async (c) => {
     const q = z
@@ -139,7 +140,7 @@ export const officeRoutes = new Hono<AppEnv>()
     const canEdit = EDITABLE.includes(ext) && (entry.permissions === "" || /[WNV]/.test(entry.permissions));
     const exp = Math.floor(Date.now() / 1000) + LINK_TTL;
     const link = signJwt({ u: user.id, p: entry.path, exp } satisfies LinkClaims, linkKey);
-    const base = nexdeskBase();
+    const base = intersphereBase();
 
     const editorConfig = {
       document: {

@@ -14,7 +14,7 @@ import { driveColor } from "@/pages/settings/Drives";
 import { cn } from "./ui";
 
 /** Drag type for reordering shortcuts inside the sidebar. */
-const SHORTCUT_TYPE = "application/x-nexdesk-shortcut";
+const SHORTCUT_TYPE = "application/x-intersphere-shortcut";
 
 type Drop = { kind: "insert"; index: number } | { kind: "into"; id: string } | null;
 

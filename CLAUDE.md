@@ -1,4 +1,4 @@
-# NexDesk – notes for contributors and coding agents
+# Intersphere – notes for contributors and coding agents
 
 Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immich. One container: Hono API + static React app, SQLite in `/data`.
 
@@ -6,7 +6,7 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
 - `server/` – Node 24 / TypeScript / Hono. Entry `src/index.ts`.
   - `db.ts` – `node:sqlite`, append-only migrations (never edit an existing one, add a new entry).
   - `totp.ts` / `twofactor.ts` – TOTP 2FA, recovery codes, login challenges; `cli.ts reset-2fa <user>` for lockouts.
-  - `auth.ts` – cookie sessions (hashed tokens), `requireUser` / `requireAdmin`, CSRF via mandatory `x-nexdesk: 1` header on non-GET requests.
+  - `auth.ts` – cookie sessions (hashed tokens), `requireUser` / `requireAdmin`, CSRF via mandatory `x-intersphere: 1` header on non-GET requests.
   - `settings.ts` – admin service config (encrypted in `settings`), zod schema.
   - `services/` – one module per upstream service. All upstream calls go through `services/http.ts` (`call`/`callJson`), which maps failures to `ServiceError` codes. Never call upstream services from the browser.
   - `routes/` – `auth`, `me`, `admin`, `connections`, `dashboard`, `files` (Nextcloud WebDAV/OCS), `office` (Euro-Office integrator: signed file links + save callback, exempt from CSRF), `paperless`, `photos` (Immich), `areas` (per-user “Bereiche”: NC folder + Paperless tag + Immich album, suggestions from tags, filing inbox documents).
@@ -32,12 +32,20 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
 - Paperless-ngx: do not pin an API version in `Accept` (new releases reject old ones with 406).
 - Errors inside a page must never blank the whole app: pages render inside `ErrorBoundary` (Shell). Stale lazy chunks after an update trigger one automatic reload.
 
+## Former name (NexDesk)
+The project was renamed from NexDesk to Intersphere (2026-12). Keep these compatibility paths:
+- `config.ts` `env()` reads `INTERSPHERE_*`, then `NEXDESK_*`. `db.ts` keeps using an existing `nexdesk.db`.
+- The encryption salts in `crypto.ts` (`nexdesk:enc:`) and `routes/office.ts` (`nexdesk:office:`) must never change.
+- `auth.ts` still reads the `nexdesk_session` cookie (moved to `intersphere_session`) and accepts the `x-nexdesk` CSRF header.
+- `settings.ts` maps `office.nexdeskUrl` → `office.intersphereUrl`. `web/src/lib/legacyStorage.ts` moves `nexdesk.*` localStorage keys.
+- CI also publishes every tag as `ghcr.io/<owner>/nexdesk`; `deploy/auto-update.sh` takes the image from the compose file and accepts service `nexdesk`.
+
 ## Conventions
-- Upstream credentials are per user, encrypted with `NEXDESK_SECRET` (`crypto.ts`). Never return them to the client.
+- Upstream credentials are per user, encrypted with `INTERSPHERE_SECRET` (`crypto.ts`). Never return them to the client.
 - Service errors are returned as HTTP 502 `{ error: code, service }` so the client never mistakes them for its own 401.
 - No trademarked logos of the integrated services; use `ServiceIcon`.
 - Check: `npm run typecheck && npm run build`.
 
 ## Workflow
 - Work on a branch, open a PR, and merge it directly (squash) – the owner wants PRs merged without asking.
-- Pushing to `main` publishes `ghcr.io/wayne-vo/nexdesk:latest` via GitHub Actions.
+- Pushing to `main` publishes `ghcr.io/wayne-vo/intersphere:latest` via GitHub Actions.

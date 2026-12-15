@@ -135,7 +135,7 @@ export function folderRoute(path: string, drive?: string) {
 }
 
 /** Second drag payload next to the plain paths: enough to pin folders in the sidebar. */
-export const DRAG_ENTRIES = "application/x-nexdesk-entries";
+export const DRAG_ENTRIES = "application/x-intersphere-entries";
 export interface DragEntry {
   path: string;
   name: string;

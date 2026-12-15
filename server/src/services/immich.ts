@@ -19,7 +19,7 @@ export async function getMe(target: Target, creds: ImmichCreds) {
   return { account: me.name || me.email };
 }
 
-/** Log in with email/password once and create a long-lived API key for NexDesk. */
+/** Log in with email/password once and create a long-lived API key for Intersphere. */
 export async function createApiKey(target: Target, email: string, password: string) {
   const login = await callJson<{ accessToken: string }>(S, target, "/api/auth/login", {
     method: "POST",
@@ -31,7 +31,7 @@ export async function createApiKey(target: Target, email: string, password: stri
     const key = await callJson<{ secret: string }>(S, target, "/api/api-keys", {
       method: "POST",
       headers: { ...auth, "content-type": "application/json" },
-      body: JSON.stringify({ name: "NexDesk", permissions: ["all"] }),
+      body: JSON.stringify({ name: "Intersphere", permissions: ["all"] }),
     });
     return key.secret;
   } finally {
@@ -322,7 +322,7 @@ interface SearchResult {
   assets: { items: RawAsset[]; nextPage: string | null };
 }
 
-/** Immich 3 searches every visibility unless told otherwise; NexDesk shows the timeline only. */
+/** Immich 3 searches every visibility unless told otherwise; Intersphere shows the timeline only. */
 async function searchMetadata(ctx: Ctx, filter: Record<string, unknown>, page: number, size = 120) {
   return callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
     method: "POST",
@@ -417,8 +417,8 @@ export async function documentFile(ctx: Ctx, id: string, max: number) {
 export async function upload(ctx: Ctx, file: { name: string; type: string; data: Buffer; mtime: number }) {
   const when = new Date(file.mtime || Date.now()).toISOString();
   const form = new FormData();
-  form.append("deviceAssetId", `nexdesk-${file.name}-${file.mtime}-${file.data.length}`);
-  form.append("deviceId", "NexDesk");
+  form.append("deviceAssetId", `intersphere-${file.name}-${file.mtime}-${file.data.length}`);
+  form.append("deviceId", "Intersphere");
   form.append("fileCreatedAt", when);
   form.append("fileModifiedAt", when);
   form.append("filename", file.name);
@@ -445,12 +445,12 @@ export async function uploadStream(
   file: { name: string; type: string; size: number; mtime: number; stream: AsyncIterable<Uint8Array> },
 ) {
   const when = new Date(file.mtime || Date.now()).toISOString();
-  const boundary = `----nexdesk${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+  const boundary = `----intersphere${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
   const safeName = file.name.replace(/["\r\n]/g, "_");
   const field = (name: string, value: string) => `--${boundary}\r\ncontent-disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`;
   const head =
-    field("deviceAssetId", `nexdesk-${safeName}-${file.mtime}-${file.size}`) +
-    field("deviceId", "NexDesk") +
+    field("deviceAssetId", `intersphere-${safeName}-${file.mtime}-${file.size}`) +
+    field("deviceId", "Intersphere") +
     field("fileCreatedAt", when) +
     field("fileModifiedAt", when) +
     field("filename", safeName) +

@@ -69,15 +69,15 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
         <Button
           type="button"
           onClick={() => {
-            const blob = new Blob([`NexDesk – ${t("twofa.codesTitle")}\n\n${text}\n`], { type: "text/plain" });
+            const blob = new Blob([`Intersphere – ${t("twofa.codesTitle")}\n\n${text}\n`], { type: "text/plain" });
             // Installed app on iPhone/iPad: a file link would strand the user in the file preview.
             if (needsShareSheet() && typeof navigator.share === "function") {
-              void shareFiles([new File([blob], "nexdesk-recovery-codes.txt", { type: "text/plain" })]);
+              void shareFiles([new File([blob], "intersphere-recovery-codes.txt", { type: "text/plain" })]);
               return;
             }
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
-            a.download = "nexdesk-recovery-codes.txt";
+            a.download = "intersphere-recovery-codes.txt";
             a.click();
             setTimeout(() => URL.revokeObjectURL(a.href), 1000);
           }}

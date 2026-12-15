@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <title>NexDesk</title>
+    <title>Intersphere</title>
     <meta name="description" content="Deine Dateien, Dokumente und Fotos an einem Ort." />
     <meta name="theme-color" content="#f3f4f9" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0a0d18" media="(prefers-color-scheme: dark)" />
@@ -13,7 +13,7 @@
          opaque bar at the top edge suppress the system blur over the top of installed web apps.
          iOS reads this tag only when the app is added to the Home Screen. -->
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="NexDesk" />
+    <meta name="apple-mobile-web-app-title" content="Intersphere" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
@@ -21,7 +21,7 @@
       // Apply the theme before first paint to avoid a flash.
       (function () {
         try {
-          var t = localStorage.getItem("nexdesk.theme") || "system";
+          var t = (localStorage.getItem("intersphere.theme") || localStorage.getItem("nexdesk.theme")) || "system";
           var dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
           if (dark) document.documentElement.classList.add("dark");
         } catch (e) {}

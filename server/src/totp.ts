@@ -79,7 +79,7 @@ export function verifyTotp(secret: string, code: string, lastUsedStep = 0, ts = 
   return null;
 }
 
-export function otpauthUri(secret: string, account: string, issuer = "NexDesk") {
+export function otpauthUri(secret: string, account: string, issuer = "Intersphere") {
   const label = encodeURIComponent(`${issuer}:${account}`);
   const params = new URLSearchParams({
     secret,

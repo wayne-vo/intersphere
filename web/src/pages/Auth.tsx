@@ -13,7 +13,7 @@ function AuthFrame({ title, subtitle, children }: { title: string; subtitle: str
       <div className="w-full max-w-[400px] animate-fade-up">
         <div className="mb-8 flex items-center gap-3">
           <Logo className="size-11 rounded-[14px]" />
-          <span className="font-display text-2xl font-extrabold tracking-tight">NexDesk</span>
+          <span className="font-display text-2xl font-extrabold tracking-tight">Intersphere</span>
         </div>
         <h1 className="font-display text-[30px] leading-tight font-extrabold tracking-tight">{title}</h1>
         <p className="mt-1.5 mb-7 text-[15px] text-muted">{subtitle}</p>

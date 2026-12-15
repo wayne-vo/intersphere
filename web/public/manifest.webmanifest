@@ -1,6 +1,6 @@
 {
-  "name": "NexDesk",
-  "short_name": "NexDesk",
+  "name": "Intersphere",
+  "short_name": "Intersphere",
   "description": "Dateien, Dokumente und Fotos an einem Ort – Nextcloud, Paperless-ngx und Immich.",
   "start_url": "/",
   "scope": "/",

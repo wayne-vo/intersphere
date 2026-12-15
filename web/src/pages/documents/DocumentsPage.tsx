@@ -57,11 +57,11 @@ function DocumentsInner() {
   const sentinel = useRef<HTMLDivElement>(null);
   const [picker, setPicker] = useState<null | "tags" | "corr" | "type" | "sort">(null);
   const desktop = useIsDesktop();
-  const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("nexdesk.documents.view.desktop") as "grid" | "list" | null) ?? "list");
+  const [view, setView] = useState<"grid" | "list">(() => (localStorage.getItem("intersphere.documents.view.desktop") as "grid" | "list" | null) ?? "list");
   const changeView = (v: "grid" | "list") => {
     setView(v);
     try {
-      localStorage.setItem("nexdesk.documents.view.desktop", v);
+      localStorage.setItem("intersphere.documents.view.desktop", v);
     } catch {
       /* ignore */
     }

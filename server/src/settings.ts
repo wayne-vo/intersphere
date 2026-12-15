@@ -12,7 +12,7 @@ const baseService = z.object({
   enabled: z.boolean().default(false),
   /** Address users' browsers use (links, login pages). */
   url: url.default(""),
-  /** Optional address NexDesk itself uses to reach the service (e.g. LAN IP). Falls back to url. */
+  /** Optional address Intersphere itself uses to reach the service (e.g. LAN IP). Falls back to url. */
   internalUrl: url.default(""),
   /** Allow self-signed certificates on the internal address. */
   insecureTls: z.boolean().default(false),
@@ -30,12 +30,12 @@ export const servicesSchema = z.object({
       internalUrl: url.default(""),
       insecureTls: z.boolean().default(false),
       jwtHeader: z.string().trim().default("Authorization"),
-      /** How the Document Server reaches NexDesk (downloads + save callbacks). Empty = PUBLIC_URL. */
-      nexdeskUrl: url.default(""),
+      /** How the Document Server reaches Intersphere (downloads + save callbacks). Empty = PUBLIC_URL. */
+      intersphereUrl: url.default(""),
       /** Stored encrypted; never returned to the client. */
       jwtSecret: z.string().default(""),
     })
-    .default({ enabled: false, url: "", internalUrl: "", insecureTls: false, jwtHeader: "Authorization", nexdeskUrl: "", jwtSecret: "" }),
+    .default({ enabled: false, url: "", internalUrl: "", insecureTls: false, jwtHeader: "Authorization", intersphereUrl: "", jwtSecret: "" }),
 });
 
 export type ServicesConfig = z.infer<typeof servicesSchema>;
@@ -57,7 +57,12 @@ function loadServices(): ServicesConfig {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(KEY) as { value: string } | undefined;
   if (!row) return servicesSchema.parse({});
   try {
-    return servicesSchema.parse(decrypt(row.value));
+    const raw = decrypt(row.value) as { office?: Record<string, unknown> };
+    // Renamed setting: office.nexdeskUrl → office.intersphereUrl
+    if (raw?.office && raw.office.intersphereUrl === undefined && typeof raw.office.nexdeskUrl === "string") {
+      raw.office.intersphereUrl = raw.office.nexdeskUrl;
+    }
+    return servicesSchema.parse(raw);
   } catch {
     return servicesSchema.parse({});
   }

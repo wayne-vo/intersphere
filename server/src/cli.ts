@@ -1,6 +1,6 @@
 /**
  * Emergency commands, run inside the container:
- *   docker exec -it nexdesk node server/dist/cli.js reset-2fa <username>
+ *   docker exec -it intersphere node server/dist/cli.js reset-2fa <username>
  */
 import { db } from "./db.js";
 import { disableTwoFactor } from "./twofactor.js";

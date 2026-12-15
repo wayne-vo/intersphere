@@ -61,7 +61,7 @@ export function AppearancePage() {
     onMutate: (body) => {
       // Optimistic: apply immediately.
       qc.setQueryData(["status"], (old: { user: typeof user } | undefined) => (old ? { ...old, user: { ...old.user, ...body } } : old));
-      if (body.locale) localStorage.setItem("nexdesk.locale", body.locale);
+      if (body.locale) localStorage.setItem("intersphere.locale", body.locale);
     },
     onSettled: () => qc.invalidateQueries({ queryKey: ["status"] }),
   });
@@ -201,10 +201,10 @@ export function AboutPage() {
       <Card className="divide-y divide-line">
         <Row label={t("about.version")} value={version} />
         <Row label={t("about.license")} value="AGPL-3.0" />
-        <a href="https://github.com/wayne-vo/nexdesk" target="_blank" rel="noreferrer" className="flex items-center justify-between px-5 py-4 hover:bg-surface-2">
+        <a href="https://github.com/wayne-vo/intersphere" target="_blank" rel="noreferrer" className="flex items-center justify-between px-5 py-4 hover:bg-surface-2">
           <span className="text-[14.5px] text-muted">{t("about.source")}</span>
           <span className="flex items-center gap-1.5 text-[14.5px] font-semibold text-accent">
-            <Code2 className="size-4" /> wayne-vo/nexdesk
+            <Code2 className="size-4" /> wayne-vo/intersphere
           </span>
         </a>
       </Card>

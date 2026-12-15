@@ -10,8 +10,8 @@ import { FileIcon, FileTile } from "./FileThumb";
 
 export type ViewMode = "grid" | "list";
 
-/** Drag payload for moving items inside NexDesk (never confused with files from the desktop). */
-export const DRAG_TYPE = "application/x-nexdesk-paths";
+/** Drag payload for moving items inside Intersphere (never confused with files from the desktop). */
+export const DRAG_TYPE = "application/x-intersphere-paths";
 
 export interface Selection {
   selected: Set<string>;

@@ -9,7 +9,7 @@ import { loadPdfjs } from "@/components/PdfView";
 
 export type PrintKind = "pdf" | "image" | "text";
 
-const ROOT_ID = "nexdesk-print";
+const ROOT_ID = "intersphere-print";
 
 function ensureStyle() {
   if (document.getElementById(`${ROOT_ID}-style`)) return;
@@ -19,9 +19,9 @@ function ensureStyle() {
 #${ROOT_ID} { display: none; }
 @media print {
   @page { margin: 0; }
-  html.nexdesk-printing, html.nexdesk-printing body { background: #fff !important; height: auto !important; overflow: visible !important; }
-  html.nexdesk-printing body > *:not(#${ROOT_ID}) { display: none !important; }
-  html.nexdesk-printing #${ROOT_ID} { display: block !important; }
+  html.intersphere-printing, html.intersphere-printing body { background: #fff !important; height: auto !important; overflow: visible !important; }
+  html.intersphere-printing body > *:not(#${ROOT_ID}) { display: none !important; }
+  html.intersphere-printing #${ROOT_ID} { display: block !important; }
   #${ROOT_ID} .p { break-after: page; page-break-after: always; display: flex; align-items: center; justify-content: center; width: 100%; height: 100vh; overflow: hidden; }
   #${ROOT_ID} .p:last-child { break-after: auto; page-break-after: auto; }
   #${ROOT_ID} .p img { max-width: 100%; max-height: 100vh; object-fit: contain; }
@@ -98,10 +98,10 @@ export async function printFile(url: string, kind: PrintKind, opts: { title?: st
   await Promise.all([...root.querySelectorAll("img")].map((i) => (i.complete ? Promise.resolve() : loadImage(i.src))));
   const prevTitle = document.title;
   if (opts.title) document.title = opts.title;
-  document.documentElement.classList.add("nexdesk-printing");
+  document.documentElement.classList.add("intersphere-printing");
 
   const cleanup = () => {
-    document.documentElement.classList.remove("nexdesk-printing");
+    document.documentElement.classList.remove("intersphere-printing");
     document.title = prevTitle;
     root.remove();
     urls.forEach((u) => URL.revokeObjectURL(u));
@@ -112,7 +112,7 @@ export async function printFile(url: string, kind: PrintKind, opts: { title?: st
   await new Promise((r) => setTimeout(r, 150));
   window.print();
   // iOS does not always fire afterprint; print() returns once the dialog closes there.
-  setTimeout(() => document.documentElement.classList.contains("nexdesk-printing") && cleanup(), 60_000);
+  setTimeout(() => document.documentElement.classList.contains("intersphere-printing") && cleanup(), 60_000);
 }
 
 export function printKindOf(kind: string): PrintKind | null {

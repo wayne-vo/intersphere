@@ -40,7 +40,7 @@ function load(key: string): Stored[] | null {
 }
 
 export function useTableColumns<T>(tableId: string, defs: Column<T>[], opts: { select?: boolean; actions?: boolean } = {}) {
-  const localKey = `nexdesk.columns.${tableId}`;
+  const localKey = `intersphere.columns.${tableId}`;
   // Stored in the account (same columns on every device); older choices from this browser still count.
   const [all, setAll] = usePref<Record<string, Stored[]>>("columns", {});
   const stored = all[tableId] ?? load(localKey);

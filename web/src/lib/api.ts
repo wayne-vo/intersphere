@@ -28,7 +28,7 @@ export async function api<T = unknown>(path: string, init: { method?: string; bo
   const res = await fetch(`/api${path}`, {
     method: init.method ?? (init.body !== undefined ? "POST" : "GET"),
     headers: {
-      "x-nexdesk": "1",
+      "x-intersphere": "1",
       ...(init.body !== undefined ? { "content-type": "application/json" } : {}),
     },
     body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
@@ -83,7 +83,7 @@ export interface ServiceConfig {
 export interface OfficeConfig extends ServiceConfig {
   jwtHeader?: string;
   hasSecret?: boolean;
-  nexdeskUrl?: string;
+  intersphereUrl?: string;
 }
 
 export interface Services {
