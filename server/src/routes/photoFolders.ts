@@ -90,12 +90,12 @@ async function directAssets(c: Context<AppEnv>, all: immich.Tag[], tagId: string
 async function summaries(c: Context<AppEnv>, all: immich.Tag[], list: immich.Tag[]) {
   const ctx = ctxFor(c);
   const uid = c.get("user").id;
-  const out: { id: string; name: string; path: string; folders: number; count: number; cover: string | null; thumbhash: string | null }[] = [];
+  const out: ({ id: string; name: string; path: string; folders: number } & Awaited<ReturnType<typeof immich.tagSummary>>)[] = [];
   // A few at a time: folders with many sub-folders would otherwise fire dozens of requests at once.
   for (let i = 0; i < list.length; i += 6) {
     const part = await Promise.all(
       list.slice(i, i + 6).map(async (t) => {
-        const s = await cached(uid, `sum:${t.id}`, () => immich.tagSummary(ctx, t.id)).catch(() => ({ count: 0, cover: null, thumbhash: null }));
+        const s = await cached(uid, `sum:${t.id}`, () => immich.tagSummary(ctx, t.id)).catch(() => ({ count: 0, cover: null, thumbhash: null, start: null, end: null }));
         return { id: t.id, name: t.name, path: t.value, folders: all.filter((x) => x.parentId === t.id).length, ...s };
       }),
     );

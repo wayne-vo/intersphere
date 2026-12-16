@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Folder, FolderInput, MoreHorizontal, PencilLine, Plus, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Folder, FolderInput, LayoutGrid, List, MoreHorizontal, PencilLine, Plus, Trash2 } from "lucide-react";
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
@@ -12,6 +12,8 @@ import { PhotoViewer } from "@/components/photos/PhotoViewer";
 import { PhotoPanelButton, PhotoSelectionProvider, SelectButton, WithPhotoPanel } from "@/components/photos/Selection";
 import { FolderList, FolderNameForm } from "@/components/photos/FolderPicker";
 import { PinButton } from "@/components/PinButton";
+import { dash, MobileSortHead, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
+import { useIsDesktop } from "@/components/files/FileCollection";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 
 /**
@@ -56,7 +58,7 @@ function FolderTile({ f }: { f: PhotoFolder }) {
   );
 }
 
-function NewFolderTile({ parentId }: { parentId: string | null }) {
+function NewFolderTile({ parentId, row = false }: { parentId: string | null; row?: boolean }) {
   const { t } = useT();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -69,16 +71,237 @@ function NewFolderTile({ parentId }: { parentId: string | null }) {
   });
   return (
     <>
-      <button onClick={() => (create.reset(), setOpen(true))} className="group min-w-0 self-start text-left">
-        <div className="flex aspect-square items-center justify-center rounded-2xl border-2 border-dashed border-line-strong text-subtle transition group-hover:border-accent group-hover:text-accent">
-          <Plus className="size-9" />
-        </div>
-        <div className="mt-2 truncate text-[14px] font-semibold">{parentId ? t("photos.newSubfolder") : t("photos.newFolder")}</div>
-      </button>
+      {row ? (
+        <button
+          onClick={() => (create.reset(), setOpen(true))}
+          className="flex h-12 w-full items-center gap-3 px-4 text-left text-[14px] font-semibold text-accent transition hover:bg-surface-2 md:px-3"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-line-strong">
+            <Plus className="size-4" />
+          </span>
+          {parentId ? t("photos.newSubfolder") : t("photos.newFolder")}
+        </button>
+      ) : (
+        <button onClick={() => (create.reset(), setOpen(true))} className="group min-w-0 self-start text-left">
+          <div className="flex aspect-square items-center justify-center rounded-2xl border-2 border-dashed border-line-strong text-subtle transition group-hover:border-accent group-hover:text-accent">
+            <Plus className="size-9" />
+          </div>
+          <div className="mt-2 truncate text-[14px] font-semibold">{parentId ? t("photos.newSubfolder") : t("photos.newFolder")}</div>
+        </button>
+      )}
       <Modal open={open} onClose={() => setOpen(false)} title={parentId ? t("photos.newSubfolder") : t("photos.newFolder")}>
         {open && <FolderNameForm submit={(n) => create.mutate(n)} busy={create.isPending} error={create.error} label={t("photos.create")} />}
       </Modal>
     </>
+  );
+}
+
+// ---- Gallery or list -----------------------------------------------------------------
+
+type ViewMode = "grid" | "list";
+type SortKey = "name" | "folders" | "count" | "end";
+
+/** Gallery or list, remembered per device type (like the file manager); all toggles on a page stay in step. */
+const VIEW_EVENT = "intersphere-folder-view";
+function readView(key: string): ViewMode {
+  try {
+    return localStorage.getItem(key) === "list" ? "list" : "grid";
+  } catch {
+    return "grid";
+  }
+}
+function useFolderView(): [ViewMode, (v: ViewMode) => void] {
+  const desktop = useIsDesktop();
+  const key = desktop ? "intersphere.photos.folders.view.desktop" : "intersphere.photos.folders.view";
+  const value = useSyncExternalStore(
+    (on) => (window.addEventListener(VIEW_EVENT, on), () => window.removeEventListener(VIEW_EVENT, on)),
+    () => readView(key),
+  );
+  return [
+    value,
+    (v) => {
+      try {
+        localStorage.setItem(key, v);
+      } catch {
+        /* private mode */
+      }
+      window.dispatchEvent(new Event(VIEW_EVENT));
+    },
+  ];
+}
+
+function ViewToggle() {
+  const { t } = useT();
+  const [mode, setMode] = useFolderView();
+  return (
+    <div className="flex rounded-xl border border-line bg-surface p-0.5">
+      {(["grid", "list"] as const).map((m) => (
+        <button
+          key={m}
+          onClick={() => setMode(m)}
+          className={cn("rounded-[10px] p-2", mode === m ? "bg-surface-2 text-fg" : "text-subtle hover:text-fg")}
+          aria-label={m === "grid" ? t("files.gridView") : t("files.listView")}
+          aria-pressed={mode === m}
+        >
+          {m === "grid" ? <LayoutGrid className="size-4" /> : <List className="size-4" />}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function usePeriod() {
+  const { locale } = useT();
+  return (f: Pick<PhotoFolder, "start" | "end">) => {
+    if (!f.end) return null;
+    const a = new Date(f.start ?? f.end);
+    const b = new Date(f.end);
+    const y = (d: Date) => d.getUTCFullYear();
+    const month = (d: Date, year: boolean) => d.toLocaleDateString(locale, { month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
+    if (y(a) !== y(b)) return `${y(a)} – ${y(b)}`;
+    if (a.getUTCMonth() === b.getUTCMonth()) return month(b, true);
+    return `${month(a, false)} – ${month(b, true)}`;
+  };
+}
+
+function sortFolders(list: PhotoFolder[], key: SortKey, dir: 1 | -1, locale: string) {
+  const val = (f: PhotoFolder) => (key === "folders" ? f.folders : key === "count" ? f.count : key === "end" ? (f.end ? Date.parse(f.end) : 0) : 0);
+  return [...list].sort((a, b) => (key === "name" ? a.name.localeCompare(b.name, locale, { numeric: true, sensitivity: "base" }) : val(a) - val(b)) * dir);
+}
+
+/** Sub-folders as tiles or as a list (table with columns on the desktop). */
+function FolderCollection({ folders, parentId }: { folders: PhotoFolder[]; parentId: string | null }) {
+  const { t, locale } = useT();
+  const [mode] = useFolderView();
+  const desktop = useIsDesktop();
+  const navigate = useNavigate();
+  const period = usePeriod();
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>(() => {
+    try {
+      const v = JSON.parse(localStorage.getItem("intersphere.photos.folders.sort") ?? "null") as { key: SortKey; dir: 1 | -1 } | null;
+      if (v && ["name", "folders", "count", "end"].includes(v.key)) return v;
+    } catch {
+      /* default */
+    }
+    return { key: "name", dir: 1 };
+  });
+  const onSort = (k: string) => {
+    const key = k as SortKey;
+    // Names start A→Z, numbers and dates start with the largest/newest.
+    const next = { key, dir: (sort.key === key ? -sort.dir : key === "name" ? 1 : -1) as 1 | -1 };
+    setSort(next);
+    try {
+      localStorage.setItem("intersphere.photos.folders.sort", JSON.stringify(next));
+    } catch {
+      /* private mode */
+    }
+  };
+  const sorted = useMemo(() => sortFolders(folders, sort.key, sort.dir, locale), [folders, sort.key, sort.dir, locale]);
+  const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : null);
+
+  const defs: Column<PhotoFolder>[] = [
+    {
+      id: "name",
+      label: t("table.name"),
+      width: "minmax(16rem,1fr)",
+      sort: "name",
+      required: true,
+      render: (f) => (
+        <span className="flex min-w-0 items-center gap-3">
+          <FolderThumb f={f} className="size-9 rounded-lg" />
+          <span className="truncate text-[14px] font-medium text-fg">{f.name}</span>
+        </span>
+      ),
+    },
+    { id: "folders", label: t("photos.subfolders"), width: "7.5rem", align: "right", sort: "folders", render: (f) => (f.folders ? formatNumber(f.folders, locale) : dash) },
+    { id: "count", label: t("photos.photosInFolder"), width: "7rem", align: "right", sort: "count", render: (f) => formatNumber(f.count, locale) },
+    { id: "period", label: t("photos.period"), width: "11rem", sort: "end", render: (f) => period(f) ?? dash },
+    { id: "newest", label: t("photos.newest"), width: "8.5rem", align: "right", sort: "end", defaultVisible: false, render: (f) => date(f.end) ?? dash },
+    { id: "path", label: t("photos.path"), width: "minmax(10rem,0.8fr)", defaultVisible: false, render: (f) => <span className="truncate">{f.path}</span> },
+  ];
+  const table = useTableColumns("photoFolders", defs);
+
+  if (mode === "grid")
+    return (
+      <div className={gridCols}>
+        {parentId === null && <NewFolderTile parentId={null} />}
+        {folders.map((f) => (
+          <FolderTile key={f.id} f={f} />
+        ))}
+        {parentId !== null && <NewFolderTile parentId={parentId} />}
+      </div>
+    );
+
+  return (
+    <div className="px-4 sm:px-0">
+      <Card className="overflow-hidden p-0">
+        {desktop ? (
+          <>
+            <TableHead table={table} sort={{ ...sort, onSort }} />
+            {sorted.map((f) => (
+              <div
+                key={f.id}
+                onClick={() => navigate(`/photos/folders/${f.id}`)}
+                style={{ gridTemplateColumns: table.template }}
+                className="grid h-12 cursor-pointer items-center border-b border-line pr-1 transition hover:bg-surface-2"
+              >
+                <div />
+                <TableCells table={table} row={f} />
+                <div />
+              </div>
+            ))}
+          </>
+        ) : (
+          <>
+            <MobileSortHead
+              options={[
+                { key: "name", label: t("files.sortName") },
+                { key: "count", label: t("photos.photosInFolder") },
+                { key: "end", label: t("table.date") },
+              ]}
+              sort={{ ...sort, onSort }}
+            />
+            <ul>
+              {sorted.map((f) => (
+                <li key={f.id} className="border-b border-line">
+                  <Link to={`/photos/folders/${f.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2">
+                    <FolderThumb f={f} className="size-12 rounded-xl" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15px] font-semibold">{f.name}</span>
+                      <span className="block truncate text-[12.5px] text-subtle">
+                        {[f.folders ? t("photos.folderCount", { n: formatNumber(f.folders, locale) }) : null, t("photos.items", { n: formatNumber(f.count, locale) }), period(f)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </span>
+                    </span>
+                    <ChevronRight className="size-4 shrink-0 text-subtle" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        <NewFolderTile parentId={parentId} row />
+      </Card>
+    </div>
+  );
+}
+
+function FolderThumb({ f, className }: { f: PhotoFolder; className?: string }) {
+  const blur = placeholderUrl(f.thumbhash);
+  return (
+    <span className={cn("relative shrink-0 overflow-hidden bg-surface-2 bg-cover bg-center", className)} style={blur ? { backgroundImage: `url(${blur})` } : undefined}>
+      {f.cover ? (
+        <img src={thumb(f.cover)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />
+      ) : (
+        <span className="flex size-full items-center justify-center text-subtle">
+          <Folder className="size-1/2" strokeWidth={1.6} />
+        </span>
+      )}
+      <span className="absolute right-0.5 bottom-0.5 flex size-4 items-center justify-center rounded-[5px] bg-black/55 text-white">
+        <Folder className="size-2.5" strokeWidth={2.5} />
+      </span>
+    </span>
   );
 }
 
@@ -91,12 +314,10 @@ export function FoldersRoot() {
   const list = root.data?.folders ?? [];
   return (
     <>
-      <div className={gridCols}>
-        <NewFolderTile parentId={null} />
-        {list.map((f) => (
-          <FolderTile key={f.id} f={f} />
-        ))}
+      <div className="mb-3 flex justify-end px-4 sm:px-0">
+        <ViewToggle />
       </div>
+      <FolderCollection folders={list} parentId={null} />
       {!list.length && (
         <div className="mt-5 px-4 sm:px-0">
           <Card className="px-6 py-10 text-center text-[14.5px] text-muted">{t("photos.noFolders")}</Card>
@@ -170,12 +391,14 @@ function FolderInner() {
           <GridSkeleton count={8} />
         ) : (
           <>
-            <div className={gridCols}>
-              {folder.data.folders.map((f) => (
-                <FolderTile key={f.id} f={f} />
-              ))}
-              <NewFolderTile parentId={id} />
+            <div className="mb-3 flex items-center justify-between gap-2 px-4 sm:px-0">
+              <h2 className="font-display text-[20px] font-extrabold tracking-tight">
+                {t("photos.subfolders")}
+                <span className="ml-2 text-[14px] font-semibold text-subtle">{formatNumber(folder.data.folders.length, locale)}</span>
+              </h2>
+              <ViewToggle />
             </div>
+            <FolderCollection folders={folder.data.folders} parentId={id} />
 
             <div className="mt-8 mb-3 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-0">
               <h2 className="font-display text-[20px] font-extrabold tracking-tight">
