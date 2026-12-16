@@ -14,8 +14,8 @@ function useGroups() {
     {
       key: "settings.account",
       items: [
-        { to: "profile", key: "settings.profile", icon: User, color: "#6d5efc" },
-        { to: "appearance", key: "settings.appearance", icon: Palette, color: "#e2559b" },
+        { to: "profile", key: "settings.profile", icon: User, color: "#7048e8" },
+        { to: "appearance", key: "settings.appearance", icon: Palette, color: "#0d9488" },
         { to: "connections", key: "settings.connections", icon: Plug, color: "#3b82f6" },
         { to: "drives", key: "drives.title", icon: HardDrive, color: "#0ea5e9" },
         { to: "sidebar", key: "sidebar.title", icon: PanelLeft, color: "#8b5cf6" },
