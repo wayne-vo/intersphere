@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpToLine, ChevronLeft, Clock, Folder, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, ChevronLeft, Clock, Search, Folder, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
 import { PhotoPanelButton, PhotoSelectionProvider, SelectButton, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -17,6 +17,7 @@ import { PhotoViewer } from "@/components/photos/PhotoViewer";
 import { VirtualTimeline, monthId, useScrollArea } from "@/components/photos/Timeline";
 import { PhotoFrame, usePhotoFrame } from "@/components/photos/Frame";
 import { usePref, usePrefs } from "@/lib/prefs";
+import { useIsDesktop } from "@/components/files/FileCollection";
 import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { FoldersRoot } from "./Folders";
@@ -61,6 +62,10 @@ function PhotosInner() {
   }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const { view } = usePhotoGrid();
+  // Phones with "newest at the bottom": the header shrinks to one line so the photos get the screen.
+  const compactLayout = useCompactTimeline();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const compact = compactLayout && tab === "timeline" && !q && !query && !searchOpen;
   const conns = useConnections();
   const paperless = !!conns.data?.find((c) => c.service === "paperless" && c.connected);
   // The info panel where single photos are shown: search, favourites and the day/all timeline.
@@ -70,6 +75,23 @@ function PhotosInner() {
     <PhotoSelectionProvider key={tab + q} inspector={inspector}>
     <PhotoDropZone className="-mx-4 sm:mx-0">
       <div className="px-4 sm:px-0">
+        {compact ? (
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h1 className="font-display text-[26px] leading-tight font-extrabold tracking-tight">{t("nav.photos")}</h1>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setSearchOpen(true)}
+                aria-label={t("photos.search")}
+                className="flex size-9 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:text-fg"
+              >
+                <Search className="size-4" />
+              </button>
+              <SelectButton />
+              <PhotoUploadButton iconOnly />
+            </div>
+          </div>
+        ) : (
+        <>
         <div className="mb-4 flex items-end justify-between gap-3 animate-fade-up">
           <div>
             <div className="mb-3 h-1 w-7 rounded-full" style={{ background: serviceColor.immich }} />
@@ -86,6 +108,7 @@ function PhotosInner() {
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            autoFocus={searchOpen}
             placeholder={t("photos.search")}
             className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-subtle"
             enterKeyHint="search"
@@ -95,9 +118,16 @@ function PhotosInner() {
               <X className="size-4 text-subtle" />
             </button>
           )}
+          {searchOpen && !query && (
+            <button onClick={() => setSearchOpen(false)} className="text-[14px] font-semibold text-accent">
+              {t("common.cancel")}
+            </button>
+          )}
         </label>
+        </>
+        )}
         {!q && (
-          <div className="no-scrollbar -mx-4 mb-4 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+          <div className="no-scrollbar -mx-4 mb-3 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
             {tabs.map(({ key, label, icon: Icon }) => (
               <button
                 key={key}
@@ -144,7 +174,7 @@ function PhotosInner() {
 }
 
 /** Picks photos/videos (the photo library on iPhone/iPad) and uploads them to Immich. */
-function PhotoUploadButton({ albumId }: { albumId?: string }) {
+function PhotoUploadButton({ albumId, iconOnly }: { albumId?: string; iconOnly?: boolean }) {
   const { t } = useT();
   const { uploadPhotos } = useUploads();
   const input = useRef<HTMLInputElement>(null);
@@ -161,9 +191,19 @@ function PhotoUploadButton({ albumId }: { albumId?: string }) {
           e.target.value = "";
         }}
       />
-      <Button size="sm" icon={<Upload className="size-4" />} onClick={() => input.current?.click()}>
-        {t("photos.upload")}
-      </Button>
+      {iconOnly ? (
+        <button
+          onClick={() => input.current?.click()}
+          aria-label={t("photos.upload")}
+          className="flex size-9 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:text-fg"
+        >
+          <Upload className="size-4" />
+        </button>
+      ) : (
+        <Button size="sm" icon={<Upload className="size-4" />} onClick={() => input.current?.click()}>
+          {t("photos.upload")}
+        </Button>
+      )}
     </>
   );
 }
@@ -228,11 +268,22 @@ function useNearViewport<T extends HTMLElement>(initial = false, margin = "800px
 /** Per user (synced across devices): newest photos at the bottom, opening at the end – like iCloud Photos. */
 export const NEWEST_LAST_PREF = "photos.newestLast";
 
+/**
+ * Phone + "newest at the bottom": compact header, and the view switch floats at the bottom of
+ * the photo frame (like iCloud Photos) – otherwise the fixed header takes half the screen.
+ */
+function useCompactTimeline() {
+  const desktop = useIsDesktop();
+  const [newestLast] = usePref(NEWEST_LAST_PREF, false);
+  return !desktop && newestLast;
+}
+
 function Timeline() {
   const { t } = useT();
   const buckets = useBuckets();
   const prefs = usePrefs();
   const [newestLast, setNewestLast] = usePref(NEWEST_LAST_PREF, false);
+  const floating = useCompactTimeline();
   const { view } = usePhotoGrid();
 
   if (buckets.isLoading || prefs.isLoading) return <GridSkeleton count={24} />;
@@ -261,17 +312,22 @@ function Timeline() {
     </div>
   );
   // Newest at the bottom: the photos get a scroll frame of their own (header stays put) that opens at the end.
-  return <TimelineBody key={String(newestLast)} buckets={buckets.data} reversed={newestLast} toolbar={toolbar} />;
+  return <TimelineBody key={String(newestLast)} buckets={buckets.data} reversed={newestLast} toolbar={toolbar} floating={floating} order={order} />;
 }
 
 function TimelineBody({
   buckets,
   reversed,
   toolbar,
+  floating,
+  order,
 }: {
   buckets: Bucket[];
   reversed: boolean;
   toolbar: (children: React.ReactNode) => React.ReactNode;
+  /** View switch floats at the bottom of the frame (phones). */
+  floating: boolean;
+  order: React.ReactNode;
 }) {
   const { t } = useT();
   const qc = useQueryClient();
@@ -297,7 +353,7 @@ function TimelineBody({
     if (!target && !reversed) window.scrollTo({ top: 0 });
   };
 
-  const switcher = toolbar(
+  const segmented = (
     <Segmented<TimelineView>
       className="min-w-0 flex-1 sm:flex-none"
       value={view}
@@ -308,8 +364,16 @@ function TimelineBody({
         { value: "days", label: t("photos.view.days") },
         { value: "all", label: t("photos.view.all") },
       ]}
-    />,
+    />
   );
+  const switcher = floating ? null : toolbar(segmented);
+  // Solid (no blur): a bar over the photos, like the switch at the bottom of iCloud Photos.
+  const footer = floating ? (
+    <div className="flex items-center gap-2 rounded-2xl border border-line bg-surface p-1.5 shadow-float">
+      {segmented}
+      {order}
+    </div>
+  ) : undefined;
   const body = (
     <>
       {view === "years" ? (
@@ -330,7 +394,7 @@ function TimelineBody({
       {switcher}
       {reversed ? (
         // A tapped year/month is scrolled to – then the frame must not cling to its end.
-        <PhotoFrame key={view} stickBottom={!jump}>
+        <PhotoFrame key={view} stickBottom={!jump} footer={footer}>
           {body}
         </PhotoFrame>
       ) : (

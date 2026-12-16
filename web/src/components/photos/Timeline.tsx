@@ -445,7 +445,7 @@ function Scrubber({ months, total, timeline }: { months: MonthBox[]; total: numb
       className={[
         "pointer-events-none right-0 z-20 w-11 select-none transition-opacity duration-300",
         area.frame
-          ? "absolute top-10 bottom-3"
+          ? `absolute top-10 ${area.frame.footer ? "bottom-16" : "bottom-3"}`
           : "fixed top-[calc(env(safe-area-inset-top)+3.5rem)] bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] md:top-8 md:bottom-8",
         shown ? "opacity-100" : "opacity-0",
       ].join(" ")}

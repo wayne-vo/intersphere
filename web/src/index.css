@@ -334,3 +334,9 @@ body::before {
 .photo-frame-page main > div {
   padding-bottom: 0 !important;
 }
+/* Phones: less space above the compact photo header. */
+@media (max-width: 46.24rem) {
+  .photo-frame-page main > div {
+    padding-top: 0.75rem !important;
+  }
+}
