@@ -327,7 +327,7 @@ async function searchMetadata(ctx: Ctx, filter: Record<string, unknown>, page: n
   return callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
     method: "POST",
     headers: { ...headers(ctx.creds), "content-type": "application/json" },
-    body: JSON.stringify({ ...filter, page, size, order: "desc", withExif: true, visibility: "timeline" }),
+    body: JSON.stringify({ page, size, order: "desc", withExif: true, visibility: "timeline", ...filter }),
   });
 }
 
@@ -559,17 +559,30 @@ export async function tagAssetsAll(ctx: Ctx, tagId: string, limit = 5000): Promi
   }
 }
 
-/** Number of photos of a tag including sub-tags, and the newest one as cover. */
-export async function tagSummary(ctx: Ctx, tagId: string): Promise<{ count: number; cover: string | null; thumbhash: string | null }> {
-  const first = await searchMetadata(ctx, { tagIds: [tagId] }, 1, 1);
+/** Number of photos of a tag including sub-tags, the newest one as cover, and the period they span. */
+export async function tagSummary(
+  ctx: Ctx,
+  tagId: string,
+): Promise<{ count: number; cover: string | null; thumbhash: string | null; start: string | null; end: string | null }> {
+  const [first, last, stats] = await Promise.all([
+    searchMetadata(ctx, { tagIds: [tagId] }, 1, 1),
+    searchMetadata(ctx, { tagIds: [tagId], order: "asc" }, 1, 1).catch(() => null),
+    callJson<{ total: number }>(S, ctx.target, "/api/search/statistics", {
+      method: "POST",
+      headers: json(ctx),
+      body: JSON.stringify({ tagIds: [tagId], visibility: "timeline" }),
+    }).catch(() => null),
+  ]);
   const top = first.assets?.items?.[0];
-  if (!top) return { count: 0, cover: null, thumbhash: null };
-  const stats = await callJson<{ total: number }>(S, ctx.target, "/api/search/statistics", {
-    method: "POST",
-    headers: json(ctx),
-    body: JSON.stringify({ tagIds: [tagId], visibility: "timeline" }),
-  }).catch(() => null);
-  return { count: stats?.total ?? 0, cover: top.id, thumbhash: top.thumbhash ?? null };
+  if (!top) return { count: 0, cover: null, thumbhash: null, start: null, end: null };
+  const oldest = last?.assets?.items?.[0];
+  return {
+    count: stats?.total ?? 0,
+    cover: top.id,
+    thumbhash: top.thumbhash ?? null,
+    end: toAsset(top).createdAt || null,
+    start: oldest ? toAsset(oldest).createdAt || null : null,
+  };
 }
 
 export async function createTag(ctx: Ctx, name: string, parentId: string | null): Promise<Tag> {

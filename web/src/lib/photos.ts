@@ -257,6 +257,9 @@ export interface PhotoFolder {
   count: number;
   cover: string | null;
   thumbhash: string | null;
+  /** Oldest and newest photo (local time), including sub-folders. */
+  start: string | null;
+  end: string | null;
 }
 
 export interface FolderNode {
