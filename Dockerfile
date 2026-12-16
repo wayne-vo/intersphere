@@ -1,7 +1,8 @@
-# syntax=docker/dockerfile:1
+# Base image as an argument: CI pulls it from Google's Docker Hub mirror (Docker Hub pulls failed on the runners).
+ARG NODE_IMAGE=node:24-alpine
 
 # ---- Build ---------------------------------------------------------------------
-FROM node:24-alpine AS build
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
@@ -11,7 +12,7 @@ COPY . .
 RUN npm run build
 
 # ---- Runtime -------------------------------------------------------------------
-FROM node:24-alpine
+FROM ${NODE_IMAGE}
 ARG INTERSPHERE_VERSION=dev
 ENV NODE_ENV=production \
     NODE_OPTIONS=--disable-warning=ExperimentalWarning \
