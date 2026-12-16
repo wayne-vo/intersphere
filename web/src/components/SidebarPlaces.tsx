@@ -69,6 +69,7 @@ function SectionTitle({ children, action }: { children: ReactNode; action?: Reac
 
 function ShortcutIcon({ s, drives, areaColor }: { s: Shortcut; drives: Drive[]; areaColor?: string }) {
   if (s.kind === "area") return <LayoutGrid className="size-[18px] shrink-0" style={{ color: areaColor }} strokeWidth={2.1} />;
+  if (s.kind === "photoFolder") return <Folder className="size-[18px] shrink-0 text-[var(--svc-immich)]" strokeWidth={2.1} />;
   if (s.kind === "album") return <Images className="size-[18px] shrink-0" strokeWidth={2.1} />;
   if (s.kind === "person")
     return (

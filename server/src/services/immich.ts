@@ -528,3 +528,82 @@ export async function memories(ctx: Ctx): Promise<Memory[]> {
   }
 }
 
+
+// ---- Folders (Immich tags) ------------------------------------------------------------
+// Immich has no folders. Intersphere shows the tag tree as folders: a tag "Urlaub/2019/Rom"
+// is the folder Rom inside 2019 inside Urlaub. Immich's search by tag also returns the
+// photos of all sub-tags, so the photos "directly in a folder" are its own minus those of
+// its children.
+
+export interface Tag {
+  id: string;
+  name: string;
+  /** Full path, e.g. "Urlaub/2019/Rom". */
+  value: string;
+  parentId: string | null;
+}
+
+export async function tags(ctx: Ctx): Promise<Tag[]> {
+  const res = await callJson<{ id: string; name: string; value: string; parentId?: string | null }[]>(S, ctx.target, "/api/tags", { headers: headers(ctx.creds) });
+  return res.map((t) => ({ id: t.id, name: t.name, value: t.value, parentId: t.parentId ?? null }));
+}
+
+/** Every photo of a tag including its sub-tags, newest first (at most `limit`). */
+export async function tagAssetsAll(ctx: Ctx, tagId: string, limit = 5000): Promise<{ assets: Asset[]; truncated: boolean }> {
+  const out: Asset[] = [];
+  for (let page = 1; ; page++) {
+    const res = await searchMetadata(ctx, { tagIds: [tagId] }, page, 1000);
+    out.push(...(res.assets?.items ?? []).map(toAsset));
+    if (!res.assets?.nextPage) return { assets: out, truncated: false };
+    if (out.length >= limit) return { assets: out.slice(0, limit), truncated: true };
+  }
+}
+
+/** Number of photos of a tag including sub-tags, and the newest one as cover. */
+export async function tagSummary(ctx: Ctx, tagId: string): Promise<{ count: number; cover: string | null; thumbhash: string | null }> {
+  const first = await searchMetadata(ctx, { tagIds: [tagId] }, 1, 1);
+  const top = first.assets?.items?.[0];
+  if (!top) return { count: 0, cover: null, thumbhash: null };
+  const stats = await callJson<{ total: number }>(S, ctx.target, "/api/search/statistics", {
+    method: "POST",
+    headers: json(ctx),
+    body: JSON.stringify({ tagIds: [tagId], visibility: "timeline" }),
+  }).catch(() => null);
+  return { count: stats?.total ?? 0, cover: top.id, thumbhash: top.thumbhash ?? null };
+}
+
+export async function createTag(ctx: Ctx, name: string, parentId: string | null): Promise<Tag> {
+  const res = await call(S, ctx.target, "/api/tags", {
+    method: "POST",
+    headers: json(ctx),
+    body: JSON.stringify({ name, ...(parentId ? { parentId } : {}) }),
+    raw: true,
+  });
+  if (res.status === 400 || res.status === 409) {
+    const text = await res.text().catch(() => "");
+    if (/exist|duplicate|unique/i.test(text)) throw new ServiceError("conflict", S, "folder_exists", 409);
+    throw new ServiceError("bad_response", S, text.slice(0, 200), res.status);
+  }
+  if (res.status === 401) throw new ServiceError("unauthorized", S, undefined, 401);
+  if (res.status === 403) throw new ServiceError("forbidden", S, undefined, 403);
+  if (res.status >= 400) throw new ServiceError("bad_response", S, `HTTP ${res.status}`, res.status);
+  const t = (await res.json()) as { id: string; name: string; value: string; parentId?: string | null };
+  return { id: t.id, name: t.name, value: t.value, parentId: t.parentId ?? null };
+}
+
+/** Deletes a tag and its sub-tags; the photos stay. */
+export async function deleteTag(ctx: Ctx, id: string) {
+  await call(S, ctx.target, `/api/tags/${encodeURIComponent(id)}`, { method: "DELETE", headers: headers(ctx.creds) });
+}
+
+export async function tagAssets(ctx: Ctx, tagId: string, ids: string[]) {
+  for (let i = 0; i < ids.length; i += 1000) {
+    await call(S, ctx.target, `/api/tags/${encodeURIComponent(tagId)}/assets`, { method: "PUT", headers: json(ctx), body: JSON.stringify({ ids: ids.slice(i, i + 1000) }) });
+  }
+}
+
+export async function untagAssets(ctx: Ctx, tagId: string, ids: string[]) {
+  for (let i = 0; i < ids.length; i += 1000) {
+    await call(S, ctx.target, `/api/tags/${encodeURIComponent(tagId)}/assets`, { method: "DELETE", headers: json(ctx), body: JSON.stringify({ ids: ids.slice(i, i + 1000) }) });
+  }
+}

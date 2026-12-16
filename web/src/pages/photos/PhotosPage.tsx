@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Clock, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
+import { ChevronLeft, Clock, Folder, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
 import { PhotoPanelButton, PhotoSelectionProvider, SelectButton, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -17,11 +17,13 @@ import { PhotoViewer } from "@/components/photos/PhotoViewer";
 import { VirtualTimeline, monthId } from "@/components/photos/Timeline";
 import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
+import { FoldersRoot } from "./Folders";
 
-type Tab = "timeline" | "albums" | "people" | "favorites";
+type Tab = "timeline" | "albums" | "folders" | "people" | "favorites";
 const tabs: { key: Tab; label: MessageKey; icon: typeof Clock }[] = [
   { key: "timeline", label: "photos.timeline", icon: Clock },
   { key: "albums", label: "photos.albums", icon: Images },
+  { key: "folders", label: "photos.folders", icon: Folder },
   { key: "people", label: "photos.people", icon: UserRound },
   { key: "favorites", label: "photos.favorites", icon: Heart },
 ];
@@ -73,7 +75,7 @@ function PhotosInner() {
           </div>
           <div className="flex gap-2">
             <PhotoPanelButton />
-            {tab !== "albums" && tab !== "people" && <SelectButton />}
+            {tab !== "albums" && tab !== "people" && tab !== "folders" && <SelectButton />}
             <PhotoUploadButton />
           </div>
         </div>
@@ -126,6 +128,8 @@ function PhotosInner() {
           <Timeline />
         ) : tab === "albums" ? (
           <Albums />
+        ) : tab === "folders" ? (
+          <FoldersRoot />
         ) : tab === "people" ? (
           <People />
         ) : (

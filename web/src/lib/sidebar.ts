@@ -5,7 +5,7 @@ import { usePref } from "./prefs";
 /** A pinned place in the sidebar, like the favourites in the macOS Finder. */
 export interface Shortcut {
   id: string;
-  kind: "folder" | "area" | "album" | "person";
+  kind: "folder" | "area" | "album" | "person" | "photoFolder";
   /** Folder path, or the id of the area/album/person. */
   target: string;
   /** Folders on an external drive. */
@@ -27,6 +27,8 @@ export function shortcutRoute(s: Pick<Shortcut, "kind" | "target" | "drive">) {
       return `/photos/albums/${s.target}`;
     case "person":
       return `/photos/people/${s.target}`;
+    case "photoFolder":
+      return `/photos/folders/${s.target}`;
   }
 }
 
