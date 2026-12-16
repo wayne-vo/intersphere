@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { formatNumber } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { useBucket, type Asset } from "@/lib/photos";
 import { holdFastScroll, useFastScroll } from "@/lib/scrollSpeed";
 import { Tile, useTileLook } from "./PhotoGrid";
+import { usePhotoFrame } from "./Frame";
 
 /**
  * Photo timeline ("Tage" and "Alle") that stays smooth with tens of thousands of pictures:
@@ -13,6 +15,9 @@ import { Tile, useTileLook } from "./PhotoGrid";
  * - when a month changes height (loaded, pinch-zoomed), the photo at the top stays put;
  * - month lists and thumbnails are held back while flinging (lib/scrollSpeed.ts);
  * - a scrubber on the right jumps through the years.
+ *
+ * It scrolls with the page, or inside a PhotoFrame (newest at the bottom, like iCloud Photos:
+ * `reversed` lists months and photos oldest first and starts at the end).
  */
 
 const MONTH_GAP = 24;
@@ -26,6 +31,26 @@ type Range = { from: number; to: number };
 type Geometry = { cols: number; gap: number; tile: number; rowH: number; headerH: number };
 
 export const monthId = (bucket: string) => `m-${bucket.slice(0, 7)}`;
+
+/**
+ * The area the timeline scrolls in: the window, or the surrounding PhotoFrame.
+ * `rel(el)` = how far the top of `el` has scrolled above the top of that area.
+ */
+export function useScrollArea() {
+  const frame = usePhotoFrame();
+  return useMemo(() => {
+    const scroller = frame?.scroller ?? null;
+    const viewTop = () => (scroller ? scroller.getBoundingClientRect().top : 0);
+    const height = () => (scroller ? scroller.clientHeight : window.innerHeight);
+    const rel = (el: Element) => viewTop() - el.getBoundingClientRect().top;
+    const scrollBy = (dy: number) =>
+      scroller ? (scroller.scrollTop += dy) : window.scrollBy({ top: dy, behavior: "instant" as ScrollBehavior });
+    /** Scroll so that `el` has scrolled `to` px above the top of the area. */
+    const scrollToRel = (el: Element, to: number) => scrollBy(to - rel(el));
+    const target: HTMLElement | Window = scroller ?? window;
+    return { frame, scroller, height, rel, scrollBy, scrollToRel, target };
+  }, [frame]);
+}
 
 /** Assets grouped by calendar day (createdAt is local wall time expressed in UTC, like Immich). */
 export function groupByDay(assets: Asset[]) {
@@ -50,8 +75,22 @@ function bodyHeight(count: number, days: number[] | undefined, byDay: boolean, p
   return n * (DAY_H + DAY_GAP) - DAY_GAP + rows * g.rowH - g.gap;
 }
 
-export function VirtualTimeline({ buckets, byDay, onOpen }: { buckets: Bucket[]; byDay: boolean; onOpen: (bucket: string, index: number) => void }) {
+export function VirtualTimeline({
+  buckets,
+  byDay,
+  reversed = false,
+  onOpen,
+}: {
+  /** Newest month first, as Immich returns them. */
+  buckets: Bucket[];
+  byDay: boolean;
+  /** Oldest first, newest at the bottom. */
+  reversed?: boolean;
+  onOpen: (bucket: string, index: number) => void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  const area = useScrollArea();
+  const ordered = useMemo(() => (reversed ? [...buckets].reverse() : buckets), [buckets, reversed]);
   const look = useTileLook();
   const [width, setWidth] = useState(0);
   const [headerH, setHeaderH] = useState(48);
@@ -76,42 +115,45 @@ export function VirtualTimeline({ buckets, byDay, onOpen }: { buckets: Bucket[];
     const known = Object.values(days);
     const perDay = known.length ? Math.max(1, known.flat().reduce((a, b) => a + b, 0) / known.flat().length) : 8;
     let top = 0;
-    const months: MonthBox[] = buckets.map((b, index) => {
+    const months: MonthBox[] = ordered.map((b, index) => {
       const height = geo.headerH + bodyHeight(b.count, days[b.bucket], byDay, perDay, geo);
       const box = { ...b, index, top, height };
       top += height + MONTH_GAP;
       return box;
     });
     return { months, total: Math.max(0, top - MONTH_GAP) };
-  }, [buckets, days, byDay, geo]);
+  }, [ordered, days, byDay, geo]);
 
   // Keep the photo at the top of the screen in place when heights change above it
   // (a month got loaded, tiles were pinch-zoomed, the window was resized).
   const anchor = useRef<{ bucket: string; frac: number } | null>(null);
   const monthsRef = useRef(months);
   monthsRef.current = months;
+  // Newest at the bottom: while held at the end, stay at the end instead.
   useLayoutEffect(() => {
     const el = ref.current;
+    if (area.frame?.stuck()) return area.frame.toBottom();
     const a = anchor.current;
     if (!el || !a) return;
     const m = months.find((x) => x.bucket === a.bucket);
     if (!m) return;
-    const rel = -el.getBoundingClientRect().top;
+    const rel = area.rel(el);
     if (rel <= 0) return;
     const want = m.top + a.frac * m.height;
-    if (Math.abs(want - rel) > 1) window.scrollBy({ top: want - rel, behavior: "instant" as ScrollBehavior });
-  }, [months]);
+    if (Math.abs(want - rel) > 1) area.scrollBy(want - rel);
+  }, [months, area]);
 
   // Which part of the timeline is on screen (plus a margin), rounded so that small
   // scroll steps do not re-render anything.
-  useEffect(() => {
+  // Layout effect: when the frame starts at the end, the rows there exist before the first paint.
+  useLayoutEffect(() => {
     let frame = 0;
     const update = () => {
       frame = 0;
       const el = ref.current;
       if (!el) return;
-      const vh = window.innerHeight;
-      const rel = -el.getBoundingClientRect().top;
+      const vh = area.height();
+      const rel = area.rel(el);
       const list = monthsRef.current;
       const m = rel > 0 ? list.find((x) => rel < x.top + x.height + MONTH_GAP) : undefined;
       anchor.current = m ? { bucket: m.bucket, frac: Math.max(0, (rel - m.top) / m.height) } : null;
@@ -124,14 +166,14 @@ export function VirtualTimeline({ buckets, byDay, onOpen }: { buckets: Bucket[];
       if (!frame) frame = requestAnimationFrame(update);
     };
     update();
-    window.addEventListener("scroll", onScroll, { passive: true });
+    area.target.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll);
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      area.target.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [total]);
+  }, [total, area]);
 
   const measureHeader = useCallback((el: HTMLElement | null) => {
     if (el && el.offsetHeight) setHeaderH((h) => (Math.abs(h - el.offsetHeight) > 0.5 ? el.offsetHeight : h));
@@ -152,6 +194,10 @@ export function VirtualTimeline({ buckets, byDay, onOpen }: { buckets: Bucket[];
               geo={geo}
               look={look}
               byDay={byDay}
+              reversed={reversed}
+              framed={!!area.frame}
+              newest={reversed ? m.index >= months.length - 2 : m.index < 2}
+              lead={reversed ? m.index === months.length - 1 : m.index === 0}
               headerRef={m.index === 0 ? measureHeader : undefined}
               onDays={onDays}
               onOpen={onOpen}
@@ -173,6 +219,10 @@ function Month({
   geo,
   look,
   byDay,
+  reversed,
+  framed,
+  newest,
+  lead,
   headerRef,
   onDays,
   onOpen,
@@ -182,6 +232,12 @@ function Month({
   geo: Geometry;
   look: Look;
   byDay: boolean;
+  reversed: boolean;
+  framed: boolean;
+  /** One of the two newest months: loaded right away. */
+  newest: boolean;
+  /** The newest month: its photos on screen at the start load first. */
+  lead: boolean;
   headerRef?: (el: HTMLElement | null) => void;
   onDays: (bucket: string, sizes: number[]) => void;
   onOpen: (bucket: string, index: number) => void;
@@ -199,9 +255,10 @@ function Month({
     const h = window.setTimeout(() => setLingered(true), 220);
     return () => window.clearTimeout(h);
   }, [onScreen, lingered]);
-  const q = useBucket(box.bucket, box.index < 2 || lingered || (near && !fast));
+  const q = useBucket(box.bucket, newest || lingered || (near && !fast));
+  const list = useMemo(() => (reversed && q.data ? [...q.data].reverse() : q.data), [reversed, q.data]);
 
-  const groups = useMemo(() => (byDay && q.data ? groupByDay(q.data) : null), [byDay, q.data]);
+  const groups = useMemo(() => (byDay && list ? groupByDay(list) : null), [byDay, list]);
   useEffect(() => {
     if (groups) onDays(box.bucket, groups.map((g) => g.items.length));
   }, [groups, box.bucket, onDays]);
@@ -243,7 +300,7 @@ function Month({
     <section id={monthId(box.bucket)} className="absolute inset-x-0 scroll-mt-2" style={{ top: box.top, height: box.height }}>
       <div
         ref={headerRef}
-        className="sticky top-0 z-10 flex items-baseline justify-between bg-gradient-to-b from-bg via-bg/90 to-transparent px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 sm:px-1"
+        className={`sticky top-0 z-10 flex items-baseline justify-between bg-gradient-to-b from-bg via-bg/90 to-transparent px-4 pb-2 sm:px-1 ${framed ? "pt-2" : "pt-[max(0.5rem,env(safe-area-inset-top))]"}`}
       >
         <h2 className="font-display text-[19px] font-bold tracking-tight">{label}</h2>
         <span className="text-[12.5px] text-subtle">{t("photos.items", { n: formatNumber(box.count, locale) })}</span>
@@ -257,7 +314,7 @@ function Month({
         </div>
       ))}
       {rows.map((r) => {
-        const assets = q.data?.slice(r.start, r.start + r.n);
+        const assets = list?.slice(r.start, r.start + r.n);
         return (
           <div
             key={r.key}
@@ -270,7 +327,7 @@ function Month({
                     key={a.id}
                     asset={a}
                     defer
-                    eager={box.index === 0 && r.start + i < 30}
+                    eager={lead && (reversed ? box.count - (r.start + i) <= 30 : r.start + i < 30)}
                     square={look.square}
                     size={look.size}
                     rounded={look.rounded}
@@ -289,34 +346,34 @@ function Month({
 
 function Scrubber({ months, total, timeline }: { months: MonthBox[]; total: number; timeline: RefObject<HTMLDivElement | null> }) {
   const { t, locale } = useT();
+  const area = useScrollArea();
   const track = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [pos, setPos] = useState(0); // 0..1
   const [trackH, setTrackH] = useState(0);
   const hide = useRef<number | undefined>(undefined);
-  const worthIt = total > window.innerHeight * 4;
+  const worthIt = total > area.height() * 4;
 
-  const span = () => Math.max(1, total - window.innerHeight * 0.6);
-  const docTop = () => (timeline.current ? timeline.current.getBoundingClientRect().top + window.scrollY : 0);
+  const span = () => Math.max(1, total - area.height() * 0.6);
 
   useEffect(() => {
     if (!worthIt) return;
     const onScroll = () => {
       const el = timeline.current;
       if (!el) return;
-      const rel = -el.getBoundingClientRect().top;
+      const rel = area.rel(el);
       setPos(Math.min(1, Math.max(0, rel / span())));
       setActive(rel > 0);
       window.clearTimeout(hide.current);
       hide.current = window.setTimeout(() => setActive(false), 1600);
     };
-    window.addEventListener("scroll", onScroll, { passive: true });
+    area.target.addEventListener("scroll", onScroll, { passive: true });
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      area.target.removeEventListener("scroll", onScroll);
       window.clearTimeout(hide.current);
     };
-  }, [worthIt, total]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [worthIt, total, area]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {
     const el = track.current;
@@ -333,7 +390,7 @@ function Scrubber({ months, total, timeline }: { months: MonthBox[]; total: numb
     const r = el.getBoundingClientRect();
     const f = Math.min(1, Math.max(0, (clientY - r.top) / r.height));
     setPos(f);
-    window.scrollTo({ top: docTop() + f * span(), behavior: "instant" as ScrollBehavior });
+    if (timeline.current) area.scrollToRel(timeline.current, f * span());
   };
 
   const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -379,13 +436,15 @@ function Scrubber({ months, total, timeline }: { months: MonthBox[]; total: numb
   const label = current ? new Date(current.bucket).toLocaleDateString(locale, { month: "short", year: "numeric", timeZone: "UTC" }) : "";
   const shown = active || dragging;
 
-  return (
+  const strip = (
     // The strip lets touches through to the photos; only the handle can be grabbed.
     <div
       ref={track}
       className={[
-        "pointer-events-none fixed right-0 z-20 w-11 select-none transition-opacity duration-300",
-        "top-[calc(env(safe-area-inset-top)+3.5rem)] bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] md:top-8 md:bottom-8",
+        "pointer-events-none right-0 z-20 w-11 select-none transition-opacity duration-300",
+        area.frame
+          ? "absolute top-10 bottom-3"
+          : "fixed top-[calc(env(safe-area-inset-top)+3.5rem)] bottom-[calc(env(safe-area-inset-bottom)+5.5rem)] md:top-8 md:bottom-8",
         shown ? "opacity-100" : "opacity-0",
       ].join(" ")}
     >
@@ -424,4 +483,6 @@ function Scrubber({ months, total, timeline }: { months: MonthBox[]; total: numb
       </div>
     </div>
   );
+  // In a frame the strip sits on the frame's non-scrolling layer.
+  return area.frame?.overlay ? createPortal(strip, area.frame.overlay) : strip;
 }

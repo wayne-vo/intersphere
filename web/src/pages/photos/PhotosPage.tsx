@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, Clock, Folder, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, ChevronLeft, Clock, Folder, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
 import { PhotoPanelButton, PhotoSelectionProvider, SelectButton, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -14,7 +14,9 @@ import { serviceColor } from "@/components/ServiceIcon";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
-import { VirtualTimeline, monthId } from "@/components/photos/Timeline";
+import { VirtualTimeline, monthId, useScrollArea } from "@/components/photos/Timeline";
+import { PhotoFrame, usePhotoFrame } from "@/components/photos/Frame";
+import { usePref, usePrefs } from "@/lib/prefs";
 import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { FoldersRoot } from "./Folders";
@@ -208,55 +210,82 @@ function PhotoDropZone({ children, className, albumId }: { children: React.React
 type Bucket = { bucket: string; count: number };
 const yearId = (year: string) => `y-${year}`;
 
-/** Becomes true once the element is near the viewport (and stays true). */
+/** Becomes true once the element is near the visible area – the window or the photo frame – and stays true. */
 function useNearViewport<T extends HTMLElement>(initial = false, margin = "800px") {
   const ref = useRef<T>(null);
+  const root = usePhotoFrame()?.scroller ?? null;
   const [near, setNear] = useState(initial);
   useEffect(() => {
     const el = ref.current;
     if (!el || near) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && setNear(true), { rootMargin: `${margin} 0px` });
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && setNear(true), { root, rootMargin: `${margin} 0px` });
     io.observe(el);
     return () => io.disconnect();
-  }, [near, margin]);
+  }, [near, margin, root]);
   return [ref, near] as const;
 }
+
+/** Per user (synced across devices): newest photos at the bottom, opening at the end – like iCloud Photos. */
+export const NEWEST_LAST_PREF = "photos.newestLast";
 
 function Timeline() {
   const { t } = useT();
   const buckets = useBuckets();
+  const prefs = usePrefs();
+  const [newestLast, setNewestLast] = usePref(NEWEST_LAST_PREF, false);
+  const { view } = usePhotoGrid();
+
+  if (buckets.isLoading || prefs.isLoading) return <GridSkeleton count={24} />;
+  if (buckets.isError) return <Notice tone="danger">{errorMessage(t, buckets.error)}</Notice>;
+  if (!buckets.data?.length) return <Empty text={t("photos.empty")} />;
+
+  const order = (
+    <button
+      onClick={() => setNewestLast(!newestLast)}
+      title={newestLast ? t("photos.order.newestLast") : t("photos.order.newestFirst")}
+      aria-label={newestLast ? t("photos.order.newestLast") : t("photos.order.newestFirst")}
+      className="flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-[13px] font-semibold text-muted transition hover:text-fg"
+    >
+      {newestLast ? <ArrowDownToLine className="size-4" /> : <ArrowUpToLine className="size-4" />}
+      <span className="hidden lg:inline">{newestLast ? t("photos.order.newestLast") : t("photos.order.newestFirst")}</span>
+    </button>
+  );
+  const toolbar = (children: React.ReactNode) => (
+    <div className="mb-4 flex flex-wrap items-center gap-2 px-4 sm:px-0">
+      {/* View switch and order share the first row on phones; the size control wraps below. */}
+      <div className="flex w-full gap-2 sm:w-auto">
+        {children}
+        {order}
+      </div>
+      {(view === "days" || view === "all") && <GridSizeControl className="ml-auto" />}
+    </div>
+  );
+  // Newest at the bottom: the photos get a scroll frame of their own (header stays put) that opens at the end.
+  return <TimelineBody key={String(newestLast)} buckets={buckets.data} reversed={newestLast} toolbar={toolbar} />;
+}
+
+function TimelineBody({
+  buckets,
+  reversed,
+  toolbar,
+}: {
+  buckets: Bucket[];
+  reversed: boolean;
+  toolbar: (children: React.ReactNode) => React.ReactNode;
+}) {
+  const { t } = useT();
   const qc = useQueryClient();
   const { view } = usePhotoGrid();
   const [viewer, setViewer] = useState<{ list: Asset[]; index: number } | null>(null);
   const [jump, setJump] = useState<string | null>(null);
 
-  // After switching views (year → months, month → days) bring what was tapped into view.
-  // If it is visible from the top of the page anyway (the newest year/month), stay at the top
-  // so the title, search and tabs remain on screen; only targets further down are scrolled to.
-  useEffect(() => {
-    if (!jump) return;
-    const go = () => {
-      const el = document.getElementById(jump);
-      if (!el) return;
-      const top = el.getBoundingClientRect().top + window.scrollY;
-      window.scrollTo({ top: top < window.innerHeight * 0.7 ? 0 : top - 12 });
-    };
-    const h1 = window.setTimeout(go, 30);
-    // Months above load and change height: scroll once more.
-    const h2 = window.setTimeout(go, 700);
-    return () => (window.clearTimeout(h1), window.clearTimeout(h2));
-  }, [jump, view]);
-
-  if (buckets.isLoading) return <GridSkeleton count={24} />;
-  if (buckets.isError) return <Notice tone="danger">{errorMessage(t, buckets.error)}</Notice>;
-  if (!buckets.data?.length) return <Empty text={t("photos.empty")} />;
-
-  /** Swipe across all months that are already loaded. */
+  /** Swipe across all months that are already loaded, in the order they are shown. */
   const open = (bucket: string, index: number) => {
     const all: Asset[] = [];
     let offset = 0;
-    for (const b of buckets.data!) {
-      const list = qc.getQueryData<Asset[]>(bucketKey(b.bucket)) ?? [];
+    for (const b of reversed ? [...buckets].reverse() : buckets) {
+      const raw = qc.getQueryData<Asset[]>(bucketKey(b.bucket)) ?? [];
+      const list = reversed ? [...raw].reverse() : raw;
       if (b.bucket === bucket) offset = all.length;
       all.push(...list);
     }
@@ -265,40 +294,82 @@ function Timeline() {
   const show = (v: TimelineView, target: string | null = null) => {
     setPhotoGrid({ view: v });
     setJump(target);
-    if (!target) window.scrollTo({ top: 0 });
+    if (!target && !reversed) window.scrollTo({ top: 0 });
   };
+
+  const switcher = toolbar(
+    <Segmented<TimelineView>
+      className="min-w-0 flex-1 sm:flex-none"
+      value={view}
+      onChange={(v) => show(v)}
+      options={[
+        { value: "years", label: t("photos.view.years") },
+        { value: "months", label: t("photos.view.months") },
+        { value: "days", label: t("photos.view.days") },
+        { value: "all", label: t("photos.view.all") },
+      ]}
+    />,
+  );
+  const body = (
+    <>
+      {view === "years" ? (
+        <YearsView buckets={buckets} reversed={reversed} onPick={(y) => show("months", yearId(y))} />
+      ) : view === "months" ? (
+        <MonthsView buckets={buckets} reversed={reversed} onPick={(b) => show("days", monthId(b))} />
+      ) : (
+        <GridZoom>
+          <VirtualTimeline buckets={buckets} byDay={view === "days"} reversed={reversed} onOpen={open} />
+        </GridZoom>
+      )}
+      <JumpTo target={jump} view={view} />
+    </>
+  );
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-center gap-2 px-4 sm:px-0">
-        <Segmented<TimelineView>
-          className="flex-1 sm:flex-none"
-          value={view}
-          onChange={(v) => show(v)}
-          options={[
-            { value: "years", label: t("photos.view.years") },
-            { value: "months", label: t("photos.view.months") },
-            { value: "days", label: t("photos.view.days") },
-            { value: "all", label: t("photos.view.all") },
-          ]}
-        />
-        {(view === "days" || view === "all") && <GridSizeControl className="ml-auto" />}
-      </div>
-      {view === "years" ? (
-        <YearsView buckets={buckets.data} onPick={(y) => show("months", yearId(y))} />
-      ) : view === "months" ? (
-        <MonthsView buckets={buckets.data} onPick={(b) => show("days", monthId(b))} />
+      {switcher}
+      {reversed ? (
+        // A tapped year/month is scrolled to – then the frame must not cling to its end.
+        <PhotoFrame key={view} stickBottom={!jump}>
+          {body}
+        </PhotoFrame>
       ) : (
-        <GridZoom>
-          <VirtualTimeline buckets={buckets.data} byDay={view === "days"} onOpen={open} />
-        </GridZoom>
+        body
       )}
       {viewer && <PhotoViewer assets={viewer.list} index={viewer.index} onIndex={(index) => setViewer({ ...viewer, index })} onClose={() => setViewer(null)} />}
     </div>
   );
 }
 
-function YearsView({ buckets, onPick }: { buckets: Bucket[]; onPick: (year: string) => void }) {
+/**
+ * After switching views (year → months, month → days) bring what was tapped into view.
+ * Page scrolling: if it is visible from the top of the page anyway (the newest year/month), stay
+ * at the top so the title, search and tabs remain on screen; only targets further down are
+ * scrolled to. In the photo frame the header stays anyway: the target goes to the top of the frame.
+ */
+function JumpTo({ target, view }: { target: string | null; view: TimelineView }) {
+  const area = useScrollArea();
+  useEffect(() => {
+    if (!target) return;
+    const go = () => {
+      const el = document.getElementById(target);
+      if (!el) return;
+      if (area.scroller) {
+        area.scrollToRel(el, 0);
+        return;
+      }
+      const top = el.getBoundingClientRect().top + window.scrollY;
+      window.scrollTo({ top: top < window.innerHeight * 0.7 ? 0 : top - 12 });
+    };
+    const h1 = window.setTimeout(go, 30);
+    // Months above load and change height: scroll once more.
+    const h2 = window.setTimeout(go, 700);
+    return () => (window.clearTimeout(h1), window.clearTimeout(h2));
+  }, [target, view, area]);
+  return null;
+}
+
+function YearsView({ buckets, reversed, onPick }: { buckets: Bucket[]; reversed: boolean; onPick: (year: string) => void }) {
   const years = useMemo(() => {
     const m = new Map<string, { year: string; count: number; latest: string; months: number }>();
     for (const b of buckets) {
@@ -307,29 +378,30 @@ function YearsView({ buckets, onPick }: { buckets: Bucket[]; onPick: (year: stri
       if (cur) (cur.count += b.count), cur.months++;
       else m.set(y, { year: y, count: b.count, latest: b.bucket, months: 1 });
     }
-    return [...m.values()];
-  }, [buckets]);
+    const list = [...m.values()];
+    return reversed ? list.reverse() : list;
+  }, [buckets, reversed]);
   return (
     <div className="grid grid-cols-1 gap-3 px-4 sm:grid-cols-2 sm:px-0 lg:grid-cols-3 2xl:grid-cols-4 min-[1900px]:grid-cols-5">
       {years.map((y, i) => (
-        <CoverCard key={y.year} bucket={y.latest} eager={i < 3} big title={y.year} subtitle={y.count} onClick={() => onPick(y.year)} />
+        <CoverCard key={y.year} bucket={y.latest} eager={reversed ? i >= years.length - 3 : i < 3} big title={y.year} subtitle={y.count} onClick={() => onPick(y.year)} />
       ))}
     </div>
   );
 }
 
-function MonthsView({ buckets, onPick }: { buckets: Bucket[]; onPick: (bucket: string) => void }) {
+function MonthsView({ buckets, reversed, onPick }: { buckets: Bucket[]; reversed: boolean; onPick: (bucket: string) => void }) {
   const { locale } = useT();
   const byYear = useMemo(() => {
     const out: { year: string; months: Bucket[] }[] = [];
-    for (const b of buckets) {
+    for (const b of reversed ? [...buckets].reverse() : buckets) {
       const y = b.bucket.slice(0, 4);
       const last = out[out.length - 1];
       if (last?.year === y) last.months.push(b);
       else out.push({ year: y, months: [b] });
     }
     return out;
-  }, [buckets]);
+  }, [buckets, reversed]);
   return (
     <div className="space-y-7">
       {byYear.map((y, yi) => (
@@ -340,7 +412,7 @@ function MonthsView({ buckets, onPick }: { buckets: Bucket[]; onPick: (bucket: s
               <CoverCard
                 key={b.bucket}
                 bucket={b.bucket}
-                eager={yi === 0 && i < 8}
+                eager={reversed ? yi === byYear.length - 1 && i >= y.months.length - 8 : yi === 0 && i < 8}
                 title={new Date(b.bucket).toLocaleDateString(locale, { month: "long", timeZone: "UTC" })}
                 subtitle={b.count}
                 onClick={() => onPick(b.bucket)}

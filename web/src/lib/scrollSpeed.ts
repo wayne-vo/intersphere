@@ -15,6 +15,7 @@ let fast = false;
 let forced = 0;
 let lastY = 0;
 let lastT = 0;
+let lastTarget: EventTarget | null = null;
 let timer: number | undefined;
 const subs = new Set<() => void>();
 
@@ -24,11 +25,20 @@ function set(v: boolean) {
   for (const f of subs) f();
 }
 
-function onScroll() {
+/** Scroll position of whatever scrolled: the page, or a scroll frame (photo timeline). */
+function scrollTop(target: EventTarget | null) {
+  return target instanceof Element ? target.scrollTop : window.scrollY;
+}
+
+function onScroll(e: Event) {
   const now = performance.now();
-  const y = window.scrollY;
+  const target = e.target === document ? null : e.target;
+  const y = scrollTop(target);
   const dt = now - lastT;
-  if (dt > 0 && dt < 250) {
+  // A different element (a sideways chip row, another frame) starts a fresh measurement.
+  const same = target === lastTarget;
+  lastTarget = target;
+  if (same && dt > 0 && dt < 250) {
     const v = Math.abs(y - lastY) / dt;
     if (v > FAST) set(true);
     else if (v < SLOW && !forced) set(false);
@@ -43,12 +53,14 @@ function subscribe(f: () => void) {
   if (!subs.size) {
     lastY = window.scrollY;
     lastT = performance.now();
-    window.addEventListener("scroll", onScroll, { passive: true });
+    lastTarget = null;
+    // Capture: scroll events of elements do not bubble.
+    document.addEventListener("scroll", onScroll, { passive: true, capture: true });
   }
   subs.add(f);
   return () => {
     subs.delete(f);
-    if (!subs.size) window.removeEventListener("scroll", onScroll);
+    if (!subs.size) document.removeEventListener("scroll", onScroll, { capture: true });
   };
 }
 
