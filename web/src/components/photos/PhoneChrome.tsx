@@ -1,16 +1,20 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { CheckCircle2, ChevronLeft, Clock, Folder, Heart, Images, UserRound } from "lucide-react";
+import { CheckCircle2, ChevronLeft, Clock, Folder, Heart, Images, PanelRightOpen, Sparkles, UserRound, X } from "lucide-react";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { cn } from "@/components/ui";
+import { serviceColor } from "@/components/ServiceIcon";
 import { usePhotoSelection } from "./Selection";
 
 /**
- * Photos on phones, one design for every view (timeline in both orders, albums, folders, people,
- * favourites, and the album/folder/person pages):
- * - a slim solid bar on top: title (in the timeline: the month you are looking at), actions as icons;
- * - the photos fill the rest of the screen in their own scroll frame;
- * - a solid dock floats above the tab bar to switch between the sections, also from sub-pages.
+ * Photos, one design for every view (timeline in both orders, albums, folders, people, favourites,
+ * and the album/folder/person pages) and every screen size:
+ * - a bar on top: title (in the timeline: the month you are looking at), actions as round icons;
+ *   from `md` the title is large with the service stripe like other pages, search is a field;
+ * - the photos fill the rest of the screen in their own scroll frame (the app's glow stays visible
+ *   around it – nothing here paints a background of its own);
+ * - a solid dock floats at the bottom of the frame to switch between the sections, also from
+ *   sub-pages (icons on phones, icons with labels from `md`).
  * No translucent gradients or blur over pictures.
  */
 
@@ -52,13 +56,16 @@ export function BarButton({ label, onClick, children, active }: { label: string;
       title={label}
       className={cn(
         "flex size-9 shrink-0 items-center justify-center rounded-full border transition [&>svg]:size-[18px]",
-        active ? "border-transparent bg-accent text-white" : "border-line bg-surface text-muted active:text-fg",
+        active ? "border-transparent bg-accent text-white" : "border-line bg-surface text-muted hover:text-fg active:text-fg",
       )}
     >
       {children}
     </button>
   );
 }
+
+/** PinButton dressed as one of the bar's round buttons. */
+export const ROUND_PIN = "flex size-9 items-center justify-center rounded-full border border-line bg-surface p-0 hover:bg-surface [&>svg]:size-[18px]";
 
 /** "Auswählen" as an icon; while selecting a "Fertig" pill. */
 export function BarSelectButton() {
@@ -78,11 +85,46 @@ export function BarSelectButton() {
   );
 }
 
+/** Brings the hidden info panel back (iPad/desktop). */
+export function BarPanelButton() {
+  const { t } = useT();
+  const sel = usePhotoSelection();
+  if (!sel?.panel.available || sel.panel.shown) return null;
+  return (
+    <BarButton label={t("inspector.show")} onClick={() => sel.panel.setOpen(true)}>
+      <PanelRightOpen />
+    </BarButton>
+  );
+}
+
+/** Photo search as a round field (a full row on phones, part of the bar on bigger screens). */
+export function PhotoSearchField({ value, onChange, autoFocus, className }: { value: string; onChange: (v: string) => void; autoFocus?: boolean; className?: string }) {
+  const { t } = useT();
+  return (
+    <label className={cn("flex h-11 min-w-0 items-center gap-2 rounded-full border border-line bg-surface px-4 md:h-9 md:px-3.5", className)}>
+      <Sparkles className="size-[18px] shrink-0 text-[var(--svc-immich)] md:size-4" />
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        autoFocus={autoFocus}
+        placeholder={t("photos.search")}
+        className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-subtle md:text-[14px]"
+        enterKeyHint="search"
+      />
+      {value && (
+        <button onClick={() => onChange("")} aria-label={t("common.close")}>
+          <X className="size-4 text-subtle" />
+        </button>
+      )}
+    </label>
+  );
+}
+
 /**
  * The bar on top. `back` adds a back button (sub-pages), `below` an optional second row
  * (the timeline's Jahre/Monate/Tage/Alle).
  */
-export function PhoneTopBar({
+export function PhotoTopBar({
   title,
   subtitle,
   back,
@@ -96,20 +138,27 @@ export function PhoneTopBar({
   below?: ReactNode;
 }) {
   return (
-    <div className="mb-2 px-4">
-      <div className="flex min-h-11 items-center gap-2">
+    <div className="mb-2 px-4 animate-fade-up sm:px-0 md:mb-4">
+      {back && (
+        <button onClick={back.onClick} className="-ml-1 mb-1 hidden items-center gap-0.5 text-[15px] font-semibold text-accent md:flex">
+          <ChevronLeft className="size-5 shrink-0" />
+          <span className="truncate">{back.label}</span>
+        </button>
+      )}
+      <div className="flex min-h-11 items-center gap-2 md:items-end md:gap-3">
         {back && (
-          <button onClick={back.onClick} aria-label={back.label} className="-ml-2 flex size-9 shrink-0 items-center justify-center rounded-full text-accent">
+          <button onClick={back.onClick} aria-label={back.label} className="-ml-2 flex size-9 shrink-0 items-center justify-center rounded-full text-accent md:hidden">
             <ChevronLeft className="size-6" />
           </button>
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-[23px] leading-tight font-extrabold tracking-tight">{title}</h1>
-          {subtitle && <div className="truncate text-[12.5px] leading-tight font-medium text-subtle">{subtitle}</div>}
+          {!back && <div className="mb-3 hidden h-1 w-7 rounded-full md:block" style={{ background: serviceColor.immich }} />}
+          <h1 className="truncate font-display text-[23px] leading-tight font-extrabold tracking-tight md:text-[34px] lg:text-[38px]">{title}</h1>
+          {subtitle && <div className="truncate text-[12.5px] leading-tight font-medium text-subtle md:mt-0.5 md:text-[14px]">{subtitle}</div>}
         </div>
         <div className="flex shrink-0 items-center gap-2">{actions}</div>
       </div>
-      {below && <div className="mt-2">{below}</div>}
+      {below && <div className="mt-2 md:mt-3">{below}</div>}
     </div>
   );
 }
@@ -126,7 +175,7 @@ export function TextTabs<T extends string>({ value, options, onChange }: { value
           onClick={() => onChange(o.value)}
           className={cn(
             "h-8 rounded-full px-3 text-[13.5px] font-semibold transition",
-            o.value === value ? "bg-fg text-bg" : "text-muted active:text-fg",
+            o.value === value ? "bg-fg text-bg" : "text-muted hover:text-fg active:text-fg",
           )}
         >
           {o.label}
@@ -154,11 +203,11 @@ export function PhotoDock({ current }: { current: PhotoSection }) {
             aria-current={on ? "page" : undefined}
             className={cn(
               "flex h-10 items-center justify-center gap-1.5 rounded-full transition",
-              on ? "bg-fg px-3.5 text-bg" : "w-10 text-muted active:text-fg",
+              on ? "bg-fg px-3.5 text-bg" : "w-10 text-muted hover:text-fg active:text-fg md:w-auto md:px-3.5",
             )}
           >
             <Icon className="size-[19px] shrink-0" strokeWidth={2.1} />
-            {on && <span className="text-[13.5px] font-semibold whitespace-nowrap">{t(label)}</span>}
+            <span className={cn("text-[13.5px] font-semibold whitespace-nowrap", !on && "hidden md:inline")}>{t(label)}</span>
           </button>
         );
       })}

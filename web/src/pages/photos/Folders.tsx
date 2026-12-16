@@ -1,22 +1,22 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, Folder, FolderInput, LayoutGrid, List, MoreHorizontal, PencilLine, Plus, Trash2 } from "lucide-react";
+import { ChevronRight, Folder, FolderInput, LayoutGrid, List, MoreHorizontal, PencilLine, Plus, Trash2 } from "lucide-react";
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
 import { foldersKey, placeholderUrl, thumb, useFolder, useFolderAssets, useRootFolders, type PhotoFolder } from "@/lib/photos";
 import { Button, Card, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
-import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
+import { GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
-import { PhotoPanelButton, PhotoSelectionProvider, SelectButton, WithPhotoPanel } from "@/components/photos/Selection";
+import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { FolderList, FolderNameForm } from "@/components/photos/FolderPicker";
 import { PinButton } from "@/components/PinButton";
 import { dash, MobileSortHead, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { PhotoFrame } from "@/components/photos/Frame";
-import { BarButton, BarSelectButton, PhoneTopBar, PhotoDock } from "@/components/photos/PhoneChrome";
+import { BarButton, BarPanelButton, BarSelectButton, PhotoDock, PhotoTopBar, ROUND_PIN } from "@/components/photos/PhoneChrome";
 import { usePref } from "@/lib/prefs";
 import { NEWEST_LAST_PREF, PhotoOptionsSheet } from "./PhotosPage";
 
@@ -350,11 +350,11 @@ function FolderInner() {
   const desktop = useIsDesktop();
   const [newestLast] = usePref(NEWEST_LAST_PREF, false);
   const [sheet, setSheet] = useState(false);
-  // Phones show the photos in the chosen order (newest at the bottom: oldest first, opening at the end).
+  // The photos in the chosen order (newest at the bottom: oldest first, opening at the end).
   const items = useMemo(() => {
     const list = assets.data?.assets ?? [];
-    return !desktop && newestLast ? [...list].reverse() : list;
-  }, [assets.data, desktop, newestLast]);
+    return newestLast ? [...list].reverse() : list;
+  }, [assets.data, newestLast]);
   const back = folder.data?.trail.at(-1);
   const goBack = () => navigate(back ? `/photos/folders/${back.id}` : "/photos?tab=folders");
 
@@ -393,7 +393,7 @@ function FolderInner() {
               ]}
             />
           )}
-          {desktop && items.length > 0 && <GridSizeControl />}
+          
         </div>
       </div>
       {assets.data?.truncated && (
@@ -408,84 +408,40 @@ function FolderInner() {
           <Card className="px-6 py-10 text-center text-[14px] text-muted">{t("photos.folderEmpty")}</Card>
         </div>
       ) : (
-        <WithPhotoPanel>
-          <GridZoom>
-            <PhotoGrid assets={items} onOpen={setViewer} />
-          </GridZoom>
-        </WithPhotoPanel>
+        <GridZoom>
+          <PhotoGrid assets={items} onOpen={setViewer} />
+        </GridZoom>
       )}
     </>
   );
 
-  if (!desktop)
-    return (
-      <PhotoSelectionProvider key={id + withSub} folderId={withSub && hasSub ? undefined : id}>
-        <div className="-mx-4">
-          <PhoneTopBar
-            back={{ label: back?.name ?? t("photos.folders"), onClick: goBack }}
-            title={folder.data?.name ?? " "}
-            subtitle={folder.data ? [t("photos.folders"), ...folder.data.trail.map((p) => p.name)].join(" › ") : undefined}
-            actions={
-              <>
-                {items.length > 0 && <BarSelectButton />}
-                <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
-                  <MoreHorizontal />
-                </BarButton>
-                {folder.data && <FolderMenu id={id} name={folder.data.name} parentId={folder.data.parentId} round />}
-              </>
-            }
-          />
+  return (
+    <PhotoSelectionProvider key={id + withSub} folderId={withSub && hasSub ? undefined : id} inspector={desktop}>
+      <div className="-mx-4 sm:mx-0">
+        <PhotoTopBar
+          back={{ label: back?.name ?? t("photos.folders"), onClick: goBack }}
+          title={folder.data?.name ?? " "}
+          subtitle={folder.data ? [t("photos.folders"), ...folder.data.trail.map((p) => p.name)].join(" › ") : undefined}
+          actions={
+            <>
+              {desktop && folder.data && <PinButton spec={{ kind: "photoFolder", target: id, label: folder.data.name }} className={ROUND_PIN} />}
+              {desktop && <BarPanelButton />}
+              {items.length > 0 && <BarSelectButton />}
+              <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
+                <MoreHorizontal />
+              </BarButton>
+              {folder.data && <FolderMenu id={id} name={folder.data.name} parentId={folder.data.parentId} round />}
+            </>
+          }
+        />
+        <WithPhotoPanel>
           <PhotoFrame key={id + withSub} stickBottom={newestLast} footer={<PhotoDock current="folders" />}>
             {content}
           </PhotoFrame>
-        </div>
-        <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid />
-        {viewer !== null && items.length > 0 && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
-      </PhotoSelectionProvider>
-    );
-
-  return (
-    <PhotoSelectionProvider key={id + withSub} folderId={withSub && hasSub ? undefined : id} inspector>
-      <div className="-mx-4 sm:mx-0">
-        <div className="px-4 sm:px-0">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              onClick={() => navigate(back ? `/photos/folders/${back.id}` : "/photos?tab=folders")}
-              className="-ml-1 flex min-w-0 items-center gap-0.5 text-[15px] font-semibold text-accent"
-            >
-              <ChevronLeft className="size-5 shrink-0" />
-              <span className="truncate">{back?.name ?? t("photos.folders")}</span>
-            </button>
-            <div className="flex gap-2">
-              <PhotoPanelButton />
-              {items.length > 0 && <SelectButton />}
-              {folder.data && <FolderMenu id={id} name={folder.data.name} parentId={folder.data.parentId} />}
-            </div>
-          </div>
-          {folder.data && folder.data.trail.length > 0 && (
-            <nav className="no-scrollbar mt-2 flex items-center gap-1 overflow-x-auto text-[12.5px] text-subtle">
-              <Link to="/photos?tab=folders" className="shrink-0 hover:text-fg">
-                {t("photos.folders")}
-              </Link>
-              {folder.data.trail.map((p) => (
-                <span key={p.id} className="flex shrink-0 items-center gap-1">
-                  <ChevronRight className="size-3.5" />
-                  <Link to={`/photos/folders/${p.id}`} className="hover:text-fg">
-                    {p.name}
-                  </Link>
-                </span>
-              ))}
-            </nav>
-          )}
-          <div className="mt-2 mb-5 flex items-center gap-2">
-            <h1 className="font-display min-w-0 truncate text-[30px] leading-tight font-extrabold tracking-tight md:text-[38px]">{folder.data?.name ?? " "}</h1>
-            {folder.data && <PinButton spec={{ kind: "photoFolder", target: id, label: folder.data.name }} />}
-          </div>
-        </div>
-
-        {content}
-        {viewer !== null && items.length > 0 && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
+        </WithPhotoPanel>
       </div>
+      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid />
+      {viewer !== null && items.length > 0 && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
     </PhotoSelectionProvider>
   );
 }
