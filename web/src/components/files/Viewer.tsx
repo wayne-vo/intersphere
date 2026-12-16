@@ -1,7 +1,7 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, Info, Link2, SlidersHorizontal, Star, X } from "lucide-react";
-import { downloadUrl, fileKind, OFFICE_KINDS, previewUrl, type FileEntry } from "@/lib/files";
+import { AppWindow, ChevronLeft, ChevronRight, Code2, Download, ExternalLink, Eye, Globe, Info, Link2, SlidersHorizontal, Star, X } from "lucide-react";
+import { canOpenAsCode, downloadUrl, fileKind, isHtml, OFFICE_KINDS, previewUrl, type FileEntry, type OpenAs } from "@/lib/files";
 import { formatBytes, formatShortDateTime } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
@@ -27,6 +27,42 @@ export interface ViewerActions {
   nextcloudUrl?: string;
 }
 
+/** "Open with": the ways a file can be shown or handed on. Shared by the item menu and the viewer. */
+export interface OpenWithOption {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  /** Shows the file in the viewer this way. */
+  as?: OpenAs;
+  /** Opens it outside the viewer (Euro-Office, Nextcloud, download). */
+  run?: () => void;
+}
+
+export function openWithOptions(
+  e: FileEntry,
+  t: ReturnType<typeof useT>["t"],
+  extra: { onOpenOffice?: (e: FileEntry) => void; officeEnabled?: boolean; nextcloudUrl?: string },
+): OpenWithOption[] {
+  const kind = fileKind(e);
+  const out: OpenWithOption[] = [];
+  // Text and Markdown already open in the code editor: no separate "viewer" entry for them.
+  const viewable = isViewable(e) && kind !== "text" && kind !== "markdown";
+  if (viewable) out.push({ key: "default", label: t("openWith.viewer"), icon: <Eye />, as: "default" });
+  if (isHtml(e)) out.push({ key: "web", label: t("openWith.web"), icon: <Globe />, as: "web" });
+  if (canOpenAsCode(e)) out.push({ key: "code", label: t("openWith.code"), icon: <Code2 />, as: "code" });
+  if (!e.drive && OFFICE_KINDS.includes(kind) && extra.officeEnabled && extra.onOpenOffice)
+    out.push({ key: "office", label: t("openWith.office"), icon: <AppWindow />, run: () => extra.onOpenOffice!(e) });
+  if (!e.drive && e.fileId && extra.nextcloudUrl)
+    out.push({
+      key: "nextcloud",
+      label: t("openWith.nextcloud"),
+      icon: <ExternalLink />,
+      run: () => window.open(`${extra.nextcloudUrl}/f/${e.fileId}`, "_blank", "noopener"),
+    });
+  out.push({ key: "download", label: t("files.download"), icon: <Download />, run: () => download({ url: downloadUrl(e.path, false, e.drive), name: e.name }) });
+  return out;
+}
+
 /** Files the viewer can show itself. Everything else is opened another way. */
 export function isViewable(e: FileEntry) {
   return ["image", "video", "audio", "pdf", "text", "markdown"].includes(fileKind(e));
@@ -38,16 +74,24 @@ export function Viewer({
   onIndex,
   onClose: close,
   actions,
+  openAs = "default",
+  officeEnabled,
 }: {
   items: FileEntry[];
   index: number;
   onIndex: (i: number) => void;
   onClose: () => void;
   actions: ViewerActions;
+  /** How to show the file the viewer was opened on ("Open with"). Other files show their usual way. */
+  openAs?: OpenAs;
+  officeEnabled?: boolean;
 }) {
   const { t, locale } = useT();
   const entry = items[index];
   const [chrome, setChrome] = useState(true);
+  // "Open with" choice, remembered for the file it was made on only.
+  const [mode, setMode] = useState<{ path: string; as: OpenAs } | null>(() => (entry && openAs !== "default" ? { path: entry.path, as: openAs } : null));
+  const [openWith, setOpenWith] = useState(false);
   const touch = useRef<{ x: number; y: number } | null>(null);
 
   // The text editor may hold unsaved changes: ask before leaving the file.
@@ -58,6 +102,10 @@ export function Viewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (isEditorOpen()) return;
+      if (openWith) {
+        if (e.key === "Escape") setOpenWith(false);
+        return;
+      }
       // Keys typed in the editor (arrows, Escape for its search bar) belong to the editor.
       const target = e.target as HTMLElement | null;
       if (target?.closest?.(".cm-editor, input, textarea")) return;
@@ -72,17 +120,29 @@ export function Viewer({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [onClose, prev, next]);
+  }, [onClose, prev, next, openWith]);
 
   if (!entry) return null;
-  const kind = fileKind(entry);
+  const as: OpenAs = mode?.path === entry.path ? mode.as : "default";
+  const kind = as === "default" ? fileKind(entry) : "text";
   const swipeable = kind === "image" || kind === "video" || kind === "audio";
+  const withOptions = openWithOptions(entry, t, { onOpenOffice: actions.onOpenOffice, officeEnabled, nextcloudUrl: actions.nextcloudUrl });
+  const chooseOpenWith = (o: OpenWithOption) => {
+    setOpenWith(false);
+    if (o.run) return o.run();
+    if (o.as && o.as !== as && confirmLeave(t("textEditor.discard"))) setMode({ path: entry.path, as: o.as });
+  };
   const btn = "rounded-full p-2 hover:bg-white/10";
   // The phone tool bar floats over pictures; under videos and documents it takes its own row (never covers video controls).
   const floating = kind === "image" || kind === "audio";
 
   const tools = (
     <>
+      {withOptions.length > 1 && (
+        <button onClick={() => setOpenWith(true)} className={btn} aria-label={t("openWith.title")} title={t("openWith.title")}>
+          <AppWindow className="size-5" />
+        </button>
+      )}
       {actions.onFavorite && !entry.drive && (
         <button onClick={() => actions.onFavorite!(entry)} className={btn} aria-label={t("files.favorite")}>
           <Star className={cn("size-5", entry.favorite && "fill-amber-400 text-amber-400")} />
@@ -156,7 +216,14 @@ export function Viewer({
 
       {/* Content */}
       <div className="relative flex min-h-0 flex-1 items-center justify-center" onClick={() => swipeable && setChrome((c) => !c)}>
-        <Content key={`${entry.path}:${entry.etag}`} entry={entry} actions={actions} onTap={() => setChrome((c) => !c)} />
+        <Content
+          key={`${entry.path}:${entry.etag}:${as}`}
+          entry={entry}
+          as={as}
+          actions={actions}
+          onTap={() => setChrome((c) => !c)}
+          onCode={canOpenAsCode(entry) ? () => setMode({ path: entry.path, as: "code" }) : undefined}
+        />
         {items.length > 1 && swipeable && (
           <>
             {index > 0 && (
@@ -197,14 +264,61 @@ export function Viewer({
       >
         {tools}
       </div>
+
+      {openWith && (
+        <div className="absolute inset-0 z-20 flex items-end justify-center bg-black/60 md:items-start md:justify-end md:p-3 md:pt-16" onClick={() => setOpenWith(false)}>
+          <div
+            role="menu"
+            aria-label={t("openWith.title")}
+            className="w-full overflow-hidden rounded-t-3xl border border-white/10 bg-neutral-900 pb-[env(safe-area-inset-bottom)] shadow-2xl md:w-64 md:rounded-2xl md:pb-0"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 pt-3 pb-2 text-[12px] font-semibold tracking-wide text-white/50 uppercase">{t("openWith.title")}</div>
+            {withOptions.map((o) => {
+              const current = o.as === as || (as === "default" && o.as === "code" && (fileKind(entry) === "text" || fileKind(entry) === "markdown"));
+              return (
+                <button
+                  key={o.key}
+                  role="menuitem"
+                  onClick={() => chooseOpenWith(o)}
+                  className="flex h-12 w-full items-center gap-3 border-t border-white/10 px-4 text-left text-[15px] hover:bg-white/10 [&>svg]:size-[18px] [&>svg]:text-white/60"
+                >
+                  {o.icon}
+                  <span className="flex-1">{o.label}</span>
+                  {current && <span className="size-2 rounded-full bg-accent" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>,
     document.body,
   );
 }
 
-function Content({ entry, actions, onTap }: { entry: FileEntry; actions: ViewerActions; onTap: () => void }) {
+function Content({
+  entry,
+  as,
+  actions,
+  onTap,
+  onCode,
+}: {
+  entry: FileEntry;
+  as: OpenAs;
+  actions: ViewerActions;
+  onTap: () => void;
+  onCode?: () => void;
+}) {
   const { t } = useT();
   const kind = fileKind(entry);
+
+  if (as !== "default")
+    return (
+      <Suspense fallback={<Spinner className="text-white/60" />}>
+        <TextEditor entry={entry} initialView={as === "web" ? "preview" : "code"} />
+      </Suspense>
+    );
 
   if (kind === "image") return <ImageView entry={entry} onTap={onTap} />;
   if (kind === "video")
@@ -235,6 +349,11 @@ function Content({ entry, actions, onTap }: { entry: FileEntry; actions: ViewerA
         {office && !entry.drive && actions.onOpenOffice && (
           <Button variant="primary" icon={<ExternalLink className="size-4" />} onClick={() => actions.onOpenOffice!(entry)}>
             {t("common.open")}
+          </Button>
+        )}
+        {onCode && (
+          <Button icon={<Code2 className="size-4" />} onClick={onCode}>
+            {t("openWith.code")}
           </Button>
         )}
         <Button icon={<Download className="size-4" />} onClick={() => download({ url: downloadUrl(entry.path, false, entry.drive), name: entry.name })}>

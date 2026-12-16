@@ -21,10 +21,10 @@ export interface SheetAction {
   hidden?: boolean;
 }
 
-export function ActionSheet({ entry, actions, onClose }: { entry: FileEntry; actions: SheetAction[]; onClose: () => void }) {
+export function ActionSheet({ entry, actions, onClose, title }: { entry: FileEntry; actions: SheetAction[]; onClose: () => void; title?: string }) {
   const { locale } = useT();
   return (
-    <Modal open onClose={onClose} title={entry.name}>
+    <Modal open onClose={onClose} title={title ?? entry.name}>
       <div className="-mt-2 mb-4 flex items-center gap-3">
         <FileIcon entry={entry} className="size-12" />
         <div className="text-[13px] text-subtle">
