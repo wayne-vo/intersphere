@@ -1,16 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <!-- No mask: Safari rasterises masked SVG images at low resolution (blurry logo). The stripes are drawn
-       in the background gradient instead, so they look cut out of the sphere. -->
-  <defs>
-    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="512" y2="512">
-      <stop offset="0" stop-color="#4f7bff"/>
-      <stop offset="0.55" stop-color="#7c5cff"/>
-      <stop offset="1" stop-color="#e2559b"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="116" fill="url(#g)"/>
-  <circle cx="256" cy="256" r="145" fill="#fff"/>
-  <rect x="96" y="222" width="320" height="26" fill="url(#g)"/>
-  <rect x="96" y="282" width="320" height="26" fill="url(#g)"/>
-  <rect x="96" y="342" width="320" height="26" fill="url(#g)"/>
+  <!-- Intersphere icon "Facetten": a sphere cut into six facets, one per tool. -->
+  <rect width="512" height="512" rx="116" fill="#0B3238"/>
+  <polygon points="256,256 256.0,97.0 393.7,176.5" fill="#5EEAD4" stroke="#5EEAD4" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 393.7,176.5 393.7,335.5" fill="#2DD4BF" stroke="#2DD4BF" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 393.7,335.5 256.0,415.0" fill="#14B8A6" stroke="#14B8A6" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 256.0,415.0 118.3,335.5" fill="#0F766E" stroke="#0F766E" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 118.3,335.5 118.3,176.5" fill="#134E4A" stroke="#134E4A" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 118.3,176.5 256.0,97.0" fill="#99F6E4" stroke="#99F6E4" stroke-width="1.5" stroke-linejoin="round"/>
 </svg>
