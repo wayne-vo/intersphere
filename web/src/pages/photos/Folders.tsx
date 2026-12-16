@@ -15,6 +15,10 @@ import { PinButton } from "@/components/PinButton";
 import { dash, MobileSortHead, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { ComingSoonPage } from "@/pages/ComingSoon";
+import { PhotoFrame } from "@/components/photos/Frame";
+import { BarButton, BarSelectButton, PhoneTopBar, PhotoDock } from "@/components/photos/PhoneChrome";
+import { usePref } from "@/lib/prefs";
+import { NEWEST_LAST_PREF, PhotoOptionsSheet } from "./PhotosPage";
 
 /**
  * Photo folders. Immich has none, so the user's Immich tags are shown as a folder tree
@@ -343,8 +347,102 @@ function FolderInner() {
   const hasSub = !!folder.data?.folders.length;
   const assets = useFolderAssets(id, withSub && hasSub);
   const [viewer, setViewer] = useState<number | null>(null);
-  const items = assets.data?.assets ?? [];
+  const desktop = useIsDesktop();
+  const [newestLast] = usePref(NEWEST_LAST_PREF, false);
+  const [sheet, setSheet] = useState(false);
+  // Phones show the photos in the chosen order (newest at the bottom: oldest first, opening at the end).
+  const items = useMemo(() => {
+    const list = assets.data?.assets ?? [];
+    return !desktop && newestLast ? [...list].reverse() : list;
+  }, [assets.data, desktop, newestLast]);
   const back = folder.data?.trail.at(-1);
+  const goBack = () => navigate(back ? `/photos/folders/${back.id}` : "/photos?tab=folders");
+
+  const content = folder.isError ? (
+    <Notice tone="danger">{errorMessage(t, folder.error)}</Notice>
+  ) : !folder.data ? (
+    <GridSkeleton count={8} />
+  ) : (
+    <>
+      {(desktop || folder.data.folders.length > 0) && (
+        <>
+          <div className="mb-3 flex items-center justify-between gap-2 px-4 sm:px-0">
+            <h2 className="font-display text-[20px] font-extrabold tracking-tight">
+              {t("photos.subfolders")}
+              <span className="ml-2 text-[14px] font-semibold text-subtle">{formatNumber(folder.data.folders.length, locale)}</span>
+            </h2>
+            <ViewToggle />
+          </div>
+          <FolderCollection folders={folder.data.folders} parentId={id} />
+        </>
+      )}
+
+      <div className={cn("mb-3 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-0", desktop || folder.data.folders.length ? "mt-8" : "mt-1")}>
+        <h2 className="font-display text-[20px] font-extrabold tracking-tight">
+          {t("photos.photosInFolder")}
+          {assets.data && <span className="ml-2 text-[14px] font-semibold text-subtle">{formatNumber(items.length, locale)}</span>}
+        </h2>
+        <div className="flex items-center gap-2">
+          {hasSub && (
+            <Segmented
+              value={withSub ? "all" : "here"}
+              onChange={(v) => setWithSub(v === "all")}
+              options={[
+                { value: "here", label: t("photos.onlyHere") },
+                { value: "all", label: t("photos.withSubfolders") },
+              ]}
+            />
+          )}
+          {desktop && items.length > 0 && <GridSizeControl />}
+        </div>
+      </div>
+      {assets.data?.truncated && (
+        <p className="mb-3 px-4 text-[13px] text-subtle sm:px-0">{t("photos.folderTruncated", { n: formatNumber(items.length, locale) })}</p>
+      )}
+      {assets.isError ? (
+        <Notice tone="danger">{errorMessage(t, assets.error)}</Notice>
+      ) : assets.isLoading ? (
+        <GridSkeleton count={12} />
+      ) : !items.length ? (
+        <div className="px-4 sm:px-0">
+          <Card className="px-6 py-10 text-center text-[14px] text-muted">{t("photos.folderEmpty")}</Card>
+        </div>
+      ) : (
+        <WithPhotoPanel>
+          <GridZoom>
+            <PhotoGrid assets={items} onOpen={setViewer} />
+          </GridZoom>
+        </WithPhotoPanel>
+      )}
+    </>
+  );
+
+  if (!desktop)
+    return (
+      <PhotoSelectionProvider key={id + withSub} folderId={withSub && hasSub ? undefined : id}>
+        <div className="-mx-4">
+          <PhoneTopBar
+            back={{ label: back?.name ?? t("photos.folders"), onClick: goBack }}
+            title={folder.data?.name ?? " "}
+            subtitle={folder.data ? [t("photos.folders"), ...folder.data.trail.map((p) => p.name)].join(" › ") : undefined}
+            actions={
+              <>
+                {items.length > 0 && <BarSelectButton />}
+                <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
+                  <MoreHorizontal />
+                </BarButton>
+                {folder.data && <FolderMenu id={id} name={folder.data.name} parentId={folder.data.parentId} round />}
+              </>
+            }
+          />
+          <PhotoFrame key={id + withSub} stickBottom={newestLast} footer={<PhotoDock current="folders" />}>
+            {content}
+          </PhotoFrame>
+        </div>
+        <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid />
+        {viewer !== null && items.length > 0 && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
+      </PhotoSelectionProvider>
+    );
 
   return (
     <PhotoSelectionProvider key={id + withSub} folderId={withSub && hasSub ? undefined : id} inspector>
@@ -385,60 +483,7 @@ function FolderInner() {
           </div>
         </div>
 
-        {folder.isError ? (
-          <Notice tone="danger">{errorMessage(t, folder.error)}</Notice>
-        ) : !folder.data ? (
-          <GridSkeleton count={8} />
-        ) : (
-          <>
-            <div className="mb-3 flex items-center justify-between gap-2 px-4 sm:px-0">
-              <h2 className="font-display text-[20px] font-extrabold tracking-tight">
-                {t("photos.subfolders")}
-                <span className="ml-2 text-[14px] font-semibold text-subtle">{formatNumber(folder.data.folders.length, locale)}</span>
-              </h2>
-              <ViewToggle />
-            </div>
-            <FolderCollection folders={folder.data.folders} parentId={id} />
-
-            <div className="mt-8 mb-3 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-0">
-              <h2 className="font-display text-[20px] font-extrabold tracking-tight">
-                {t("photos.photosInFolder")}
-                {assets.data && <span className="ml-2 text-[14px] font-semibold text-subtle">{formatNumber(items.length, locale)}</span>}
-              </h2>
-              <div className="flex items-center gap-2">
-                {hasSub && (
-                  <Segmented
-                    value={withSub ? "all" : "here"}
-                    onChange={(v) => setWithSub(v === "all")}
-                    options={[
-                      { value: "here", label: t("photos.onlyHere") },
-                      { value: "all", label: t("photos.withSubfolders") },
-                    ]}
-                  />
-                )}
-                {items.length > 0 && <GridSizeControl />}
-              </div>
-            </div>
-            {assets.data?.truncated && (
-              <p className="mb-3 px-4 text-[13px] text-subtle sm:px-0">{t("photos.folderTruncated", { n: formatNumber(items.length, locale) })}</p>
-            )}
-            {assets.isError ? (
-              <Notice tone="danger">{errorMessage(t, assets.error)}</Notice>
-            ) : assets.isLoading ? (
-              <GridSkeleton count={12} />
-            ) : !items.length ? (
-              <div className="px-4 sm:px-0">
-                <Card className="px-6 py-10 text-center text-[14px] text-muted">{t("photos.folderEmpty")}</Card>
-              </div>
-            ) : (
-              <WithPhotoPanel>
-                <GridZoom>
-                  <PhotoGrid assets={items} onOpen={setViewer} />
-                </GridZoom>
-              </WithPhotoPanel>
-            )}
-          </>
-        )}
+        {content}
         {viewer !== null && items.length > 0 && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
       </div>
     </PhotoSelectionProvider>
@@ -446,7 +491,7 @@ function FolderInner() {
 }
 
 /** New subfolder, rename, move and delete a folder. */
-function FolderMenu({ id, name, parentId }: { id: string; name: string; parentId: string | null }) {
+function FolderMenu({ id, name, parentId, round }: { id: string; name: string; parentId: string | null; round?: boolean }) {
   const { t } = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -470,9 +515,15 @@ function FolderMenu({ id, name, parentId }: { id: string; name: string; parentId
   const open = (d: typeof dialog) => (relocate.reset(), setDialog(d));
   return (
     <>
-      <button onClick={() => setDialog("menu")} className="rounded-xl border border-line bg-surface p-2 text-muted hover:text-fg" aria-label={t("files.actions")}>
-        <MoreHorizontal className="size-4" />
-      </button>
+      {round ? (
+        <BarButton label={t("files.actions")} onClick={() => setDialog("menu")}>
+          <PencilLine />
+        </BarButton>
+      ) : (
+        <button onClick={() => setDialog("menu")} className="rounded-xl border border-line bg-surface p-2 text-muted hover:text-fg" aria-label={t("files.actions")}>
+          <MoreHorizontal className="size-4" />
+        </button>
+      )}
       <Modal open={dialog === "menu"} onClose={() => setDialog(null)} title={name}>
         <div className="overflow-hidden rounded-2xl border border-line">
           <button className={row} onClick={() => open("rename")}>
