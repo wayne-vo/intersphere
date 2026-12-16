@@ -15,9 +15,6 @@ function ctxFor(c: Context<AppEnv>): immich.Ctx {
   return { target: r.target, creds: r.creds };
 }
 
-/** Files are passed through memory; large videos are better uploaded with the Immich app. */
-const MAX_MEDIA = 1024 * 1024 * 1024;
-const MAX_DOC = 200 * 1024 * 1024;
 
 const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
 const pageQ = (c: Context) => z.coerce.number().int().min(1).max(1000).default(1).parse(c.req.query("page"));
@@ -129,7 +126,7 @@ export const photoRoutes = new Hono<AppEnv>()
    */
   .post("/assets/:id/to-paperless", async (c) => {
     const body = z.object({ tag: z.number().int().positive().nullable().optional() }).parse(await c.req.json().catch(() => ({})));
-    const file = await immich.documentFile(ctxFor(c), uuid.parse(c.req.param("id")), MAX_DOC);
+    const file = await immich.documentFile(ctxFor(c), uuid.parse(c.req.param("id")));
     const pl = resolve(c.get("user").id, "paperless");
     return c.json(await paperless.upload({ target: pl.target, creds: pl.creds }, file, { tags: body.tag ? [body.tag] : undefined }));
   })
@@ -187,8 +184,15 @@ export const photoRoutes = new Hono<AppEnv>()
     const entry = await files.stat(ncCtx, body.path);
     if (!entry || entry.type !== "file") throw new ServiceError("not_found", "nextcloud");
     if (!/^(image|video)\//.test(entry.mime)) throw new ServiceError("invalid", "immich", "not_media");
-    const file = await files.readFile(ncCtx, entry.path, MAX_MEDIA);
-    const res = await immich.upload(ctx, { ...file, mtime: entry.mtime });
+    // Streamed from Nextcloud to Immich: any size, nothing held in memory.
+    const file = await files.openFile(ncCtx, entry.path);
+    const res = await immich.uploadStream(ctx, {
+      name: entry.name,
+      type: entry.mime || file.type,
+      size: Number.isFinite(file.size) ? file.size : entry.size,
+      mtime: entry.mtime,
+      stream: file.stream,
+    });
     if (body.albumId) await immich.addToAlbum(ctx, body.albumId, [res.id]);
     let trashed = false;
     if (!body.keepOriginal) {

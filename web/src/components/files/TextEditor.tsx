@@ -31,7 +31,6 @@ import { languageFor } from "@/lib/editorLang";
 import { setUnsavedCheck } from "@/lib/unsaved";
 import { Button, Spinner, cn } from "@/components/ui";
 
-const MAX_BYTES = 5 * 1024 * 1024;
 const PREFS_KEY = "intersphere.editor";
 
 /** HTML files: source, rendered page, or both side by side (wide screens). */
@@ -53,10 +52,9 @@ function savePrefs(p: Prefs) {
   }
 }
 
-type Loaded = { text: string; crlf: boolean; bom: boolean } | { binary: true } | { tooBig: true };
+type Loaded = { text: string; crlf: boolean; bom: boolean } | { binary: true };
 
 async function loadFile(entry: FileEntry): Promise<Loaded> {
-  if (entry.size > MAX_BYTES) return { tooBig: true };
   const r = await fetch(downloadUrl(entry.path, true, entry.drive));
   if (!r.ok) throw new Error(String(r.status));
   const bytes = new Uint8Array(await r.arrayBuffer());
@@ -247,10 +245,10 @@ export default function TextEditor({ entry, initialView }: { entry: FileEntry; i
 
   if (failed) return <p className="text-white/70">{t("error.generic")}</p>;
   if (!loaded) return <Spinner className="text-white/60" />;
-  if ("tooBig" in loaded || "binary" in loaded)
+  if ("binary" in loaded)
     return (
       <div className="flex flex-col items-center gap-4 px-6 text-center">
-        <p className="text-[14px] text-white/70">{"tooBig" in loaded ? t("files.tooBigToShow") : t("files.noPreview")}</p>
+        <p className="text-[14px] text-white/70">{t("files.noPreview")}</p>
         <Button icon={<Download className="size-4" />} onClick={() => download({ url: downloadUrl(entry.path, false, entry.drive), name: entry.name })}>
           {t("files.download")}
         </Button>
@@ -345,7 +343,8 @@ function Editor({
           setStatus(null);
           // The page preview follows the source, a moment after typing stops.
           clearTimeout(pageTimer.current);
-          pageTimer.current = setTimeout(() => setPage(s.doc.toString()), 300);
+          // Large pages take a while to render: wait longer before refreshing them.
+          pageTimer.current = setTimeout(() => setPage(s.doc.toString()), s.doc.length > 2_000_000 ? 1500 : 300);
         }
         if (u.docChanged || u.selectionSet) {
           const head = s.selection.main.head;

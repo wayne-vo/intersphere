@@ -391,7 +391,7 @@ export async function documentCandidates(ctx: Ctx) {
 }
 
 /** The picture as a file Paperless can read: the original for JPEG/PNG/TIFF/WebP/GIF/PDF, otherwise Immich's full-size JPEG. */
-export async function documentFile(ctx: Ctx, id: string, max: number) {
+export async function documentFile(ctx: Ctx, id: string) {
   const info = await callJson<{ originalFileName: string; originalMimeType?: string; type: string }>(S, ctx.target, `/api/assets/${encodeURIComponent(id)}`, {
     headers: headers(ctx.creds),
   });
@@ -401,10 +401,7 @@ export async function documentFile(ctx: Ctx, id: string, max: number) {
   const path = readable ? `/api/assets/${encodeURIComponent(id)}/original` : `/api/assets/${encodeURIComponent(id)}/thumbnail?size=fullsize`;
   const res = await call(S, ctx.target, path, { headers: { ...headers(ctx.creds), accept: "*/*" }, raw: true, timeoutMs: 120000 });
   if (!res.ok) throw new ServiceError("bad_response", S, `HTTP ${res.status}`, res.status);
-  const len = Number(res.headers.get("content-length") ?? 0);
-  if (len > max) throw new ServiceError("invalid", S, "too_large");
   const data = Buffer.from(await res.arrayBuffer());
-  if (data.length > max) throw new ServiceError("invalid", S, "too_large");
   const type = readable ? mime : (res.headers.get("content-type") ?? "image/jpeg");
   const base = info.originalFileName.replace(/\.[^.]+$/, "");
   const ext = readable ? "" : type.includes("webp") ? ".webp" : ".jpg";

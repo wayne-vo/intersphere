@@ -149,12 +149,18 @@ export async function stat(ctx: Ctx, path: string) {
 }
 
 /** Reads a whole file into memory (for handing it to another service). */
-export async function readFile(ctx: Ctx, path: string, maxBytes: number) {
-  const res = await call(S, ctx.target, davUrl(ctx, path), { headers: auth(ctx), raw: true, timeoutMs: 120000 });
+export async function readFile(ctx: Ctx, path: string) {
+  const res = await call(S, ctx.target, davUrl(ctx, path), { headers: auth(ctx), raw: true, timeoutMs: 30 * 60 * 1000 });
   if (!res.ok) throw new ServiceError(res.status === 404 ? "not_found" : "bad_response", S, `HTTP ${res.status}`, res.status);
   const data = Buffer.from(await res.arrayBuffer());
-  if (data.length > maxBytes) throw new ServiceError("invalid", S, "too_large");
   return { name: cleanPath(path).split("/").pop() ?? "document", type: res.headers.get("content-type") ?? "", data };
+}
+
+/** Opens a file for streaming (no size limit, nothing held in memory). */
+export async function openFile(ctx: Ctx, path: string) {
+  const res = await call(S, ctx.target, davUrl(ctx, path), { headers: auth(ctx), raw: true, timeoutMs: 60 * 60 * 1000 });
+  if (!res.ok || !res.body) throw new ServiceError(res.status === 404 ? "not_found" : "bad_response", S, `HTTP ${res.status}`, res.status);
+  return { type: res.headers.get("content-type") ?? "", size: Number(res.headers.get("content-length") ?? NaN), stream: res.body as unknown as AsyncIterable<Uint8Array> };
 }
 
 export async function mkdir(ctx: Ctx, path: string) {

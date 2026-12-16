@@ -51,7 +51,6 @@ function toArea(r: AreaRow): Area {
 }
 
 const MAX_AREAS = 60;
-const MAX_FILE = 200 * 1024 * 1024;
 
 const areaInput = z.object({
   name: z.string().trim().min(1).max(60),
@@ -296,7 +295,7 @@ export const areaRoutes = new Hono<AppEnv>()
     if (!area.paperless_tag) throw new HTTPException(400, { message: "area_without_tag" });
     const { path } = z.object({ path: z.string().min(2).max(2000) }).parse(await c.req.json());
     const nc = resolve(user.id, "nextcloud");
-    const file = await files.readFile({ target: nc.target, creds: nc.creds }, path, MAX_FILE);
+    const file = await files.readFile({ target: nc.target, creds: nc.creds }, path);
     return c.json(await paperless.upload(paperlessCtx(c), file, { tags: [area.paperless_tag] }));
   })
 

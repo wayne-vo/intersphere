@@ -8,7 +8,6 @@ import * as paperless from "../services/paperless.js";
 import { getServices } from "../settings.js";
 import { expiry, shareSchema } from "./share.js";
 
-const MAX_UPLOAD = 200 * 1024 * 1024;
 const indexCache = new Map<string, { at: number; data: paperless.IndexEntry[] }>();
 
 function ctxFor(c: Context<AppEnv>): paperless.Ctx {
@@ -134,10 +133,7 @@ export const paperlessRoutes = new Hono<AppEnv>()
     const q = z
       .object({ name: z.string().trim().min(1).max(250), title: z.string().trim().max(128).optional(), tag: z.coerce.number().int().positive().optional() })
       .parse(c.req.query());
-    const len = Number(c.req.header("content-length") ?? 0);
-    if (len > MAX_UPLOAD) throw new ServiceError("invalid", "paperless", "too_large");
     const data = Buffer.from(await c.req.arrayBuffer());
-    if (data.length > MAX_UPLOAD) throw new ServiceError("invalid", "paperless", "too_large");
     return c.json(await paperless.upload(ctxFor(c), { name: q.name, type: c.req.header("content-type") ?? "", data }, { title: q.title, tags: q.tag ? [q.tag] : undefined }));
   })
 
@@ -145,7 +141,7 @@ export const paperlessRoutes = new Hono<AppEnv>()
   .post("/from-nextcloud", async (c) => {
     const { path } = z.object({ path: z.string() }).parse(await c.req.json());
     const nc = resolve(c.get("user").id, "nextcloud");
-    const file = await files.readFile({ target: nc.target, creds: nc.creds }, path, MAX_UPLOAD);
+    const file = await files.readFile({ target: nc.target, creds: nc.creds }, path);
     return c.json(await paperless.upload(ctxFor(c), file));
   })
 
