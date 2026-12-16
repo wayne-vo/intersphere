@@ -1,22 +1,21 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpToLine, ChevronLeft, Clock, Search, Folder, Heart, Images, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Sparkles, Trash2, Upload, UserRound, X } from "lucide-react";
-import { PhotoPanelButton, PhotoSelectionProvider, SelectButton, WithPhotoPanel } from "@/components/photos/Selection";
+import { ArrowDownToLine, ArrowUpToLine, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
+import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
-import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
+import { errorMessage, useT } from "@/lib/i18n";
 import { bucketKey, personThumb, placeholderUrl, thumb, useAlbum, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
 import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
-import { serviceColor } from "@/components/ServiceIcon";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
 import { VirtualTimeline, monthId, useScrollArea } from "@/components/photos/Timeline";
 import { PhotoFrame, usePhotoFrame } from "@/components/photos/Frame";
-import { BarButton, BarSelectButton, PhoneTopBar, PhotoDock, SECTIONS, TextTabs, useLiveMonth } from "@/components/photos/PhoneChrome";
+import { BarButton, BarPanelButton, BarSelectButton, PhotoDock, PhotoSearchField, PhotoTopBar, ROUND_PIN, SECTIONS, TextTabs, useLiveMonth } from "@/components/photos/PhoneChrome";
 import { usePref, usePrefs } from "@/lib/prefs";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { PinButton } from "@/components/PinButton";
@@ -24,13 +23,6 @@ import { ComingSoonPage } from "@/pages/ComingSoon";
 import { FoldersRoot } from "./Folders";
 
 type Tab = "timeline" | "albums" | "folders" | "people" | "favorites";
-const tabs: { key: Tab; label: MessageKey; icon: typeof Clock }[] = [
-  { key: "timeline", label: "photos.timeline", icon: Clock },
-  { key: "albums", label: "photos.albums", icon: Images },
-  { key: "folders", label: "photos.folders", icon: Folder },
-  { key: "people", label: "photos.people", icon: UserRound },
-  { key: "favorites", label: "photos.favorites", icon: Heart },
-];
 
 function useImmichConnected() {
   const { data, isLoading } = useConnections();
@@ -45,109 +37,7 @@ export function PhotosPage() {
 }
 
 function PhotosInner() {
-  // Phones get their own layout (components/photos/PhoneChrome.tsx); iPad and desktop the page below.
-  return useIsDesktop() ? <DesktopPhotos /> : <PhonePhotos />;
-}
-
-function DesktopPhotos() {
-  const { t } = useT();
-  const [params, setParams] = useSearchParams();
-  const tab = (params.get("tab") as Tab | null) ?? "timeline";
-  const q = params.get("q") ?? "";
-  const [query, setQuery] = useState(q);
-
-  useEffect(() => {
-    const h = window.setTimeout(() => {
-      if (query === q) return;
-      const next = new URLSearchParams(params);
-      if (query.trim()) next.set("q", query.trim());
-      else next.delete("q");
-      setParams(next, { replace: true });
-    }, 450);
-    return () => window.clearTimeout(h);
-  }, [query]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const { view } = usePhotoGrid();
-  const conns = useConnections();
-  const paperless = !!conns.data?.find((c) => c.service === "paperless" && c.connected);
-  // The info panel where single photos are shown: search, favourites and the day/all timeline.
-  const inspector = !!q || tab === "favorites" || (tab === "timeline" && (view === "days" || view === "all"));
-
-  return (
-    <PhotoSelectionProvider key={tab + q} inspector={inspector}>
-    <PhotoDropZone className="-mx-4 sm:mx-0">
-      <div className="px-4 sm:px-0">
-        <div className="mb-4 flex items-end justify-between gap-3 animate-fade-up">
-          <div>
-            <div className="mb-3 h-1 w-7 rounded-full" style={{ background: serviceColor.immich }} />
-            <h1 className="font-display text-[34px] leading-tight font-extrabold tracking-tight md:text-[40px]">{t("nav.photos")}</h1>
-          </div>
-          <div className="flex gap-2">
-            <PhotoPanelButton />
-            {tab !== "albums" && tab !== "people" && tab !== "folders" && <SelectButton />}
-            <PhotoUploadButton />
-          </div>
-        </div>
-        <label className="mb-3 flex h-12 items-center gap-2.5 rounded-2xl border border-line bg-surface px-4 shadow-card">
-          <Sparkles className="size-5 shrink-0 text-[var(--svc-immich)]" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t("photos.search")}
-            className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-subtle"
-            enterKeyHint="search"
-          />
-          {query && (
-            <button onClick={() => setQuery("")} aria-label={t("common.close")}>
-              <X className="size-4 text-subtle" />
-            </button>
-          )}
-        </label>
-        {!q && (
-          <div className="no-scrollbar -mx-4 mb-3 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-            {tabs.map(({ key, label, icon: Icon }) => (
-              <button
-                key={key}
-                onClick={() => setParams(key === "timeline" ? {} : { tab: key }, { replace: true })}
-                className={cn(
-                  "flex h-9 shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-[13.5px] font-semibold transition",
-                  tab === key ? "border-transparent bg-fg text-bg" : "border-line bg-surface text-muted hover:text-fg",
-                )}
-              >
-                <Icon className="size-4" />
-                {t(label)}
-              </button>
-            ))}
-            {paperless && (
-              <Link
-                to="/photos/documents"
-                className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-semibold text-muted transition hover:text-fg"
-              >
-                <ScanText className="size-4" />
-                {t("docPhotos.chip")}
-              </Link>
-            )}
-          </div>
-        )}
-      </div>
-      <WithPhotoPanel>
-        {q ? (
-          <PagedGrid queryKey={["photos", "search", q]} path={`/photos/search?q=${encodeURIComponent(q)}`} empty={t("photos.noResults")} />
-        ) : tab === "timeline" ? (
-          <Timeline />
-        ) : tab === "albums" ? (
-          <Albums />
-        ) : tab === "folders" ? (
-          <FoldersRoot />
-        ) : tab === "people" ? (
-          <People />
-        ) : (
-          <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} />
-        )}
-      </WithPhotoPanel>
-    </PhotoDropZone>
-    </PhotoSelectionProvider>
-  );
+  return <PhotoBrowser />;
 }
 
 /** Search text in the URL (?q=), typed with a short delay. */
@@ -168,9 +58,14 @@ function useSearchQuery() {
   return { q, query, setQuery, params, setParams };
 }
 
-/** Phones: slim bar on top, photos fill the screen, section dock at the bottom. */
-function PhonePhotos() {
+/**
+ * One layout for every screen (components/photos/PhoneChrome.tsx): bar on top, photos fill the
+ * rest in their own frame, section dock at the bottom. iPad and desktop add the large title, a
+ * search field, upload, drag & drop and the info panel next to the frame.
+ */
+function PhotoBrowser() {
   const { t, locale } = useT();
+  const desktop = useIsDesktop();
   const { q, query, setQuery, params } = useSearchQuery();
   const tab = (params.get("tab") as Tab | null) ?? "timeline";
   const [searching, setSearching] = useState(!!q);
@@ -182,14 +77,18 @@ function PhonePhotos() {
   const total = buckets.data?.reduce((n, b) => n + b.count, 0);
   const dock = <PhotoDock current={tab} />;
   const timelineGrid = tab === "timeline" && (view === "days" || view === "all");
+  // The info panel where single photos are shown: search, favourites and the day/all timeline.
+  const inspector = desktop && (!!q || tab === "favorites" || timelineGrid);
 
   const section = SECTIONS.find((s) => s.key === tab) ?? SECTIONS[0];
   const title =
-    tab === "timeline"
-      ? timelineGrid && month
-        ? new Date(month).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" })
-        : t("nav.photos")
-      : t(section.label);
+    q && desktop
+      ? t("photos.search")
+      : tab === "timeline"
+        ? timelineGrid && month
+          ? new Date(month).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" })
+          : t("nav.photos")
+        : t(section.label);
   const subtitle = tab === "timeline" && total !== undefined ? t("photos.items", { n: formatNumber(total, locale) }) : undefined;
 
   const closeSearch = () => {
@@ -198,47 +97,38 @@ function PhonePhotos() {
   };
 
   return (
-    <PhotoSelectionProvider key={tab + q}>
-      <div className="-mx-4">
-        {searching ? (
+    <PhotoSelectionProvider key={tab + q} inspector={inspector}>
+      <PhotoDropZone className="-mx-4 sm:mx-0">
+        {searching && !desktop ? (
           <div className="mb-2 flex items-center gap-2 px-4">
-            <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-surface px-4">
-              <Sparkles className="size-[18px] shrink-0 text-[var(--svc-immich)]" />
-              <input
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                autoFocus
-                placeholder={t("photos.search")}
-                className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-subtle"
-                enterKeyHint="search"
-              />
-              {query && (
-                <button onClick={() => setQuery("")} aria-label={t("common.close")}>
-                  <X className="size-4 text-subtle" />
-                </button>
-              )}
-            </label>
+            <PhotoSearchField value={query} onChange={setQuery} autoFocus className="flex-1" />
             <button onClick={closeSearch} className="shrink-0 text-[15px] font-semibold text-accent">
               {t("common.cancel")}
             </button>
           </div>
         ) : (
-          <PhoneTopBar
+          <PhotoTopBar
             title={title}
             subtitle={subtitle}
             actions={
               <>
-                <BarButton label={t("photos.search")} onClick={() => setSearching(true)}>
-                  <Search />
-                </BarButton>
-                {(tab === "timeline" || tab === "favorites") && <BarSelectButton />}
+                {desktop ? (
+                  <PhotoSearchField value={query} onChange={setQuery} className="w-56 lg:w-72" />
+                ) : (
+                  <BarButton label={t("photos.search")} onClick={() => setSearching(true)}>
+                    <Search />
+                  </BarButton>
+                )}
+                {desktop && <BarPanelButton />}
+                {(tab === "timeline" || tab === "favorites" || !!q) && <BarSelectButton />}
+                {desktop && <PhotoUploadButton round />}
                 <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
                   <MoreHorizontal />
                 </BarButton>
               </>
             }
             below={
-              tab === "timeline" ? (
+              tab === "timeline" && !q ? (
                 <TextTabs<TimelineView>
                   value={view}
                   onChange={(v) => setPhotoGrid({ view: v })}
@@ -253,28 +143,30 @@ function PhonePhotos() {
             }
           />
         )}
-        {q ? (
-          <PhotoFrame key={"q" + q} footer={dock}>
-            <PagedGrid queryKey={["photos", "search", q]} path={`/photos/search?q=${encodeURIComponent(q)}`} empty={t("photos.noResults")} phone />
-          </PhotoFrame>
-        ) : tab === "timeline" ? (
-          <Timeline phone footer={dock} />
-        ) : (
-          <PhotoFrame key={tab} footer={dock} stickBottom={newestLast && (tab === "albums" || tab === "favorites")}>
-            <div className="pt-1">
-              {tab === "albums" ? (
-                <Albums reversed={newestLast} />
-              ) : tab === "folders" ? (
-                <FoldersRoot />
-              ) : tab === "people" ? (
-                <People />
-              ) : (
-                <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} phone reversed={newestLast} />
-              )}
-            </div>
-          </PhotoFrame>
-        )}
-      </div>
+        <WithPhotoPanel>
+          {q ? (
+            <PhotoFrame key={"q" + q} footer={dock}>
+              <PagedGrid queryKey={["photos", "search", q]} path={`/photos/search?q=${encodeURIComponent(q)}`} empty={t("photos.noResults")} phone />
+            </PhotoFrame>
+          ) : tab === "timeline" ? (
+            <Timeline footer={dock} />
+          ) : (
+            <PhotoFrame key={tab} footer={dock} stickBottom={newestLast && (tab === "albums" || tab === "favorites")}>
+              <div className="pt-1">
+                {tab === "albums" ? (
+                  <Albums reversed={newestLast} />
+                ) : tab === "folders" ? (
+                  <FoldersRoot />
+                ) : tab === "people" ? (
+                  <People />
+                ) : (
+                  <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} phone reversed={newestLast} />
+                )}
+              </div>
+            </PhotoFrame>
+          )}
+        </WithPhotoPanel>
+      </PhotoDropZone>
       <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid={timelineGrid || tab === "favorites" || !!q} />
     </PhotoSelectionProvider>
   );
@@ -322,7 +214,7 @@ export function PhotoOptionsSheet({ open, onClose, grid, albumId }: { open: bool
 }
 
 /** Picks photos/videos (the photo library on iPhone/iPad) and uploads them to Immich. */
-function PhotoUploadButton({ albumId, iconOnly, wide, onPicked }: { albumId?: string; iconOnly?: boolean; wide?: boolean; onPicked?: () => void }) {
+function PhotoUploadButton({ albumId, round, wide, onPicked }: { albumId?: string; round?: boolean; wide?: boolean; onPicked?: () => void }) {
   const { t } = useT();
   const { uploadPhotos } = useUploads();
   const input = useRef<HTMLInputElement>(null);
@@ -340,14 +232,10 @@ function PhotoUploadButton({ albumId, iconOnly, wide, onPicked }: { albumId?: st
           onPicked?.();
         }}
       />
-      {iconOnly ? (
-        <button
-          onClick={() => input.current?.click()}
-          aria-label={t("photos.upload")}
-          className="flex size-9 items-center justify-center rounded-xl border border-line bg-surface text-muted hover:text-fg"
-        >
-          <Upload className="size-4" />
-        </button>
+      {round ? (
+        <BarButton label={t("photos.upload")} onClick={() => input.current?.click()}>
+          <Upload />
+        </BarButton>
       ) : wide ? (
         <Button size="lg" variant="primary" className="w-full" icon={<Upload className="size-4" />} onClick={() => input.current?.click()}>
           {t("photos.upload")}
@@ -421,57 +309,21 @@ function useNearViewport<T extends HTMLElement>(initial = false, margin = "800px
 /** Per user (synced across devices): newest photos at the bottom, opening at the end – like iCloud Photos. */
 export const NEWEST_LAST_PREF = "photos.newestLast";
 
-/** `phone`: no toolbar (the view switch is in the top bar), always in a frame with `footer` (the dock). */
-function Timeline({ phone = false, footer }: { phone?: boolean; footer?: React.ReactNode }) {
+/** The timeline in its photo frame; the view switch is in the top bar, order and tile size in the "…" sheet. */
+function Timeline({ footer }: { footer?: React.ReactNode }) {
   const { t } = useT();
   const buckets = useBuckets();
   const prefs = usePrefs();
-  const [newestLast, setNewestLast] = usePref(NEWEST_LAST_PREF, false);
-  const { view } = usePhotoGrid();
+  const [newestLast] = usePref(NEWEST_LAST_PREF, false);
 
   if (buckets.isLoading || prefs.isLoading) return <GridSkeleton count={24} />;
   if (buckets.isError) return <Notice tone="danger">{errorMessage(t, buckets.error)}</Notice>;
   if (!buckets.data?.length) return <Empty text={t("photos.empty")} />;
-
-  const order = (
-    <button
-      onClick={() => setNewestLast(!newestLast)}
-      title={newestLast ? t("photos.order.newestLast") : t("photos.order.newestFirst")}
-      aria-label={newestLast ? t("photos.order.newestLast") : t("photos.order.newestFirst")}
-      className="flex h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-line bg-surface px-3 text-[13px] font-semibold text-muted transition hover:text-fg"
-    >
-      {newestLast ? <ArrowDownToLine className="size-4" /> : <ArrowUpToLine className="size-4" />}
-      <span className="hidden lg:inline">{newestLast ? t("photos.order.newestLast") : t("photos.order.newestFirst")}</span>
-    </button>
-  );
-  const toolbar = (children: React.ReactNode) => (
-    <div className="mb-4 flex flex-wrap items-center gap-2 px-4 sm:px-0">
-      {/* View switch and order share the first row on phones; the size control wraps below. */}
-      <div className="flex w-full gap-2 sm:w-auto">
-        {children}
-        {order}
-      </div>
-      {(view === "days" || view === "all") && <GridSizeControl className="ml-auto" />}
-    </div>
-  );
-  // Newest at the bottom: the photos get a scroll frame of their own (header stays put) that opens at the end.
-  return <TimelineBody key={String(newestLast)} buckets={buckets.data} reversed={newestLast} toolbar={toolbar} phone={phone} footer={footer} />;
+  // Newest at the bottom: the frame opens at the end.
+  return <TimelineBody key={String(newestLast)} buckets={buckets.data} reversed={newestLast} footer={footer} />;
 }
 
-function TimelineBody({
-  buckets,
-  reversed,
-  toolbar,
-  phone,
-  footer,
-}: {
-  buckets: Bucket[];
-  reversed: boolean;
-  toolbar: (children: React.ReactNode) => React.ReactNode;
-  phone: boolean;
-  footer?: React.ReactNode;
-}) {
-  const { t } = useT();
+function TimelineBody({ buckets, reversed, footer }: { buckets: Bucket[]; reversed: boolean; footer?: React.ReactNode }) {
   const qc = useQueryClient();
   const { view } = usePhotoGrid();
   const [viewer, setViewer] = useState<{ list: Asset[]; index: number } | null>(null);
@@ -492,49 +344,23 @@ function TimelineBody({
   const show = (v: TimelineView, target: string | null = null) => {
     setPhotoGrid({ view: v });
     setJump(target);
-    if (!target && !reversed) window.scrollTo({ top: 0 });
   };
-
-  const segmented = (
-    <Segmented<TimelineView>
-      className="min-w-0 flex-1 sm:flex-none"
-      value={view}
-      onChange={(v) => show(v)}
-      options={[
-        { value: "years", label: t("photos.view.years") },
-        { value: "months", label: t("photos.view.months") },
-        { value: "days", label: t("photos.view.days") },
-        { value: "all", label: t("photos.view.all") },
-      ]}
-    />
-  );
-  const switcher = phone ? null : toolbar(segmented);
-  const body = (
-    <>
-      {view === "years" ? (
-        <YearsView buckets={buckets} reversed={reversed} onPick={(y) => show("months", yearId(y))} />
-      ) : view === "months" ? (
-        <MonthsView buckets={buckets} reversed={reversed} onPick={(b) => show("days", monthId(b))} />
-      ) : (
-        <GridZoom>
-          <VirtualTimeline buckets={buckets} byDay={view === "days"} reversed={reversed} liveTitle={phone} onOpen={open} />
-        </GridZoom>
-      )}
-      <JumpTo target={jump} view={view} />
-    </>
-  );
 
   return (
     <div>
-      {switcher}
-      {reversed || phone ? (
-        // A tapped year/month is scrolled to – then the frame must not cling to its end.
-        <PhotoFrame key={view} stickBottom={reversed && !jump} footer={footer}>
-          {body}
-        </PhotoFrame>
-      ) : (
-        body
-      )}
+      {/* A tapped year/month is scrolled to – then the frame must not cling to its end. */}
+      <PhotoFrame key={view} stickBottom={reversed && !jump} footer={footer}>
+        {view === "years" ? (
+          <YearsView buckets={buckets} reversed={reversed} onPick={(y) => show("months", yearId(y))} />
+        ) : view === "months" ? (
+          <MonthsView buckets={buckets} reversed={reversed} onPick={(b) => show("days", monthId(b))} />
+        ) : (
+          <GridZoom>
+            <VirtualTimeline buckets={buckets} byDay={view === "days"} reversed={reversed} liveTitle onOpen={open} />
+          </GridZoom>
+        )}
+        <JumpTo target={jump} view={view} />
+      </PhotoFrame>
       {viewer && <PhotoViewer assets={viewer.list} index={viewer.index} onIndex={(index) => setViewer({ ...viewer, index })} onClose={() => setViewer(null)} />}
     </div>
   );
@@ -803,86 +629,50 @@ export function AlbumPage() {
   const [newestLast] = usePref(NEWEST_LAST_PREF, false);
   const [sheet, setSheet] = useState(false);
   const back = useBack("/photos?tab=albums");
-  // Phones list the album in the chosen order (newest at the bottom: oldest first, opening at the end).
-  const phoneAssets = useMemo(() => {
+  // The album in the chosen order (newest at the bottom: oldest first, opening at the end).
+  const assets = useMemo(() => {
     const list = album.data?.assets ?? [];
     return newestLast ? [...list].reverse() : list;
   }, [album.data, newestLast]);
   if (isLoading) return <Spinner />;
   if (!connected) return <ComingSoonPage service="immich" />;
-  if (!desktop)
-    return (
-      <PhotoSelectionProvider albumId={id}>
-        <div className="-mx-4">
-          <PhoneTopBar
-            back={{ label: t("photos.albums"), onClick: back }}
-            title={album.data?.name ?? " "}
-            subtitle={album.data ? t("photos.items", { n: formatNumber(album.data.count, locale) }) : t("common.loading")}
-            actions={
-              <>
-                <BarSelectButton />
-                <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
-                  <MoreHorizontal />
-                </BarButton>
-                {album.data && <AlbumMenu id={id} name={album.data.name} round />}
-              </>
-            }
-          />
+  return (
+    <PhotoSelectionProvider albumId={id} inspector={desktop}>
+      <PhotoDropZone className="-mx-4 sm:mx-0" albumId={id}>
+        <PhotoTopBar
+          back={{ label: t("photos.albums"), onClick: back }}
+          title={album.data?.name ?? " "}
+          subtitle={album.data ? t("photos.items", { n: formatNumber(album.data.count, locale) }) : t("common.loading")}
+          actions={
+            <>
+              {desktop && album.data && <PinButton spec={{ kind: "album", target: id, label: album.data.name }} className={ROUND_PIN} />}
+              {desktop && <BarPanelButton />}
+              <BarSelectButton />
+              {desktop && <PhotoUploadButton albumId={id} round />}
+              <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
+                <MoreHorizontal />
+              </BarButton>
+              {album.data && <AlbumMenu id={id} name={album.data.name} round />}
+            </>
+          }
+        />
+        <WithPhotoPanel>
           <PhotoFrame stickBottom={newestLast} footer={<PhotoDock current="albums" />}>
-            {album.data?.description && <p className="mb-3 px-4 text-[14px] text-muted">{album.data.description}</p>}
+            {album.data?.description && <p className="mb-3 px-4 text-[14px] text-muted sm:px-0">{album.data.description}</p>}
             {album.isError ? (
               <Notice tone="danger">{errorMessage(t, album.error)}</Notice>
             ) : album.data ? (
               <GridZoom>
-                <PhotoGrid assets={phoneAssets} onOpen={setViewer} />
+                <PhotoGrid assets={assets} onOpen={setViewer} />
               </GridZoom>
             ) : (
               <GridSkeleton />
             )}
           </PhotoFrame>
-        </div>
-        <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid albumId={id} />
-        {viewer !== null && album.data && <PhotoViewer assets={phoneAssets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
-      </PhotoSelectionProvider>
-    );
-  return (
-    <PhotoSelectionProvider albumId={id} inspector>
-    <PhotoDropZone className="-mx-4 sm:mx-0" albumId={id}>
-      <div className="px-4 sm:px-0">
-        <div className="flex items-center justify-between gap-2">
-          <BackTo to="/photos?tab=albums" label={t("photos.albums")} />
-          <div className="flex gap-2">
-            <PhotoPanelButton />
-            <SelectButton />
-            <PhotoUploadButton albumId={id} />
-            {album.data && <AlbumMenu id={id} name={album.data.name} />}
-          </div>
-        </div>
-        <div className="mt-2 mb-1 flex items-center gap-2">
-          <h1 className="font-display text-[30px] leading-tight font-extrabold tracking-tight md:text-[38px]">{album.data?.name ?? " "}</h1>
-          {album.data && <PinButton spec={{ kind: "album", target: id, label: album.data.name }} />}
-        </div>
-        <p className="mb-5 text-[14px] text-muted">{album.data ? t("photos.items", { n: formatNumber(album.data.count, locale) }) : t("common.loading")}</p>
-        {album.data?.description && <p className="mb-5 text-[14.5px] text-muted">{album.data.description}</p>}
-      </div>
-      {album.isError ? (
-        <Notice tone="danger">{errorMessage(t, album.error)}</Notice>
-      ) : album.data ? (
-        <>
-          <div className="mb-3 flex justify-end px-4 sm:px-0">
-            <GridSizeControl />
-          </div>
-          <WithPhotoPanel>
-            <GridZoom>
-              <PhotoGrid assets={album.data.assets} onOpen={setViewer} />
-            </GridZoom>
-          </WithPhotoPanel>
-        </>
-      ) : (
-        <GridSkeleton />
-      )}
-      {viewer !== null && album.data && <PhotoViewer assets={album.data.assets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
-    </PhotoDropZone>
+        </WithPhotoPanel>
+      </PhotoDropZone>
+      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid albumId={id} />
+      {viewer !== null && album.data && <PhotoViewer assets={assets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
     </PhotoSelectionProvider>
   );
 }
@@ -1052,55 +842,35 @@ export function PersonPage() {
   const back = useBack("/photos?tab=people");
   if (isLoading) return <Spinner />;
   if (!connected) return <ComingSoonPage service="immich" />;
-  if (!desktop)
-    return (
-      <PhotoSelectionProvider>
-        <div className="-mx-4">
-          <PhoneTopBar
-            back={{ label: t("photos.people"), onClick: back }}
-            title={
-              <span className="flex min-w-0 items-center gap-2.5">
-                <img src={personThumb(id)} alt="" className="size-8 shrink-0 rounded-full object-cover" />
-                <span className="truncate">{name || t("photos.unnamed")}</span>
-              </span>
-            }
-            actions={
-              <>
-                <BarSelectButton />
-                <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
-                  <MoreHorizontal />
-                </BarButton>
-              </>
-            }
-          />
+  return (
+    <PhotoSelectionProvider inspector={desktop}>
+      <div className="-mx-4 sm:mx-0">
+        <PhotoTopBar
+          back={{ label: t("photos.people"), onClick: back }}
+          title={
+            <span className="flex min-w-0 items-center gap-2.5 md:gap-3.5">
+              <img src={personThumb(id)} alt="" className="size-8 shrink-0 rounded-full object-cover md:size-12 md:shadow-card" />
+              <span className="truncate">{name || t("photos.unnamed")}</span>
+            </span>
+          }
+          actions={
+            <>
+              {desktop && <PinButton spec={{ kind: "person", target: id, label: name || t("photos.unnamed") }} className={ROUND_PIN} />}
+              {desktop && <BarPanelButton />}
+              <BarSelectButton />
+              <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
+                <MoreHorizontal />
+              </BarButton>
+            </>
+          }
+        />
+        <WithPhotoPanel>
           <PhotoFrame stickBottom={newestLast} footer={<PhotoDock current="people" />}>
             <PagedGrid queryKey={["photos", "person", id]} path={`/photos/people/${id}/assets`} empty={t("photos.empty")} phone reversed={newestLast} />
           </PhotoFrame>
-        </div>
-        <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid />
-      </PhotoSelectionProvider>
-    );
-  return (
-    <PhotoSelectionProvider inspector>
-    <div className="-mx-4 sm:mx-0">
-      <div className="px-4 sm:px-0">
-        <div className="flex items-center justify-between">
-          <BackTo to="/photos?tab=people" label={t("photos.people")} />
-          <div className="flex gap-2">
-            <PhotoPanelButton />
-            <SelectButton />
-          </div>
-        </div>
-        <div className="mt-3 mb-5 flex items-center gap-4">
-          <img src={personThumb(id)} alt="" className="size-16 rounded-full object-cover shadow-card" />
-          <h1 className="font-display text-[28px] leading-tight font-extrabold tracking-tight md:text-[36px]">{name || t("photos.unnamed")}</h1>
-          <PinButton spec={{ kind: "person", target: id, label: name || t("photos.unnamed") }} />
-        </div>
+        </WithPhotoPanel>
       </div>
-      <WithPhotoPanel>
-        <PagedGrid queryKey={["photos", "person", id]} path={`/photos/people/${id}/assets`} empty={t("photos.empty")} />
-      </WithPhotoPanel>
-    </div>
+      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid />
     </PhotoSelectionProvider>
   );
 }
@@ -1111,13 +881,4 @@ export function useBack(to: string) {
   return () => (window.history.length > 1 ? navigate(-1) : navigate(to));
 }
 
-function BackTo({ to, label }: { to: string; label: string }) {
-  const navigate = useNavigate();
-  return (
-    <button onClick={() => (window.history.length > 1 ? navigate(-1) : navigate(to))} className="-ml-1 flex items-center gap-0.5 text-[15px] font-semibold text-accent">
-      <ChevronLeft className="size-5" />
-      {label}
-    </button>
-  );
-}
 
