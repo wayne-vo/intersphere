@@ -244,3 +244,53 @@ export function formatDuration(seconds: unknown) {
   const s = total % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
 }
+
+// ---- Folders (Immich tags shown as folders) -------------------------------------------
+
+export interface PhotoFolder {
+  id: string;
+  name: string;
+  path: string;
+  /** Number of direct sub-folders. */
+  folders: number;
+  /** Photos including all sub-folders. */
+  count: number;
+  cover: string | null;
+  thumbhash: string | null;
+}
+
+export interface FolderNode {
+  id: string;
+  name: string;
+  path: string;
+  parentId: string | null;
+}
+
+export const foldersKey = ["photos", "folders"] as const;
+
+export function useFolderTree(enabled = true) {
+  return useQuery({ enabled, queryKey: [...foldersKey, "tree"], queryFn: () => api<FolderNode[]>("/photos/folders"), staleTime: 60_000 });
+}
+
+export function useRootFolders() {
+  return useQuery({ queryKey: [...foldersKey, "root"], queryFn: () => api<{ folders: PhotoFolder[] }>("/photos/folders/root"), staleTime: 60_000 });
+}
+
+export function useFolder(id: string) {
+  return useQuery({
+    enabled: !!id,
+    queryKey: [...foldersKey, "folder", id],
+    queryFn: () =>
+      api<{ id: string; name: string; path: string; parentId: string | null; trail: { id: string; name: string }[]; folders: PhotoFolder[] }>(`/photos/folders/${id}`),
+    staleTime: 60_000,
+  });
+}
+
+export function useFolderAssets(id: string, withSubfolders: boolean) {
+  return useQuery({
+    enabled: !!id,
+    queryKey: [...foldersKey, "assets", id, withSubfolders],
+    queryFn: () => api<{ assets: Asset[]; truncated: boolean }>(`/photos/folders/${id}/assets${withSubfolders ? "?all=1" : ""}`),
+    staleTime: 60_000,
+  });
+}

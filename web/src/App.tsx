@@ -29,6 +29,7 @@ const ConnectionsPage = lazy(() => import("@/pages/settings/Connections").then((
 const PhotosPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PhotosPage })));
 const DocumentPhotosPage = lazy(() => import("@/pages/photos/DocumentPhotos").then((m) => ({ default: m.DocumentPhotosPage })));
 const AlbumPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.AlbumPage })));
+const FolderPage = lazy(() => import("@/pages/photos/Folders").then((m) => ({ default: m.FolderPage })));
 const PersonPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PersonPage })));
 const ServicesPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.ServicesPage })));
 const UsersPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.UsersPage })));
@@ -88,6 +89,7 @@ export function App() {
           <Route path="photos" element={<PhotosPage />} />
           <Route path="photos/documents" element={<DocumentPhotosPage />} />
           <Route path="photos/albums/:id" element={<AlbumPage />} />
+          <Route path="photos/folders/:id" element={<FolderPage />} />
           <Route path="photos/people/:id" element={<PersonPage />} />
           <Route path="settings" element={<SettingsLayout />}>
             <Route index element={<SettingsIndex />} />

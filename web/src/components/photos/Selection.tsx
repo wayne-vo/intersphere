@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Download, FolderMinus, Heart, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
+import { CheckCircle2, Download, FolderInput, FolderMinus, Heart, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
+import { AddToFolderDialog } from "./FolderPicker";
 import { api } from "@/lib/api";
 import { download } from "@/lib/download";
 import { errorMessage, useT } from "@/lib/i18n";
@@ -29,7 +30,18 @@ interface Ctx {
 const SelectionContext = createContext<Ctx | null>(null);
 export const usePhotoSelection = () => useContext(SelectionContext);
 
-export function PhotoSelectionProvider({ children, albumId, inspector = false }: { children: ReactNode; albumId?: string; inspector?: boolean }) {
+export function PhotoSelectionProvider({
+  children,
+  albumId,
+  folderId,
+  inspector = false,
+}: {
+  children: ReactNode;
+  albumId?: string;
+  /** Photos lie directly in this folder (Immich tag): offers "Aus Ordner". */
+  folderId?: string;
+  inspector?: boolean;
+}) {
   const [active, setActive] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
   const panel = usePhotoPanel(inspector);
@@ -63,7 +75,7 @@ export function PhotoSelectionProvider({ children, albumId, inspector = false }:
   return (
     <SelectionContext.Provider value={ctx}>
       {children}
-      {active && <SelectionBar albumId={albumId} />}
+      {active && <SelectionBar albumId={albumId} folderId={folderId} />}
       {/* Room so the bar never covers the last photos. */}
       {active && <div className="h-36" aria-hidden />}
     </SelectionContext.Provider>
@@ -101,26 +113,29 @@ export function SelectButton() {
   );
 }
 
-function SelectionBar({ albumId }: { albumId?: string }) {
+function SelectionBar({ albumId, folderId }: { albumId?: string; folderId?: string }) {
   const { t } = useT();
   const sel = usePhotoSelection()!;
   const qc = useQueryClient();
   const ids = [...sel.selected];
   const n = ids.length;
-  const [dialog, setDialog] = useState<"album" | "share" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"album" | "folder" | "share" | "delete" | null>(null);
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["photos"] });
     sel.clear();
   };
   const fav = useMutation({ mutationFn: () => api("/photos/favorite", { method: "PUT", body: { ids, favorite: true } }), onSuccess: done });
   const remove = useMutation({ mutationFn: () => api(`/photos/albums/${albumId}/remove`, { body: { ids } }), onSuccess: done });
+  const unfolder = useMutation({ mutationFn: () => api(`/photos/folders/${folderId}/remove`, { body: { ids } }), onSuccess: done });
 
   const actions: { key: string; label: string; icon: ReactNode; onClick: () => void; danger?: boolean; hidden?: boolean; busy?: boolean }[] = [
     { key: "album", label: t("photos.addToAlbum"), icon: <ImagePlus />, onClick: () => setDialog("album") },
+    { key: "folder", label: t("photos.toFolder"), icon: <FolderInput />, onClick: () => setDialog("folder") },
     { key: "share", label: t("share.link"), icon: <Link2 />, onClick: () => setDialog("share") },
     { key: "download", label: t("files.download"), icon: <Download />, onClick: () => download(ids.map((id) => ({ url: original(id) }))) },
     { key: "fav", label: t("files.favorite"), icon: <Heart />, onClick: () => fav.mutate(), busy: fav.isPending },
     { key: "remove", label: t("photos.removeFromAlbum"), icon: <FolderMinus />, onClick: () => remove.mutate(), hidden: !albumId, busy: remove.isPending },
+    { key: "unfolder", label: t("photos.removeFromFolder"), icon: <FolderMinus />, onClick: () => unfolder.mutate(), hidden: !folderId, busy: unfolder.isPending },
     { key: "delete", label: t("common.delete"), icon: <Trash2 />, onClick: () => setDialog("delete"), danger: true },
   ];
 
@@ -154,6 +169,7 @@ function SelectionBar({ albumId }: { albumId?: string }) {
             ))}
         </div>
       </div>
+      {dialog === "folder" && <AddToFolderDialog ids={ids} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "album" && <AlbumPickerDialog ids={ids} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "share" && (
         <ShareLinkDialog
