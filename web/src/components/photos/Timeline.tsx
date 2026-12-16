@@ -300,7 +300,9 @@ function Month({
     <section id={monthId(box.bucket)} className="absolute inset-x-0 scroll-mt-2" style={{ top: box.top, height: box.height }}>
       <div
         ref={headerRef}
-        className={`sticky top-0 z-10 flex items-baseline justify-between bg-gradient-to-b from-bg via-bg/90 to-transparent px-4 pb-2 sm:px-1 ${framed ? "pt-2" : "pt-[max(0.5rem,env(safe-area-inset-top))]"}`}
+        // Solid bar in the page colour with a hairline: photos pass underneath it, the label stays readable
+        // (no fading gradient – over pictures it made the month unreadable).
+        className={`sticky top-0 z-10 flex items-baseline justify-between border-b border-line bg-bg px-4 pb-2 sm:px-1 ${framed ? "pt-2" : "pt-[max(0.5rem,env(safe-area-inset-top))]"}`}
       >
         <h2 className="font-display text-[19px] font-bold tracking-tight">{label}</h2>
         <span className="text-[12.5px] text-subtle">{t("photos.items", { n: formatNumber(box.count, locale) })}</span>
