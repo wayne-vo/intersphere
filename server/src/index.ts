@@ -98,7 +98,8 @@ if (fs.existsSync(indexFile)) {
   console.warn(`[intersphere] Web build not found at ${config.webDir} – serving API only.`);
 }
 
-serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => {
+// No overall request time limit (Node's default is 5 minutes): large uploads and downloads may take longer.
+serve({ fetch: app.fetch, port: config.port, hostname: config.host, serverOptions: { requestTimeout: 0 } }, (info) => {
   console.log(`[intersphere] ${config.version} listening on http://${info.address}:${info.port}`);
   if (!config.publicUrl) console.warn("[intersphere] PUBLIC_URL is not set. Set it to the address users open Intersphere at.");
 });
