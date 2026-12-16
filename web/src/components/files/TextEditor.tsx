@@ -23,8 +23,8 @@ import { highlightSelectionMatches, openSearchPanel, closeSearchPanel, searchPan
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, syntaxHighlighting } from "@codemirror/language";
 import { closeBrackets, closeBracketsKeymap } from "@codemirror/autocomplete";
 import { tags } from "@lezer/highlight";
-import { Copy, Download, Redo2, Save, Search, Undo2, WrapText } from "lucide-react";
-import { downloadUrl, fsBase, type FileEntry } from "@/lib/files";
+import { Code2, Columns2, Copy, Download, Eye, Redo2, Save, Search, Undo2, WrapText } from "lucide-react";
+import { downloadUrl, fsBase, isHtml, type FileEntry } from "@/lib/files";
 import { useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
 import { languageFor } from "@/lib/editorLang";
@@ -34,12 +34,15 @@ import { Button, Spinner, cn } from "@/components/ui";
 const MAX_BYTES = 5 * 1024 * 1024;
 const PREFS_KEY = "intersphere.editor";
 
-type Prefs = { wrap: boolean; dupes: boolean };
+/** HTML files: source, rendered page, or both side by side (wide screens). */
+export type HtmlView = "code" | "preview" | "split";
+type Prefs = { wrap: boolean; dupes: boolean; htmlView: HtmlView };
+const DEFAULT_PREFS: Prefs = { wrap: true, dupes: false, htmlView: "code" };
 function loadPrefs(): Prefs {
   try {
-    return { wrap: true, dupes: false, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
+    return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
   } catch {
-    return { wrap: true, dupes: false };
+    return DEFAULT_PREFS;
   }
 }
 function savePrefs(p: Prefs) {
@@ -225,7 +228,7 @@ const GERMAN = {
 
 // ---- Component ----------------------------------------------------------------------
 
-export default function TextEditor({ entry }: { entry: FileEntry }) {
+export default function TextEditor({ entry, initialView }: { entry: FileEntry; initialView?: HtmlView }) {
   const { t, locale } = useT();
   const qc = useQueryClient();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -253,18 +256,28 @@ export default function TextEditor({ entry }: { entry: FileEntry }) {
         </Button>
       </div>
     );
-  return <Editor entry={entry} file={loaded} german={locale === "de"} onSaved={() => void qc.invalidateQueries({ queryKey: ["files"] })} />;
+  return (
+    <Editor
+      entry={entry}
+      file={loaded}
+      german={locale === "de"}
+      initialView={initialView}
+      onSaved={() => void qc.invalidateQueries({ queryKey: ["files"] })}
+    />
+  );
 }
 
 function Editor({
   entry,
   file,
   german,
+  initialView,
   onSaved,
 }: {
   entry: FileEntry;
   file: { text: string; crlf: boolean; bom: boolean };
   german: boolean;
+  initialView?: HtmlView;
   onSaved: () => void;
 }) {
   const { t } = useT();
@@ -283,6 +296,10 @@ function Editor({
   const [lang, setLang] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const comp = useRef({ wrap: new Compartment(), dupes: new Compartment(), lang: new Compartment() }).current;
+  const html = isHtml(entry);
+  const [htmlView, setHtmlView] = useState<HtmlView>(() => initialView ?? loadPrefs().htmlView);
+  const [page, setPage] = useState(file.text);
+  const pageTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   // Create the editor once per file.
   useEffect(() => {
@@ -326,6 +343,9 @@ function Editor({
         if (u.docChanged) {
           setDirty(!s.doc.eq(saved.current!));
           setStatus(null);
+          // The page preview follows the source, a moment after typing stops.
+          clearTimeout(pageTimer.current);
+          pageTimer.current = setTimeout(() => setPage(s.doc.toString()), 300);
         }
         if (u.docChanged || u.selectionSet) {
           const head = s.selection.main.head;
@@ -354,6 +374,7 @@ function Editor({
     });
     return () => {
       alive = false;
+      clearTimeout(pageTimer.current);
       v.destroy();
       view.current = null;
     };
@@ -422,6 +443,16 @@ function Editor({
     }
   };
 
+  const chooseView = (next: HtmlView) => {
+    setHtmlView(next);
+    const p = { ...loadPrefs(), htmlView: next };
+    setPrefs(p);
+    savePrefs(p);
+    if (next !== "preview") requestAnimationFrame(() => view.current?.requestMeasure());
+  };
+  const showCode = !html || htmlView !== "preview";
+  const showPage = html && htmlView !== "code";
+
   const run = (cmd: (v: EditorView) => boolean) => {
     const v = view.current;
     if (!v) return;
@@ -468,19 +499,50 @@ function Editor({
           <Copy className="size-4" />
           <span className="hidden sm:inline">{t("textEditor.dupes")}</span>
         </button>
+        {html && (
+          <>
+            <span className="mx-1 h-5 w-px shrink-0 bg-white/10" />
+            <button className={cn(tool, htmlView === "code" && on)} onClick={() => chooseView("code")} aria-pressed={htmlView === "code"} title={t("textEditor.viewCode")}>
+              <Code2 className="size-4" />
+              <span className="hidden sm:inline">{t("textEditor.viewCode")}</span>
+            </button>
+            <button className={cn(tool, htmlView === "preview" && on)} onClick={() => chooseView("preview")} aria-pressed={htmlView === "preview"} title={t("textEditor.viewPage")}>
+              <Eye className="size-4" />
+              <span className="hidden sm:inline">{t("textEditor.viewPage")}</span>
+            </button>
+            <button className={cn(tool, "hidden lg:flex", htmlView === "split" && on)} onClick={() => chooseView("split")} aria-pressed={htmlView === "split"} title={t("textEditor.viewSplit")}>
+              <Columns2 className="size-4" />
+              <span>{t("textEditor.viewSplit")}</span>
+            </button>
+          </>
+        )}
         <div className="ml-auto shrink-0 pl-2 text-[12px] whitespace-nowrap text-white/50">
           {saving ? t("textEditor.saving") : dirty ? t("textEditor.unsaved") : status === "saved" ? t("textEditor.saved") : status === "error" ? <span className="text-red-400">{t("textEditor.saveFailed")}</span> : null}
         </div>
       </div>
 
-      {/* Editor */}
-      <div ref={host} className="min-h-0 flex-1 text-[16px] md:text-[13.5px]" />
+      {/* Editor, and for HTML the rendered page (no scripts, own origin: cannot reach the app) */}
+      <div className="flex min-h-0 flex-1">
+        <div ref={host} className={cn("min-h-0 min-w-0 flex-1 text-[16px] md:text-[13.5px]", !showCode && "hidden", showPage && "max-lg:hidden")} />
+        {showPage && (
+          <div className={cn("flex min-h-0 min-w-0 flex-1 flex-col bg-white", showCode && "lg:border-l lg:border-white/10")}>
+            <iframe
+              title={entry.name}
+              srcDoc={page}
+              sandbox=""
+              referrerPolicy="no-referrer"
+              className="min-h-0 w-full flex-1 border-0 bg-white"
+            />
+          </div>
+        )}
+      </div>
 
       {/* Status bar */}
       <div className="flex shrink-0 items-center gap-3 border-t border-white/10 px-3 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-[11.5px] text-white/50">
         <span>{t("textEditor.position", { line: pos.line, col: pos.col })}</span>
         {pos.sel > 0 && <span>{t("textEditor.selected", { n: pos.sel })}</span>}
         {prefs.dupes && <span className={cn(dupes > 0 && "text-amber-400")}>{t("textEditor.dupeCount", { n: dupes })}</span>}
+        {showPage && <span className="hidden sm:inline">{t("textEditor.pageHint")}</span>}
         <span className="ml-auto">{lang ?? t("textEditor.plainText")}</span>
         <span>{file.crlf ? "CRLF" : "LF"}</span>
         <span>UTF-8{file.bom ? " BOM" : ""}</span>

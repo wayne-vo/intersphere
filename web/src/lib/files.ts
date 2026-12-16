@@ -105,6 +105,18 @@ export function hasExtension(name: string) {
 
 export const OFFICE_KINDS: FileKind[] = ["document", "spreadsheet", "presentation"];
 
+/** How the viewer shows a file: its usual way, in the code editor, or (HTML) as a rendered page. */
+export type OpenAs = "default" | "code" | "web";
+
+export function isHtml(e: { type: string; mime: string; name: string }) {
+  return e.type === "file" && (["html", "htm", "xhtml", "shtml"].includes(ext(e.name)) || e.mime === "text/html" || e.mime === "application/xhtml+xml");
+}
+
+/** "Open with → code editor": any file that is not obviously media or an archive (binaries are caught by the editor). */
+export function canOpenAsCode(e: { type: string; mime: string; name: string }) {
+  return e.type === "file" && !["image", "video", "audio", "archive"].includes(fileKind(e));
+}
+
 export function previewUrl(e: { fileId: number | null; etag: string }, size = 256, crop = true) {
   if (!e.fileId) return null;
   return `/api/files/preview?fileId=${e.fileId}&size=${size}&crop=${crop ? 1 : 0}&etag=${encodeURIComponent(e.etag)}`;

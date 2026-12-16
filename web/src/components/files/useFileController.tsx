@@ -1,21 +1,22 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, Copy, Download, ImageUp, ExternalLink, FileInput, FolderInput, PencilLine, Pin, PinOff, Share2, Star, Trash2, Eye, CloudUpload, SlidersHorizontal } from "lucide-react";
+import { Archive, Copy, Download, ImageUp, ExternalLink, FileInput, FolderInput, PencilLine, Pin, PinOff, Share2, Star, Trash2, Eye, CloudUpload, SlidersHorizontal, AppWindow } from "lucide-react";
 import { api, useConnections, useMe } from "@/lib/api";
 import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
 import { download } from "@/lib/download";
-import { canWrite, downloadUrl, fileKind, folderRoute, fsBase, joinPath, OFFICE_KINDS, parentOf, useDrives, zipUrl, type FileEntry } from "@/lib/files";
+import { canWrite, downloadUrl, fileKind, folderRoute, fsBase, joinPath, OFFICE_KINDS, parentOf, useDrives, zipUrl, type FileEntry, type OpenAs } from "@/lib/files";
 import { useShortcuts } from "@/lib/sidebar";
 import { errorMessage, useT } from "@/lib/i18n";
 import { ActionSheet, ContextMenu, MoveDialog, NameDialog, PhotoTargetDialog, ShareDialog, type SheetAction } from "./Dialogs";
-import { Viewer } from "./Viewer";
+import { openWithOptions, Viewer } from "./Viewer";
 import { AreaPicker } from "@/components/areas/AreaPicker";
 import { ImageEditor } from "@/components/editor";
 import { copyName, editedName, editedType, fileSources, isEditableImage, overwriteFile, saveCopy, type SaveOption } from "@/lib/editSave";
 
 type Dialog =
   | { kind: "menu"; entry: FileEntry }
+  | { kind: "openWith"; entry: FileEntry }
   | { kind: "rename"; entry: FileEntry }
   | { kind: "move"; entries: FileEntry[]; mode: "move" | "copy" | "toNextcloud" }
   | { kind: "share"; entry: FileEntry }
@@ -41,7 +42,7 @@ export function useFileController() {
   const paperlessConnected = !!connections.data?.find((c) => c.service === "paperless" && c.connected);
   const { sendFromNextcloud, fileIntoArea, toPhotos } = usePaperlessUpload();
   const immichConnected = !!connections.data?.find((c) => c.service === "immich" && c.connected);
-  const [viewer, setViewer] = useState<{ items: FileEntry[]; index: number } | null>(null);
+  const [viewer, setViewer] = useState<{ items: FileEntry[]; index: number; as?: OpenAs } | null>(null);
   const [editing, setEditing] = useState<FileEntry | null>(null);
   const shortcuts = useShortcuts();
   const drives = useDrives();
@@ -70,12 +71,12 @@ export function useFileController() {
   );
 
   const open = useCallback(
-    (e: FileEntry, siblings?: FileEntry[]) => {
+    (e: FileEntry, siblings?: FileEntry[], as: OpenAs = "default") => {
       if (e.type === "dir") return navigate(folderRoute(e.path, e.drive));
-      if (!e.drive && OFFICE_KINDS.includes(fileKind(e)) && services.office.enabled) return openOffice(e);
+      if (as === "default" && !e.drive && OFFICE_KINDS.includes(fileKind(e)) && services.office.enabled) return openOffice(e);
       const list = (siblings ?? [e]).filter((s) => s.type === "file");
       const index = Math.max(0, list.findIndex((s) => s.path === e.path));
-      setViewer({ items: list, index });
+      setViewer({ items: list, index, as });
     },
     [navigate, openOffice, services.office.enabled],
   );
@@ -209,6 +210,7 @@ export function useFileController() {
     const pinned = e.type === "dir" ? shortcuts.find({ kind: "folder", target: e.path, drive: e.drive }) : undefined;
     return [
       { key: "open", label: t("common.open"), icon: <Eye />, onClick: () => (nc && isOffice ? openOffice(e) : open(e)) },
+      { key: "openWith", label: t("openWith.menu"), icon: <AppWindow />, hidden: e.type === "dir", onClick: () => setDialog({ kind: "openWith", entry: e }) },
       { key: "edit", label: t("editor.edit"), icon: <SlidersHorizontal />, hidden: !isEditableImage(e), onClick: () => setEditing(e) },
       { key: "share", label: t("files.share"), icon: <Share2 />, hidden: !nc, onClick: () => setDialog({ kind: "share", entry: e }) },
       {
@@ -319,6 +321,19 @@ export function useFileController() {
         <ContextMenu x={dialog.x} y={dialog.y} actions={menuActions(dialog.entry)} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "menu" && <ActionSheet entry={dialog.entry} actions={menuActions(dialog.entry)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "openWith" && (
+        <ActionSheet
+          entry={dialog.entry}
+          title={t("openWith.title")}
+          actions={openWithOptions(dialog.entry, t, { onOpenOffice: openOffice, officeEnabled: services.office.enabled, nextcloudUrl: services.nextcloud.url }).map((o) => ({
+            key: o.key,
+            label: o.label,
+            icon: o.icon,
+            onClick: o.run ?? (() => open(dialog.entry, undefined, o.as)),
+          }))}
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog?.kind === "rename" && (
         <NameDialog
           title={t("files.rename")}
@@ -396,12 +411,15 @@ export function useFileController() {
           index={viewer.index}
           onIndex={(index) => setViewer((v) => (v ? { ...v, index } : v))}
           onClose={() => setViewer(null)}
+          openAs={viewer.as}
+          officeEnabled={services.office.enabled}
           actions={{
             onFavorite: (e) => void toggleFavorite(e),
             onShare: (e) => setDialog({ kind: "share", entry: e }),
             onDetails: (e) => setDialog({ kind: "menu", entry: e }),
             onOpenOffice: openOffice,
             onEdit: (e) => setEditing(e),
+            nextcloudUrl: services.nextcloud.url || undefined,
           }}
         />
       )}
