@@ -328,3 +328,9 @@ body::before {
   box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
   cursor: pointer;
 }
+
+/* Photo timeline in its own scroll frame (components/photos/Frame.tsx): the page itself does not scroll,
+   so the shell's bottom padding goes away and the frame reaches down to the tab bar. */
+.photo-frame-page main > div {
+  padding-bottom: 0 !important;
+}

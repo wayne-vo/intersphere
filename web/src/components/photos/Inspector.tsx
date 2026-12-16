@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { Camera, Download, ExternalLink, Heart, ImageIcon, Images, MapPin, PanelRightClose, PanelRightOpen, Play, UserRound } from "lucide-react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -59,11 +59,38 @@ export function PanelToggle({ onOpen }: { onOpen: () => void }) {
  * Info panel for photos: the selected photo (or the one viewed last) with EXIF, a map,
  * albums and people; for several selected photos a short summary.
  */
+/**
+ * When the timeline scrolls in its own frame (newest at the bottom), the page does not scroll:
+ * the panel then ends where the frame ends (components/photos/Frame.tsx sets --photo-frame-end).
+ */
+function useFrameEnd() {
+  const ref = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    const apply = () => {
+      const el = ref.current;
+      if (!el) return;
+      const end = parseFloat(root.style.getPropertyValue("--photo-frame-end"));
+      el.style.maxHeight = end ? `${Math.max(200, end - el.getBoundingClientRect().top)}px` : "";
+    };
+    apply();
+    const mo = new MutationObserver(apply);
+    mo.observe(root, { attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("resize", apply);
+    return () => {
+      mo.disconnect();
+      window.removeEventListener("resize", apply);
+    };
+  }, []);
+  return ref;
+}
+
 export function PhotoInspector({ selected, focus, onClose }: { selected: string[]; focus: string | null; onClose: () => void }) {
   const { t } = useT();
   const id = selected.length === 1 ? selected[0] : selected.length === 0 ? focus : null;
+  const ref = useFrameEnd();
   return (
-    <aside className="sticky top-6 flex max-h-[calc(100dvh-3rem)] w-[340px] shrink-0 flex-col self-start overflow-hidden rounded-3xl border border-line bg-surface shadow-card">
+    <aside ref={ref} className="sticky top-6 flex max-h-[calc(100dvh-3rem)] w-[340px] shrink-0 flex-col self-start overflow-hidden rounded-3xl border border-line bg-surface shadow-card">
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-line pr-2 pl-5">
         <span className="text-[12px] font-bold tracking-[0.08em] text-subtle uppercase">
           {selected.length > 1 ? t("files.selectedCount", { n: selected.length }) : t("photos.info")}

@@ -160,7 +160,7 @@ function TabBar({ warmPhotos }: { warmPhotos?: () => void }) {
   const { t } = useT();
   const items = [...mainNav, { to: "/settings", key: "nav.more" as MessageKey, icon: MoreHorizontal, end: false }];
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-line glass pb-[max(0.35rem,env(safe-area-inset-bottom))] md:hidden">
+    <nav id="tabbar" className="fixed inset-x-0 bottom-0 z-30 border-t border-line glass pb-[max(0.35rem,env(safe-area-inset-bottom))] md:hidden">
       {/* Docked to the bottom edge like a native iOS tab bar. */}
       <div className="mx-auto flex max-w-lg items-stretch justify-between px-2 pt-1.5">
         {items.map(({ to, key, icon: Icon, end }) => (
