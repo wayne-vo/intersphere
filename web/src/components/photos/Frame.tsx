@@ -16,9 +16,14 @@ type Frame = {
   /** True while the frame is held at its end. */
   stuck: () => boolean;
   toBottom: () => void;
+  /** A bar floats over the bottom of the frame. */
+  footer: boolean;
 };
 
 const Ctx = createContext<Frame | null>(null);
+
+/** Room left under the content so the newest photos are not hidden behind the floating bar. */
+const FOOTER_SPACE = 64;
 
 /** The surrounding photo frame, or null when the page (window) scrolls. */
 export function usePhotoFrame() {
@@ -33,7 +38,7 @@ function bottomReserve() {
   return h ? h + 4 : window.innerWidth >= 740 ? 24 : 12;
 }
 
-export function PhotoFrame({ children, stickBottom = false }: { children: ReactNode; stickBottom?: boolean }) {
+export function PhotoFrame({ children, stickBottom = false, footer }: { children: ReactNode; stickBottom?: boolean; footer?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
@@ -57,6 +62,9 @@ export function PhotoFrame({ children, stickBottom = false }: { children: ReactN
     // The header above can change height (fonts, wrapping toolbar).
     const ro = new ResizeObserver(measure);
     if (box.current?.parentElement) ro.observe(box.current.parentElement);
+    // Things above the frame (search field opened, chips wrapped) move it down without resizing its parent.
+    const main = box.current?.closest("main");
+    if (main) ro.observe(main);
     window.addEventListener("resize", measure);
     return () => {
       ro.disconnect();
@@ -88,15 +96,16 @@ export function PhotoFrame({ children, stickBottom = false }: { children: ReactN
     };
   }, [scroller, stickBottom]);
 
-  const frame: Frame | null = scroller ? { scroller, overlay, stuck: () => stickBottom && stuck.current, toBottom } : null;
+  const frame: Frame | null = scroller ? { scroller, overlay, stuck: () => stickBottom && stuck.current, toBottom, footer: !!footer } : null;
 
   return (
     <div ref={box} className="relative" style={{ height: height ?? "60vh" }}>
       <div ref={setScroller} className="h-full overflow-x-hidden overflow-y-auto overscroll-contain">
         {/* Stable wrapper: its size tells when the content above the end has grown. */}
-        <div>{frame && <Ctx.Provider value={frame}>{children}</Ctx.Provider>}</div>
+        <div style={footer ? { paddingBottom: FOOTER_SPACE } : undefined}>{frame && <Ctx.Provider value={frame}>{children}</Ctx.Provider>}</div>
       </div>
       <div ref={setOverlay} className="pointer-events-none absolute inset-0" />
+      {footer && <div className="absolute inset-x-2 bottom-2 z-30 flex justify-center">{footer}</div>}
     </div>
   );
 }
