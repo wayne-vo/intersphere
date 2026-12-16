@@ -155,54 +155,136 @@ attribute vec2 p;
 varying vec2 v;
 void main() { v = p * 0.5 + 0.5; gl_Position = vec4(p, 0.0, 1.0); }`;
 
+/*
+ * Pipeline (all in float, only input and output are 8 bit):
+ *  1. Detail (sharpness, definition) on the luminance of the encoded picture, radii relative to
+ *     the full-size picture so the preview matches the saved result.
+ *  2. Decode sRGB → linear light. Exposure and white balance act on linear light like a camera,
+ *     white balance keeps the brightness (gains normalised to luminance).
+ *  3. Tone (brilliance, highlights, shadows, brightness, contrast, black point) as one curve on
+ *     perceptual lightness; the colour is scaled with the lightness, so hues stay put. Every
+ *     curve keeps 0 and 1 in place: nothing is pushed past black or white by the curve itself.
+ *  4. Colour (saturation, vibrance, mono) keeps the luminance.
+ *  5. Values above white roll off smoothly (exposure/brightening), out-of-gamut colours are
+ *     pulled towards their own grey instead of clipping per channel (no hue shifts, no
+ *     posterised skies), then encode to sRGB with a little dither against banding.
+ */
 const FRAG = `
 precision highp float;
 varying vec2 v;
 uniform sampler2D img;
 uniform vec2 px;
-uniform float defR;
+uniform vec4 uRect;
+uniform float uAspect;
+uniform float sharpR, sharpK, defR;
 uniform float uExp, uBril, uHigh, uShad, uBright, uCon, uBlack, uSat, uVib, uWarm, uTint, uSharp, uDef, uVig, uMono;
 uniform vec3 uTone;
-float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+const vec3 LW = vec3(0.2126, 0.7152, 0.0722);
+float luma(vec3 c) { return dot(c, LW); }
 vec3 tap(vec2 o) { return texture2D(img, v + o).rgb; }
+vec3 toLin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
+vec3 toSrgb(vec3 c) { c = max(c, 0.0); return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c)); }
+float lToL(float y) { return y > 0.008856 ? 1.16 * pow(y, 1.0 / 3.0) - 0.16 : y * 9.033; }
+float lFromL(float l) { return l > 0.08 ? pow((l + 0.16) / 1.16, 3.0) : l / 9.033; }
+float ring(vec2 r) {
+  vec2 d = r * 0.7071;
+  return luma(tap(vec2(r.x, 0.0)) + tap(vec2(-r.x, 0.0)) + tap(vec2(0.0, r.y)) + tap(vec2(0.0, -r.y))
+    + tap(d) + tap(-d) + tap(vec2(d.x, -d.y)) + tap(vec2(-d.x, d.y))) * 0.125;
+}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void main() {
   vec4 src = texture2D(img, v);
   vec3 c = src.rgb;
+
+  // 1. Detail on the encoded luminance.
+  float l0 = luma(c);
+  float dl = 0.0;
   if (uSharp > 0.0) {
-    vec3 b = (tap(vec2(px.x, 0.0)) + tap(vec2(-px.x, 0.0)) + tap(vec2(0.0, px.y)) + tap(vec2(0.0, -px.y))) * 0.25;
-    c = clamp(c + (c - b) * uSharp * 2.2, 0.0, 1.0);
+    float d = l0 - ring(px * sharpR);
+    // Soft threshold against noise, limited swing against halos.
+    d = sign(d) * max(abs(d) - 0.004, 0.0);
+    dl += clamp(d * uSharp * sharpK * 2.4, -0.18, 0.18);
   }
   if (uDef != 0.0) {
-    vec2 r = px * defR;
-    vec2 d = r * 0.7071;
-    vec3 b = (tap(vec2(r.x, 0.0)) + tap(vec2(-r.x, 0.0)) + tap(vec2(0.0, r.y)) + tap(vec2(0.0, -r.y))
-      + tap(d) + tap(-d) + tap(vec2(d.x, -d.y)) + tap(vec2(-d.x, d.y))) * 0.125;
-    float l0 = luma(c);
-    float mid = 1.0 - abs(l0 - 0.5) * 2.0;
-    c += (l0 - luma(b)) * uDef * 1.4 * mid;
+    float d = l0 - ring(px * defR);
+    float mid = 1.0 - pow(abs(l0 - 0.5) * 2.0, 2.0);
+    dl += clamp(d * uDef * 1.3, -0.25, 0.25) * mid;
   }
-  c *= exp2(uExp * 1.5);
-  float l = max(luma(c), 0.0);
-  float tl = l;
-  float sh = 1.0 - smoothstep(0.0, 0.55, tl);
-  float hi = smoothstep(0.45, 1.0, tl);
-  tl += uShad * 0.45 * sh * (uShad > 0.0 ? (1.0 - tl) : tl);
-  tl += uHigh * 0.45 * hi * (uHigh > 0.0 ? (1.0 - tl) : tl);
-  tl += uBril * 0.3 * (sh * (1.0 - tl) - hi * tl) + uBril * 0.06;
-  tl = pow(clamp(tl, 0.0, 1.0), exp2(-uBright * 0.75));
-  c = l < 0.002 ? c + (tl - l) : c * (tl / l);
-  c = (c - 0.5) * (1.0 + uCon * (uCon > 0.0 ? 0.9 : 0.6)) + 0.5;
-  float bp = uBlack * 0.22;
-  c = bp > 0.0 ? (c - bp) / (1.0 - bp) : c * (1.0 + bp) - bp;
-  float l2 = luma(c);
-  c = mix(vec3(l2), c, 1.0 + uSat);
-  float sat = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-  c = mix(vec3(l2), c, 1.0 + uVib * (uVib > 0.0 ? (1.0 - clamp(sat, 0.0, 1.0)) * 1.3 : 1.0));
-  c *= vec3(1.0 + uWarm * 0.13, 1.0 + uWarm * 0.02 - uTint * 0.1, 1.0 - uWarm * 0.15);
-  if (uMono > 0.0) c = mix(c, vec3(luma(c)) * uTone, uMono);
-  float dist = length(v - 0.5) * 1.4142;
-  c *= 1.0 - uVig * smoothstep(0.3, 1.05, dist) * 0.8;
-  gl_FragColor = vec4(clamp(c, 0.0, 1.0), src.a);
+  c = clamp(c + dl, 0.0, 1.0);
+
+  // 2. Linear light: exposure (±2 EV) and white balance.
+  vec3 lin = toLin(c) * exp2(uExp * 2.0);
+  vec3 wb = vec3(1.0 + uWarm * 0.22, 1.0 - uTint * 0.16, 1.0 - uWarm * 0.28);
+  lin *= wb / luma(wb);
+
+  // 3. Tone curve on perceptual lightness.
+  float y = max(luma(lin), 0.0);
+  float L = lToL(y);
+  float over = max(L - 1.0, 0.0);
+  float t = min(L, 1.0);
+  float sh = 1.0 - smoothstep(0.0, 0.6, t);
+  float hi = smoothstep(0.4, 1.0, t);
+  t += uShad * 0.5 * sh * (uShad > 0.0 ? (1.0 - t) * t * 2.2 : t);
+  t += uHigh * hi * (uHigh > 0.0 ? 0.5 * (1.0 - t) : 0.36 * t);
+  // Pulling highlights also brings back what exposure pushed past white.
+  over *= uHigh < 0.0 ? 1.0 + uHigh * 0.8 : 1.0;
+  t += uBril * (0.3 * sh * (1.0 - t) * t * 2.0 - 0.22 * hi * t * (1.0 - t) * 2.0) + uBril * 0.04 * t * (1.0 - t) * 4.0;
+  t = clamp(t, 0.0, 1.0);
+  t = pow(t, exp2(-uBright * 0.8));
+  if (uCon > 0.0) {
+    float g = 1.0 + uCon * 1.1;
+    float s = t < 0.5 ? 0.5 * pow(2.0 * t, g) : 1.0 - 0.5 * pow(2.0 * (1.0 - t), g);
+    t = mix(t, s, 0.8);
+  } else {
+    t = 0.5 + (t - 0.5) * (1.0 + uCon * 0.55);
+  }
+  float bp = uBlack * 0.2;
+  t = bp > 0.0 ? max(t - bp, 0.0) / (1.0 - bp) : t * (1.0 + bp) - bp;
+  float y2 = lFromL(clamp(t, 0.0, 1.0) + over);
+  lin = y > 1e-5 ? lin * (y2 / y) : vec3(y2);
+
+  // 4. Colour on the perceptual (encoded) values like other editors, gamut mapped below.
+  float yc = luma(lin);
+  vec3 e = toSrgb(lin);
+  float ye = luma(e);
+  float sat0 = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  // More contrast and a deeper black point also give more colour, as on a per-channel curve.
+  float k = (1.0 + uSat) * (1.0 + max(uCon, 0.0) * 0.3 + max(uBlack, 0.0) * 0.25 + min(uCon, 0.0) * 0.25);
+  if (uVib > 0.0) k *= 1.0 + uVib * 1.4 * (1.0 - smoothstep(0.0, 0.7, sat0));
+  else k *= 1.0 + uVib;
+  if (k != 1.0) {
+    e = ye + (e - ye) * max(k, 0.0);
+    lin = sign(e) * toLin(abs(e));
+    // Keep the brightness the tone curve chose.
+    float y3 = luma(lin);
+    if (y3 > 1e-5) lin *= yc / y3;
+  }
+  if (uMono > 0.0) lin = mix(lin, vec3(yc) * uTone, uMono);
+
+  // Vignette, round on the picture, in light (like a lens).
+  vec2 q = (uRect.xy + v * uRect.zw - 0.5) * vec2(uAspect, 1.0) / max(uAspect, 1.0);
+  float dist = length(q) * 1.4142;
+  lin *= uVig > 0.0 ? 1.0 - uVig * 0.85 * smoothstep(0.25, 1.1, dist) : 1.0 - uVig * 0.6 * smoothstep(0.25, 1.1, dist);
+
+  // 5. Soft white and gamut mapping.
+  float Y = luma(lin);
+  float m = max(lin.r, max(lin.g, lin.b));
+  if (Y > 0.75) {
+    // Lightness above white rolls off towards white instead of a hard edge.
+    float Lw = lToL(Y);
+    float knee = 0.9;
+    float Ln = Lw > knee ? knee + (1.0 - knee) * (1.0 - exp(-(Lw - knee) / (1.0 - knee))) : Lw;
+    float Yn = lFromL(Ln);
+    lin *= Yn / Y;
+    Y = Yn;
+    m = max(lin.r, max(lin.g, lin.b));
+  }
+  if (m > 1.0) lin = Y + (lin - Y) * (1.0 - Y) / max(m - Y, 1e-5);
+  float n = min(lin.r, min(lin.g, lin.b));
+  if (n < 0.0) lin = Y + (lin - Y) * Y / max(Y - n, 1e-5);
+  vec3 o = toSrgb(clamp(lin, 0.0, 1.0));
+  o += (hash(gl_FragCoord.xy + uRect.xy * 4096.0) - 0.5) / 255.0;
+  gl_FragColor = vec4(clamp(o, 0.0, 1.0), src.a);
 }`;
 
 const UNIFORMS: [AdjustKey, string][] = [
@@ -222,6 +304,14 @@ const UNIFORMS: [AdjustKey, string][] = [
   ["vignette", "uVig"],
 ];
 
+/** Largest tile drawn in one pass; bigger pictures are rendered in tiles. */
+const TILE = 4096;
+
+export interface RenderOpts {
+  /** Size of `source` relative to the full-size picture (preview < 1); detail radii follow it. */
+  scale?: number;
+}
+
 /** Renders adjustments on the GPU. Without WebGL the picture passes through unchanged. */
 export class Adjuster {
   readonly canvas = document.createElement("canvas");
@@ -232,16 +322,20 @@ export class Adjuster {
   private loaded: TexImageSource | null = null;
   private loadedSize = "";
   private loc: Record<string, WebGLUniformLocation | null> = {};
+  private tile = TILE;
 
   constructor() {
     const gl = this.canvas.getContext("webgl", { preserveDrawingBuffer: true, premultipliedAlpha: false, antialias: false });
     this.gl = gl;
     this.maxSize = gl ? (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number) : 4096;
     if (!gl) return;
+    const dims = gl.getParameter(gl.MAX_VIEWPORT_DIMS) as Int32Array;
+    this.tile = Math.max(512, Math.min(TILE, this.maxSize, dims[0], dims[1]));
     const sh = (type: number, src: string) => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, src);
       gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) console.warn("imageEdit shader:", gl.getShaderInfoLog(s));
       return s;
     };
     const prog = gl.createProgram()!;
@@ -268,39 +362,109 @@ export class Adjuster {
       gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    for (const n of ["px", "defR", "uMono", "uTone", ...UNIFORMS.map((u) => u[1])]) this.loc[n] = gl.getUniformLocation(prog, n);
+    for (const n of ["px", "uRect", "uAspect", "sharpR", "sharpK", "defR", "uMono", "uTone", ...UNIFORMS.map((u) => u[1])]) this.loc[n] = gl.getUniformLocation(prog, n);
   }
 
   get ok() {
     return !!this.prog;
   }
 
+  /** Sets the canvas size; false when the browser hands out a smaller drawing buffer. */
+  private size(w: number, h: number) {
+    const gl = this.gl!;
+    if (this.canvas.width !== w) this.canvas.width = w;
+    if (this.canvas.height !== h) this.canvas.height = h;
+    return gl.drawingBufferWidth === w && gl.drawingBufferHeight === h;
+  }
+
   /** `version` changes when the same canvas was redrawn. */
-  render(source: HTMLCanvasElement, look: Look, version = ""): HTMLCanvasElement {
+  render(source: HTMLCanvasElement, look: Look, version = "", opts: RenderOpts = {}): HTMLCanvasElement {
     const gl = this.gl;
     const w = source.width;
     const h = source.height;
     if (!gl || !this.prog) return source;
-    if (this.canvas.width !== w) this.canvas.width = w;
-    if (this.canvas.height !== h) this.canvas.height = h;
-    gl.viewport(0, 0, w, h);
-    const key = `${w}x${h}:${version}`;
-    if (this.loaded !== source || this.loadedSize !== key) {
-      gl.bindTexture(gl.TEXTURE_2D, this.tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      this.loaded = source;
-      this.loadedSize = key;
-    }
+    const scale = opts.scale ?? 1;
     const p = shaderParams(look);
-    gl.uniform2f(this.loc.px, 1 / w, 1 / h);
-    gl.uniform1f(this.loc.defR, Math.max(2, Math.max(w, h) / 250));
+    // Radii in pixels of the full-size picture, mapped to this render.
+    const fullLong = Math.max(w, h) / scale;
+    let sharpR = Math.max(1, fullLong / 2400) * scale;
+    let sharpK = 1;
+    if (sharpR < 1) {
+      // The preview cannot sample below one pixel: show the weaker effect a fine radius has.
+      sharpK = sharpR;
+      sharpR = 1;
+    }
+    const defR = Math.max(1, (fullLong / 220) * scale);
+    gl.useProgram(this.prog);
+    gl.uniform1f(this.loc.sharpR, sharpR);
+    gl.uniform1f(this.loc.sharpK, sharpK);
+    gl.uniform1f(this.loc.defR, defR);
+    gl.uniform1f(this.loc.uAspect, w / h);
     for (const [k, u] of UNIFORMS) gl.uniform1f(this.loc[u], p[k]);
     gl.uniform1f(this.loc.uMono, p.mono);
     gl.uniform3f(this.loc.uTone, p.tone[0], p.tone[1], p.tone[2]);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    return this.canvas;
+
+    if (w <= this.tile && h <= this.tile && this.size(w, h)) {
+      gl.viewport(0, 0, w, h);
+      const key = `${w}x${h}:${version}`;
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      if (this.loaded !== source || this.loadedSize !== key) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        this.loaded = source;
+        this.loadedSize = key;
+      }
+      gl.uniform2f(this.loc.px, 1 / w, 1 / h);
+      gl.uniform4f(this.loc.uRect, 0, 0, 1, 1);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      return this.canvas;
+    }
+
+    // Large picture: tiles with a margin for the detail filters, stitched in a 2D canvas.
+    this.loaded = null;
+    const out = canvasOf(w, h);
+    const octx = out.getContext("2d")!;
+    const margin = Math.ceil(Math.max(sharpR, defR)) + 2;
+    let tile = this.tile;
+    const tc = document.createElement("canvas");
+    const tctx = tc.getContext("2d")!;
+    for (;;) {
+      const inner = tile - margin * 2;
+      let failed = false;
+      for (let y0 = 0; y0 < h && !failed; y0 += inner)
+        for (let x0 = 0; x0 < w; x0 += inner) {
+          const x1 = Math.max(0, x0 - margin);
+          const y1 = Math.max(0, y0 - margin);
+          const tw = Math.min(w, x0 + inner + margin) - x1;
+          const th = Math.min(h, y0 + inner + margin) - y1;
+          if (!this.size(tw, th)) {
+            failed = true;
+            break;
+          }
+          tc.width = tw;
+          tc.height = th;
+          tctx.drawImage(source, x1, y1, tw, th, 0, 0, tw, th);
+          gl.viewport(0, 0, tw, th);
+          gl.bindTexture(gl.TEXTURE_2D, this.tex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, tc);
+          gl.uniform2f(this.loc.px, 1 / tw, 1 / th);
+          // v runs bottom-up in the shader, the picture top-down.
+          gl.uniform4f(this.loc.uRect, x1 / w, (h - y1 - th) / h, tw / w, th / h);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          const cw = Math.min(w, x0 + inner) - x0;
+          const chh = Math.min(h, y0 + inner) - y0;
+          octx.drawImage(this.canvas, x0 - x1, y0 - y1, cw, chh, x0, y0, cw, chh);
+        }
+      if (!failed) break;
+      if (tile <= 512) return source;
+      tile = Math.floor(tile / 2);
+      this.tile = tile;
+    }
+    tc.width = tc.height = 1;
+    return out;
   }
 }
+
+const toLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 
 /** "Auto": sensible starting values from the picture's histogram. */
 export function autoAdjust(source: HTMLCanvasElement): Adjust {
@@ -334,7 +498,8 @@ export function autoAdjust(source: HTMLCanvasElement): Adjust {
   const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi, v)));
   return {
     ...NO_ADJUST,
-    exposure: clamp((0.46 - p50) * 110, -40, 45),
+    // Exposure in EV towards a mid-grey median (slider 100 = 2 EV), only part of the way.
+    exposure: clamp(Math.log2(toLinear(0.45) / toLinear(Math.max(p50, 0.02))) * 50 * 0.75, -45, 60),
     brilliance: 15,
     highlights: p99 > 0.96 ? -25 : -8,
     shadows: p10 < 0.12 ? 22 : 8,
@@ -535,9 +700,20 @@ function cloneCanvas(c: HTMLCanvasElement) {
   return n;
 }
 
-/** Largest size we work with: GPU texture limit and iOS' canvas memory limit (~16.7 MP). */
-export function workingScale(w: number, h: number, maxTexture: number) {
-  return Math.min(1, Math.min(maxTexture, 8192) / Math.max(w, h), Math.sqrt(16_000_000 / (w * h)));
+/**
+ * Largest picture we edit and save, in pixels. iOS refuses canvases above ~16.7 MP, phones get a
+ * little headroom, computers keep the full resolution of today's cameras. The GPU size no longer
+ * limits it: big pictures are adjusted in tiles.
+ */
+export function pixelBudget() {
+  const ua = navigator.userAgent;
+  if (/iP(hone|ad|od)/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 16_000_000;
+  if (/Android|Mobile/.test(ua)) return 24_000_000;
+  return 50_000_000;
+}
+
+export function workingScale(w: number, h: number) {
+  return Math.min(1, 16384 / Math.max(w, h), Math.sqrt(pixelBudget() / (w * h)));
 }
 
 export function canvasToBlob(c: HTMLCanvasElement, type: string, quality = 0.92): Promise<Blob> {
