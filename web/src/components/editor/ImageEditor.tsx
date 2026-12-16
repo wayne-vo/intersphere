@@ -127,7 +127,7 @@ interface Loaded {
   natural: { w: number; h: number };
 }
 
-async function loadPicture(urls: string[], mime: string, maxTexture: number): Promise<Loaded> {
+async function loadPicture(urls: string[], mime: string): Promise<Loaded> {
   let lastErr: unknown = null;
   for (const url of urls) {
     try {
@@ -143,7 +143,7 @@ async function loadPicture(urls: string[], mime: string, maxTexture: number): Pr
         const w = img.naturalWidth;
         const h = img.naturalHeight;
         if (!w || !h) throw new Error("empty");
-        const s = workingScale(w, h, maxTexture);
+        const s = workingScale(w, h);
         const c = canvasOf(w * s, h * s);
         const ctx = c.getContext("2d")!;
         ctx.imageSmoothingQuality = "high";
@@ -246,7 +246,7 @@ export default function ImageEditor({
 
   useEffect(() => {
     let alive = true;
-    loadPicture(urls, mime, adjuster.maxSize)
+    loadPicture(urls, mime)
       .then((p) => alive && setPic(p))
       .catch(() => alive && setLoadError(true));
     return () => {
@@ -308,7 +308,7 @@ export default function ImageEditor({
       geoVersion.current++;
     }
     const g = geoC.current;
-    const adjusted = compare || isNeutral(st.look) ? g : adjuster.render(g, st.look, String(geoVersion.current));
+    const adjusted = compare || isNeutral(st.look) ? g : adjuster.render(g, st.look, String(geoVersion.current), { scale: pv });
     if (c.width !== g.width) c.width = g.width;
     if (c.height !== g.height) c.height = g.height;
     const ctx = c.getContext("2d")!;
@@ -555,10 +555,11 @@ export default function ImageEditor({
   // Filter previews: small renders of the current picture with each look.
   const thumbs = useMemo(() => {
     if (mode !== "filters" || !pic) return null;
-    const small = drawGeometry(canvasOf(1, 1), pic.src, st.geo, true, Math.min(1, 160 / Math.max(out.w, out.h)));
+    const thumbScale = Math.min(1, 160 / Math.max(out.w, out.h));
+    const small = drawGeometry(canvasOf(1, 1), pic.src, st.geo, true, thumbScale);
     const a = new Adjuster();
     const res = Object.fromEntries(
-      FILTER_IDS.map((f) => [f, a.ok ? a.render(small, { adjust: st.look.adjust, filter: f, filterAmount: 100 }, f).toDataURL("image/jpeg", 0.8) : small.toDataURL()]),
+      FILTER_IDS.map((f) => [f, a.ok ? a.render(small, { adjust: st.look.adjust, filter: f, filterAmount: 100 }, f, { scale: thumbScale }).toDataURL("image/jpeg", 0.8) : small.toDataURL()]),
     ) as Record<FilterId, string>;
     a.gl?.getExtension("WEBGL_lose_context")?.loseContext();
     return res;
