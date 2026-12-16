@@ -6,6 +6,7 @@ import { useBucket, type Asset } from "@/lib/photos";
 import { holdFastScroll, useFastScroll } from "@/lib/scrollSpeed";
 import { Tile, useTileLook } from "./PhotoGrid";
 import { usePhotoFrame } from "./Frame";
+import { setLiveMonth } from "./PhoneChrome";
 
 /**
  * Photo timeline ("Tage" and "Alle") that stays smooth with tens of thousands of pictures:
@@ -79,6 +80,7 @@ export function VirtualTimeline({
   buckets,
   byDay,
   reversed = false,
+  liveTitle = false,
   onOpen,
 }: {
   /** Newest month first, as Immich returns them. */
@@ -86,6 +88,8 @@ export function VirtualTimeline({
   byDay: boolean;
   /** Oldest first, newest at the bottom. */
   reversed?: boolean;
+  /** Phones: the month at the top goes into the page title (setLiveMonth) instead of sticky month headings. */
+  liveTitle?: boolean;
   onOpen: (bucket: string, index: number) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -157,6 +161,7 @@ export function VirtualTimeline({
       const list = monthsRef.current;
       const m = rel > 0 ? list.find((x) => rel < x.top + x.height + MONTH_GAP) : undefined;
       anchor.current = m ? { bucket: m.bucket, frac: Math.max(0, (rel - m.top) / m.height) } : null;
+      if (liveTitle) setLiveMonth((m ?? list[0])?.bucket ?? null);
       const step = 240;
       const from = Math.floor((rel - vh) / step) * step;
       const to = Math.ceil((rel + vh * 2) / step) * step;
@@ -173,7 +178,8 @@ export function VirtualTimeline({
       window.removeEventListener("resize", onScroll);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [total, area]);
+  }, [total, area, liveTitle]);
+  useEffect(() => () => void (liveTitle && setLiveMonth(null)), [liveTitle]);
 
   const measureHeader = useCallback((el: HTMLElement | null) => {
     if (el && el.offsetHeight) setHeaderH((h) => (Math.abs(h - el.offsetHeight) > 0.5 ? el.offsetHeight : h));
@@ -196,6 +202,7 @@ export function VirtualTimeline({
               byDay={byDay}
               reversed={reversed}
               framed={!!area.frame}
+              sticky={!liveTitle}
               newest={reversed ? m.index >= months.length - 2 : m.index < 2}
               lead={reversed ? m.index === months.length - 1 : m.index === 0}
               headerRef={m.index === 0 ? measureHeader : undefined}
@@ -221,6 +228,7 @@ function Month({
   byDay,
   reversed,
   framed,
+  sticky,
   newest,
   lead,
   headerRef,
@@ -234,6 +242,7 @@ function Month({
   byDay: boolean;
   reversed: boolean;
   framed: boolean;
+  sticky: boolean;
   /** One of the two newest months: loaded right away. */
   newest: boolean;
   /** The newest month: its photos on screen at the start load first. */
@@ -302,7 +311,7 @@ function Month({
         ref={headerRef}
         // Solid bar in the page colour with a hairline: photos pass underneath it, the label stays readable
         // (no fading gradient – over pictures it made the month unreadable).
-        className={`sticky top-0 z-10 flex items-baseline justify-between border-b border-line bg-bg px-4 pb-2 sm:px-1 ${framed ? "pt-2" : "pt-[max(0.5rem,env(safe-area-inset-top))]"}`}
+        className={`${sticky ? "sticky top-0 z-10 border-b border-line bg-bg" : ""} flex items-baseline justify-between px-4 pb-2 sm:px-1 ${framed ? "pt-2" : "pt-[max(0.5rem,env(safe-area-inset-top))]"}`}
       >
         <h2 className="font-display text-[19px] font-bold tracking-tight">{label}</h2>
         <span className="text-[12.5px] text-subtle">{t("photos.items", { n: formatNumber(box.count, locale) })}</span>
