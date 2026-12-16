@@ -7,8 +7,8 @@
    --------------------------------------------------------------------------- */
 :root {
   --bg: #f3f4f9;
-  --bg-glow-1: rgba(124, 92, 255, 0.12);
-  --bg-glow-2: rgba(56, 189, 248, 0.1);
+  --bg-glow-1: rgba(112, 72, 232, 0.12);
+  --bg-glow-2: rgba(20, 184, 166, 0.12);
   --surface: #ffffff;
   --surface-2: #f6f7fb;
   --surface-glass: rgba(255, 255, 255, 0.78);
@@ -17,10 +17,13 @@
   --fg: #0f172a;
   --muted: #5b6478;
   --subtle: #8a93a6;
-  --accent: #6d5efc;
-  --accent-2: #4f7bff;
+  /* Violet + turquoise (app icon "Facetten"). The button gradient runs --accent-2-deep → --accent-deep: dark enough for white text. */
+  --accent: #7048e8;
+  --accent-2: #0d9488;
+  --accent-2-deep: #0b8178;
+  --accent-deep: #7048e8;
   --accent-fg: #ffffff;
-  --accent-soft: rgba(109, 94, 252, 0.1);
+  --accent-soft: rgba(112, 72, 232, 0.1);
   --danger: #e5484d;
   --danger-soft: rgba(229, 72, 77, 0.1);
   --success: #18a058;
@@ -34,8 +37,8 @@
 
 .dark {
   --bg: #0a0d18;
-  --bg-glow-1: rgba(124, 92, 255, 0.22);
-  --bg-glow-2: rgba(20, 184, 166, 0.12);
+  --bg-glow-1: rgba(139, 108, 255, 0.22);
+  --bg-glow-2: rgba(45, 212, 191, 0.14);
   --surface: #131726;
   --surface-2: #181d2e;
   --surface-glass: rgba(22, 26, 42, 0.72);
@@ -44,9 +47,11 @@
   --fg: #eef1f8;
   --muted: #9aa3b8;
   --subtle: #6b7489;
-  --accent: #8b7bff;
-  --accent-2: #5b8cff;
-  --accent-soft: rgba(139, 123, 255, 0.16);
+  --accent: #9b84ff;
+  --accent-2: #2dd4bf;
+  --accent-2-deep: #0f857c;
+  --accent-deep: #6a48e0;
+  --accent-soft: rgba(155, 132, 255, 0.16);
   --danger: #ff6369;
   --danger-soft: rgba(255, 99, 105, 0.14);
   --success: #3dd68c;
@@ -76,6 +81,8 @@
   --color-subtle: var(--subtle);
   --color-accent: var(--accent);
   --color-accent-2: var(--accent-2);
+  --color-accent-2-deep: var(--accent-2-deep);
+  --color-accent-deep: var(--accent-deep);
   --color-accent-fg: var(--accent-fg);
   --color-accent-soft: var(--accent-soft);
   --color-danger: var(--danger);
@@ -194,14 +201,14 @@ body::before {
 }
 
 .text-gradient {
-  background: linear-gradient(95deg, var(--accent-2) 0%, var(--accent) 45%, #e2559b 100%);
+  background: linear-gradient(95deg, var(--accent-2) 0%, var(--accent) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .bg-accent-gradient {
-  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+  background: linear-gradient(135deg, var(--accent-2-deep), var(--accent-deep));
 }
 
 .glass {
