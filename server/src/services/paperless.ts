@@ -120,6 +120,10 @@ export interface ListQuery {
   ordering?: string;
   /** Created in this year (virtual folders). */
   year?: number;
+  /** Hide documents with any of these tags / correspondents / document types. */
+  excludeTags?: number[];
+  excludeCorrespondents?: number[];
+  excludeTypes?: number[];
 }
 
 export async function listDocuments(ctx: Ctx, q: ListQuery) {
@@ -137,6 +141,9 @@ export async function listDocuments(ctx: Ctx, q: ListQuery) {
   if (q.documentType === 0) p.set("document_type__isnull", "true");
   else if (q.documentType) p.set("document_type__id", String(q.documentType));
   if (q.year) p.set("created__year", String(q.year));
+  if (q.excludeTags?.length) p.set("tags__id__none", q.excludeTags.join(","));
+  if (q.excludeCorrespondents?.length) p.set("correspondent__id__none", q.excludeCorrespondents.join(","));
+  if (q.excludeTypes?.length) p.set("document_type__id__none", q.excludeTypes.join(","));
   if (q.inbox) p.set("is_in_inbox", "true");
   const res = await callJson<{ count: number; next: string | null; results: RawDoc[] }>(S, ctx.target, `/api/documents/?${p}`, {
     headers: headers(ctx.creds),

@@ -52,6 +52,17 @@ export interface DocFilter {
   ordering: "-created" | "created" | "-added" | "added" | "title" | "-title";
   /** Virtual folders: created in this year. correspondent/documentType 0 = none set. */
   year?: number | null;
+  /** Hidden: documents with any of these tags / correspondents / types are left out. */
+  excludeTags?: number[];
+  excludeCorrespondents?: number[];
+  excludeTypes?: number[];
+}
+
+/** Saved default for what the Documents page hides (prefs key `documents.hidden`). */
+export interface HiddenDefaults {
+  tags: number[];
+  correspondents: number[];
+  types: number[];
 }
 
 export const emptyFilter: DocFilter = { query: "", tags: [], correspondent: null, documentType: null, inbox: false, ordering: "-created" };
@@ -73,6 +84,9 @@ export function useDocuments(f: DocFilter, enabled = true, pageSize = 30) {
       if (f.correspondent != null) p.set("correspondent", String(f.correspondent));
       if (f.documentType != null) p.set("documentType", String(f.documentType));
       if (f.year) p.set("year", String(f.year));
+      if (f.excludeTags?.length) p.set("excludeTags", f.excludeTags.join(","));
+      if (f.excludeCorrespondents?.length) p.set("excludeCorrespondents", f.excludeCorrespondents.join(","));
+      if (f.excludeTypes?.length) p.set("excludeTypes", f.excludeTypes.join(","));
       if (f.inbox) p.set("inbox", "1");
       return api<{ count: number; hasMore: boolean; results: PDoc[] }>(`/paperless/documents?${p}`);
     },

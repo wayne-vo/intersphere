@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowDownUp, Building2, Check, ChevronDown, FileStack, FolderTree, Inbox, LayoutGrid, List, Plus, Search, Tag as TagIcon, X } from "lucide-react";
+import { ArrowDownUp, Building2, Check, ChevronDown, EyeOff, FileStack, FolderTree, Inbox, LayoutGrid, List, Plus, Search, Tag as TagIcon, X } from "lucide-react";
 import { useNavigate } from "react-router";
 import { dash, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
-import { emptyFilter, thumbUrl, useDocuments, usePaperlessMeta, type DocFilter, type PDoc, type PMeta, type PTag } from "@/lib/paperless";
+import { emptyFilter, thumbUrl, useDocuments, usePaperlessMeta, type DocFilter, type HiddenDefaults, type PDoc, type PMeta, type PTag } from "@/lib/paperless";
+import { usePrefs, useSetPref } from "@/lib/prefs";
 import { serviceColor } from "@/components/ServiceIcon";
 import { Button, Card, Input, Modal, Notice, Spinner, cn } from "@/components/ui";
 import { usePaperlessUpload } from "@/components/documents/PaperlessUploads";
@@ -21,16 +22,41 @@ export function DocumentsPage() {
   return <DocumentsInner />;
 }
 
-/** Filter state lives in the URL so the back button and links work. */
-function useFilter(): [DocFilter, (f: Partial<DocFilter>) => void] {
+const HIDDEN_PREF = "documents.hidden";
+const ids = (v: string | null) => (v ?? "").split(",").filter(Boolean).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** The saved default of what to hide, read from the user's prefs (same on every device). */
+function useHiddenDefaults(): { defaults: HiddenDefaults; ready: boolean; save: (h: HiddenDefaults) => void } {
+  const prefs = usePrefs();
+  const set = useSetPref();
+  const raw = prefs.data?.[HIDDEN_PREF] as Partial<HiddenDefaults> | undefined;
+  const defaults = useMemo<HiddenDefaults>(
+    () => ({ tags: raw?.tags ?? [], correspondents: raw?.correspondents ?? [], types: raw?.types ?? [] }),
+    [raw],
+  );
+  const save = (h: HiddenDefaults) => set(HIDDEN_PREF, h.tags.length || h.correspondents.length || h.types.length ? h : null);
+  return { defaults, ready: prefs.isSuccess || prefs.isError, save };
+}
+
+/**
+ * Filter state lives in the URL so the back button and links work.
+ * Hidden items: without `x` in the URL the saved defaults apply; `x=1` means the URL says
+ * exactly what is hidden (possibly nothing), so "show all" survives reloads and links.
+ */
+function useFilter(defaults: HiddenDefaults): [DocFilter & Required<Pick<DocFilter, "excludeTags" | "excludeCorrespondents" | "excludeTypes">>, (f: Partial<DocFilter>) => void, boolean] {
   const [params, setParams] = useSearchParams();
-  const filter: DocFilter = {
+  const explicit = params.has("x");
+  const filter = {
     query: params.get("q") ?? "",
-    tags: (params.get("tags") ?? "").split(",").filter(Boolean).map(Number),
+    tags: ids(params.get("tags")),
     correspondent: params.get("corr") ? Number(params.get("corr")) : null,
     documentType: params.get("type") ? Number(params.get("type")) : null,
     inbox: params.get("inbox") === "1",
     ordering: (params.get("sort") as DocFilter["ordering"]) ?? emptyFilter.ordering,
+    excludeTags: explicit ? ids(params.get("xtags")) : defaults.tags,
+    excludeCorrespondents: explicit ? ids(params.get("xcorr")) : defaults.correspondents,
+    excludeTypes: explicit ? ids(params.get("xtype")) : defaults.types,
   };
   const update = (p: Partial<DocFilter>) => {
     const f = { ...filter, ...p };
@@ -41,17 +67,29 @@ function useFilter(): [DocFilter, (f: Partial<DocFilter>) => void] {
     if (f.documentType) next.set("type", String(f.documentType));
     if (f.inbox) next.set("inbox", "1");
     if (f.ordering !== emptyFilter.ordering) next.set("sort", f.ordering);
+    const isDefault =
+      sameIds(f.excludeTags ?? [], defaults.tags) &&
+      sameIds(f.excludeCorrespondents ?? [], defaults.correspondents) &&
+      sameIds(f.excludeTypes ?? [], defaults.types);
+    if (!isDefault) {
+      next.set("x", "1");
+      if (f.excludeTags?.length) next.set("xtags", f.excludeTags.join(","));
+      if (f.excludeCorrespondents?.length) next.set("xcorr", f.excludeCorrespondents.join(","));
+      if (f.excludeTypes?.length) next.set("xtype", f.excludeTypes.join(","));
+    }
     setParams(next, { replace: true });
   };
-  return [filter, update];
+  return [filter, update, explicit];
 }
 
 function DocumentsInner() {
   const { t, locale } = useT();
-  const [filter, setFilter] = useFilter();
+  const hidden = useHiddenDefaults();
+  const [filter, setFilter] = useFilter(hidden.defaults);
   const [query, setQuery] = useState(filter.query);
   const meta = usePaperlessMeta();
-  const docs = useDocuments(filter);
+  // Wait for the saved defaults, otherwise the hidden documents flash up first.
+  const docs = useDocuments(filter, hidden.ready);
   const { send } = usePaperlessUpload();
   const fileInput = useRef<HTMLInputElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -87,7 +125,13 @@ function DocumentsInner() {
 
   const items = useMemo(() => docs.data?.pages.flatMap((p) => p.results) ?? [], [docs.data]);
   const total = docs.data?.pages[0]?.count ?? 0;
-  const active = filter.tags.length || filter.correspondent || filter.documentType || filter.inbox || filter.query;
+  const excluded = filter.excludeTags.length + filter.excludeCorrespondents.length + filter.excludeTypes.length;
+  const isDefaultHidden =
+    sameIds(filter.excludeTags, hidden.defaults.tags) &&
+    sameIds(filter.excludeCorrespondents, hidden.defaults.correspondents) &&
+    sameIds(filter.excludeTypes, hidden.defaults.types);
+  const hasDefaults = hidden.defaults.tags.length + hidden.defaults.correspondents.length + hidden.defaults.types.length > 0;
+  const active = filter.tags.length || filter.correspondent || filter.documentType || filter.inbox || filter.query || !isDefaultHidden;
   const tagMap = useMemo(() => new Map(meta.data?.tags.map((t) => [t.id, t])), [meta.data]);
   const corrMap = useMemo(() => new Map(meta.data?.correspondents.map((c) => [c.id, c.name])), [meta.data]);
   const typeMap = useMemo(() => new Map(meta.data?.documentTypes.map((c) => [c.id, c.name])), [meta.data]);
@@ -159,13 +203,13 @@ function DocumentsInner() {
         <Chip active={filter.inbox} icon={<Inbox className="size-4" />} onClick={() => setFilter({ inbox: !filter.inbox })}>
           {t("documents.inbox")}
         </Chip>
-        <Chip active={filter.tags.length > 0} icon={<TagIcon className="size-4" />} onClick={() => setPicker("tags")} dropdown>
+        <Chip active={filter.tags.length > 0} icon={<TagIcon className="size-4" />} onClick={() => setPicker("tags")} dropdown hidden={filter.excludeTags.length}>
           {filter.tags.length ? filter.tags.map((id) => tagMap.get(id)?.name).filter(Boolean).join(", ") : t("documents.tags")}
         </Chip>
-        <Chip active={!!filter.correspondent} icon={<Building2 className="size-4" />} onClick={() => setPicker("corr")} dropdown>
+        <Chip active={!!filter.correspondent} icon={<Building2 className="size-4" />} onClick={() => setPicker("corr")} dropdown hidden={filter.excludeCorrespondents.length}>
           {filter.correspondent ? corrMap.get(filter.correspondent) : t("documents.correspondent")}
         </Chip>
-        <Chip active={!!filter.documentType} icon={<FileStack className="size-4" />} onClick={() => setPicker("type")} dropdown>
+        <Chip active={!!filter.documentType} icon={<FileStack className="size-4" />} onClick={() => setPicker("type")} dropdown hidden={filter.excludeTypes.length}>
           {filter.documentType ? typeMap.get(filter.documentType) : t("documents.type")}
         </Chip>
         {!filter.query && !asTable && (
@@ -174,11 +218,63 @@ function DocumentsInner() {
           </Chip>
         )}
         {active ? (
-          <button onClick={() => (setQuery(""), setFilter({ ...emptyFilter, ordering: filter.ordering }))} className="shrink-0 px-2 text-[13.5px] font-semibold text-accent">
+          <button
+            onClick={() =>
+              (setQuery(""),
+              setFilter({
+                ...emptyFilter,
+                ordering: filter.ordering,
+                excludeTags: hidden.defaults.tags,
+                excludeCorrespondents: hidden.defaults.correspondents,
+                excludeTypes: hidden.defaults.types,
+              }))
+            }
+            className="shrink-0 px-2 text-[13.5px] font-semibold text-accent"
+          >
             {t("documents.reset")}
           </button>
         ) : null}
       </div>
+
+      {(excluded > 0 || !isDefaultHidden) && meta.data && (
+        <div className="-mt-2 mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
+          <EyeOff className="size-4 shrink-0 text-subtle" />
+          <span className="min-w-0">
+            {excluded > 0
+              ? t("documents.hiddenList", {
+                  names: [
+                    ...filter.excludeTypes.map((id) => typeMap.get(id)),
+                    ...filter.excludeTags.map((id) => tagMap.get(id)?.name),
+                    ...filter.excludeCorrespondents.map((id) => corrMap.get(id)),
+                  ]
+                    .filter(Boolean)
+                    .join(", "),
+                })
+              : t("documents.hiddenNone")}
+          </span>
+          {excluded > 0 && (
+            <button className="font-semibold text-accent" onClick={() => setFilter({ excludeTags: [], excludeCorrespondents: [], excludeTypes: [] })}>
+              {t("documents.showAll")}
+            </button>
+          )}
+          {!isDefaultHidden && (
+            <button
+              className="font-semibold text-accent"
+              onClick={() => hidden.save({ tags: filter.excludeTags, correspondents: filter.excludeCorrespondents, types: filter.excludeTypes })}
+            >
+              {excluded > 0 ? t("documents.saveHidden") : t("documents.clearHiddenDefault")}
+            </button>
+          )}
+          {!isDefaultHidden && hasDefaults && (
+            <button
+              className="font-semibold text-accent"
+              onClick={() => setFilter({ excludeTags: hidden.defaults.tags, excludeCorrespondents: hidden.defaults.correspondents, excludeTypes: hidden.defaults.types })}
+            >
+              {t("documents.restoreHidden")}
+            </button>
+          )}
+        </div>
+      )}
 
       {docs.isError ? (
         <Notice tone="danger">{errorMessage(t, docs.error)}</Notice>
@@ -240,7 +336,22 @@ export function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">{children}</div>;
 }
 
-function Chip({ active, icon, children, onClick, dropdown }: { active?: boolean; icon: React.ReactNode; children: React.ReactNode; onClick: () => void; dropdown?: boolean }) {
+function Chip({
+  active,
+  icon,
+  children,
+  onClick,
+  dropdown,
+  hidden,
+}: {
+  active?: boolean;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  onClick: () => void;
+  dropdown?: boolean;
+  /** Number of hidden entries of this kind, shown as a small badge. */
+  hidden?: number;
+}) {
   return (
     <button
       onClick={onClick}
@@ -251,6 +362,12 @@ function Chip({ active, icon, children, onClick, dropdown }: { active?: boolean;
     >
       {icon}
       <span className="truncate">{children}</span>
+      {hidden ? (
+        <span className={cn("flex shrink-0 items-center gap-0.5 rounded-full px-1.5 text-[11.5px]", active ? "bg-bg/20" : "bg-surface-2 text-fg")}>
+          <EyeOff className="size-3" />
+          {hidden}
+        </span>
+      ) : null}
       {dropdown && <ChevronDown className="size-3.5 shrink-0 opacity-70" />}
     </button>
   );
@@ -332,40 +449,67 @@ function FilterPicker({
   }
   const list = kind === "tags" ? meta.tags : kind === "corr" ? meta.correspondents : meta.documentTypes;
   const selected = (id: number) => (kind === "tags" ? filter.tags.includes(id) : kind === "corr" ? filter.correspondent === id : filter.documentType === id);
+  const exKey = kind === "tags" ? "excludeTags" : kind === "corr" ? "excludeCorrespondents" : "excludeTypes";
+  const exList = filter[exKey] ?? [];
+  const isExcluded = (id: number) => exList.includes(id);
+  // Showing and hiding the same entry contradict each other, so choosing one drops the other.
+  const withoutEx = (id: number) => ({ [exKey]: exList.filter((x) => x !== id) });
   const toggle = (id: number) => {
-    if (kind === "tags") onChange({ tags: selected(id) ? filter.tags.filter((x) => x !== id) : [...filter.tags, id] });
-    else if (kind === "corr") (onChange({ correspondent: selected(id) ? null : id }), onClose());
-    else (onChange({ documentType: selected(id) ? null : id }), onClose());
+    if (kind === "tags") onChange({ tags: selected(id) ? filter.tags.filter((x) => x !== id) : [...filter.tags, id], ...withoutEx(id) });
+    else if (kind === "corr") (onChange({ correspondent: selected(id) ? null : id, ...withoutEx(id) }), onClose());
+    else (onChange({ documentType: selected(id) ? null : id, ...withoutEx(id) }), onClose());
+  };
+  const toggleHidden = (id: number) => {
+    const next = isExcluded(id) ? exList.filter((x) => x !== id) : [...exList, id];
+    const p: Partial<DocFilter> = { [exKey]: next };
+    if (!isExcluded(id) && selected(id)) {
+      if (kind === "tags") p.tags = filter.tags.filter((x) => x !== id);
+      else if (kind === "corr") p.correspondent = null;
+      else p.documentType = null;
+    }
+    onChange(p);
   };
   const shown = list.filter((x) => x.name.toLowerCase().includes(q.toLowerCase()));
   const title = kind === "tags" ? t("documents.tags") : kind === "corr" ? t("documents.correspondent") : t("documents.type");
   return (
     <Modal open onClose={onClose} title={title}>
+      <p className="mb-3 flex items-center gap-1.5 text-[13px] text-muted">
+        <EyeOff className="size-3.5 shrink-0" />
+        {t("documents.hideHint")}
+      </p>
       {list.length > 8 && <Input className="mb-3" placeholder={t("files.filter")} value={q} onChange={(e) => setQ(e.target.value)} />}
       <div className="no-scrollbar max-h-[55vh] overflow-y-auto rounded-2xl border border-line">
         {shown.map((x, i) => (
-          <button
-            key={x.id}
-            onClick={() => toggle(x.id)}
-            className={cn("flex h-12 w-full items-center gap-3 px-4 text-left hover:bg-surface-2", i > 0 && "border-t border-line")}
-          >
-            {"color" in x && <span className="size-3 shrink-0 rounded-full" style={{ background: (x as PTag).color }} />}
-            <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{x.name}</span>
-            <span className="text-[12.5px] text-subtle">{x.count}</span>
-            <span className={cn("flex size-5 items-center justify-center rounded-md border", selected(x.id) ? "border-accent bg-accent text-white" : "border-line-strong")}>
-              {selected(x.id) && <Check className="size-3.5" />}
-            </span>
-          </button>
+          <div key={x.id} className={cn("flex h-12 w-full items-center hover:bg-surface-2", i > 0 && "border-t border-line")}>
+            <button onClick={() => toggle(x.id)} className="flex h-full min-w-0 flex-1 items-center gap-3 pl-4 text-left">
+              {"color" in x && <span className={cn("size-3 shrink-0 rounded-full", isExcluded(x.id) && "opacity-40")} style={{ background: (x as PTag).color }} />}
+              <span className={cn("min-w-0 flex-1 truncate text-[15px] font-medium", isExcluded(x.id) && "text-subtle line-through")}>{x.name}</span>
+              <span className="text-[12.5px] text-subtle">{x.count}</span>
+              <span className={cn("flex size-5 shrink-0 items-center justify-center rounded-md border", selected(x.id) ? "border-accent bg-accent text-white" : "border-line-strong")}>
+                {selected(x.id) && <Check className="size-3.5" />}
+              </span>
+            </button>
+            <button
+              onClick={() => toggleHidden(x.id)}
+              aria-label={isExcluded(x.id) ? t("documents.unhide") : t("documents.hide")}
+              aria-pressed={isExcluded(x.id)}
+              title={isExcluded(x.id) ? t("documents.unhide") : t("documents.hide")}
+              className={cn(
+                "mx-2 flex size-9 shrink-0 items-center justify-center rounded-lg transition",
+                isExcluded(x.id) ? "bg-fg text-bg" : "text-subtle hover:bg-surface hover:text-fg",
+              )}
+            >
+              <EyeOff className="size-4" />
+            </button>
+          </div>
         ))}
         {shown.length === 0 && <div className="p-6 text-center text-[14px] text-subtle">{t("files.noResults")}</div>}
       </div>
-      {kind === "tags" && (
-        <div className="mt-4 flex justify-end">
-          <Button variant="primary" onClick={onClose}>
-            {t("common.close")}
-          </Button>
-        </div>
-      )}
+      <div className="mt-4 flex justify-end">
+        <Button variant="primary" onClick={onClose}>
+          {t("common.close")}
+        </Button>
+      </div>
     </Modal>
   );
 }
