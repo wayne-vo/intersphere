@@ -1,4 +1,4 @@
-# Base image as an argument: CI pulls it from Google's Docker Hub mirror (Docker Hub pulls failed on the runners).
+# Base image as an argument: CI pulls it from Docker's official ECR Public mirror (Docker Hub pulls failed on the runners).
 ARG NODE_IMAGE=node:24-alpine
 
 # ---- Build ---------------------------------------------------------------------
