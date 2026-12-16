@@ -36,6 +36,9 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
 ## Fixed keys
 - The encryption salts in `crypto.ts` (`nexdesk:enc:`) and `routes/office.ts` (`nexdesk:office:`) come from the project's former name and must never change: stored credentials and Euro-Office links depend on them.
 
+## App icon
+- Icon "Facetten" (six-facet sphere, teal on #0B3238). Sources: `web/public/icons/favicon.svg` (rounded, also the in-app logo) and `maskable.svg` (full bleed, facets inside the 80 % safe zone). PNGs: `rsvg-convert -w 512 favicon.svg -o icon-512.png`, `-w 192 … icon-192.png`, `-w 512 maskable.svg -o icon-maskable-512.png`, `-w 180 maskable.svg -o apple-touch-icon.png`. No SVG masks (Safari renders them blurry). When the icon changes, rename the `ASSETS` cache in `sw.js` so installed apps drop the old one.
+
 ## Conventions
 - Upstream credentials are per user, encrypted with `INTERSPHERE_SECRET` (`crypto.ts`). Never return them to the client.
 - Service errors are returned as HTTP 502 `{ error: code, service }` so the client never mistakes them for its own 401.

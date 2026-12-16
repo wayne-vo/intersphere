@@ -10,7 +10,8 @@
  */
 const VERSION = "v1";
 const SHELL = `intersphere-shell-${VERSION}`;
-const ASSETS = `intersphere-assets-${VERSION}`;
+// "-2": new app icon (Facetten) – /icons are cached first, so a new name drops the old ones.
+const ASSETS = `intersphere-assets-${VERSION}-2`;
 const DATA = `intersphere-data-${VERSION}`;
 const THUMBS = `intersphere-thumbs-${VERSION}`;
 const KEEP = [SHELL, ASSETS, DATA, THUMBS];
