@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpToLine, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, Folder, FolderInput, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
 import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
-import { bucketKey, personThumb, placeholderUrl, thumb, useAlbum, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
+import { bucketKey, foldersKey, personThumb, placeholderUrl, thumb, useAlbum, useAlbumPlacement, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
+import { FolderList } from "@/components/photos/FolderPicker";
 import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
@@ -596,6 +597,7 @@ function Empty({ text }: { text: string }) {
 function Albums({ reversed = false }: { reversed?: boolean }) {
   const { t, locale } = useT();
   const albums = useAlbums();
+  const placed = useAlbumPlacement().data?.albums;
   const list = useMemo(() => (reversed ? [...(albums.data ?? [])].reverse() : (albums.data ?? [])), [albums.data, reversed]);
   if (albums.isLoading) return <Spinner className="mx-4" />;
   if (albums.isError) return <Notice tone="danger">{errorMessage(t, albums.error)}</Notice>;
@@ -612,6 +614,12 @@ function Albums({ reversed = false }: { reversed?: boolean }) {
             {t("photos.items", { n: formatNumber(a.count, locale) })}
             {a.end && ` · ${new Date(a.end).toLocaleDateString(locale, { month: "short", year: "numeric" })}`}
           </div>
+          {placed?.[a.id] && (
+            <div className="flex items-center gap-1 truncate text-[12px] text-subtle">
+              <Folder className="size-3 shrink-0" />
+              <span className="truncate">{placed[a.id].name}</span>
+            </div>
+          )}
         </Link>
       ))}
       {reversed && <NewAlbumTile />}
@@ -658,6 +666,7 @@ export function AlbumPage() {
         />
         <WithPhotoPanel>
           <PhotoFrame stickBottom={newestLast} footer={<PhotoDock current="albums" />}>
+            <AlbumFolderLine id={id} />
             {album.data?.description && <p className="mb-3 px-4 text-[14px] text-muted sm:px-0">{album.data.description}</p>}
             {album.isError ? (
               <Notice tone="danger">{errorMessage(t, album.error)}</Notice>
@@ -674,6 +683,27 @@ export function AlbumPage() {
       <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid albumId={id} />
       {viewer !== null && album.data && <PhotoViewer assets={assets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
     </PhotoSelectionProvider>
+  );
+}
+
+/** "Liegt in: Familie › Urlaub" – the folder the album lies in, as a link (like a path in a file manager). */
+function AlbumFolderLine({ id }: { id: string }) {
+  const { t } = useT();
+  const placed = useAlbumPlacement().data?.albums[id];
+  return (
+    <p className="mb-3 flex min-w-0 items-center gap-1.5 px-4 text-[13px] text-subtle sm:px-0">
+      <Folder className="size-3.5 shrink-0" />
+      {placed ? (
+        <>
+          <span className="shrink-0">{t("photos.albumInFolder")}</span>
+          <Link to={`/photos/folders/${placed.id}`} className="truncate font-semibold text-muted hover:text-fg">
+            {placed.path.split("/").join(" › ")}
+          </Link>
+        </>
+      ) : (
+        <span>{t("photos.albumNoFolder")}</span>
+      )}
+    </p>
   );
 }
 
@@ -722,8 +752,16 @@ function AlbumMenu({ id, name, round }: { id: string; name: string; round?: bool
   const { t } = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [dialog, setDialog] = useState<"menu" | "rename" | "share" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"menu" | "rename" | "share" | "delete" | "folder" | null>(null);
   const [value, setValue] = useState(name);
+  const placed = useAlbumPlacement(dialog === "folder").data?.albums[id];
+  const toFolder = useMutation({
+    mutationFn: (folderId: string | null) => api("/photos/folders/albums", { method: "PUT", body: { albumIds: [id], folderId } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: foldersKey });
+      setDialog(null);
+    },
+  });
   const rename = useMutation({
     mutationFn: () => api(`/photos/albums/${id}`, { method: "PATCH", body: { name: value.trim() } }),
     onSuccess: () => {
@@ -756,6 +794,10 @@ function AlbumMenu({ id, name, round }: { id: string; name: string; round?: bool
             <PencilLine className="text-muted" />
             {t("files.rename")}
           </button>
+          <button className={cn(row, "border-t border-line")} onClick={() => (toFolder.reset(), setDialog("folder"))}>
+            <FolderInput className="text-muted" />
+            {t("photos.albumToFolder")}
+          </button>
           <button className={cn(row, "border-t border-line")} onClick={() => setDialog("share")}>
             <Link2 className="text-muted" />
             {t("share.link")}
@@ -780,6 +822,15 @@ function AlbumMenu({ id, name, round }: { id: string; name: string; round?: bool
             {t("common.save")}
           </Button>
         </form>
+      </Modal>
+      <Modal open={dialog === "folder"} onClose={() => !toFolder.isPending && setDialog(null)} title={t("photos.albumToFolder")}>
+        <p className="mb-3 text-[13px] text-subtle">{t("photos.albumToFolderHint")}</p>
+        {toFolder.error && <Notice tone="danger">{errorMessage(t, toFolder.error)}</Notice>}
+        {toFolder.isPending ? (
+          <Spinner className="mx-auto my-6" />
+        ) : (
+          <FolderList top={!!placed} topLabel={t("photos.albumNoFolderPick")} onPick={(target) => target !== (placed?.id ?? null) && toFolder.mutate(target)} />
+        )}
       </Modal>
       <Modal open={dialog === "delete"} onClose={() => setDialog(null)} title={t("photos.deleteAlbum")}>
         <p className="mb-5 text-[14.5px] text-muted">{t("photos.deleteAlbumConfirm", { name })}</p>

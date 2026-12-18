@@ -331,6 +331,21 @@ async function searchMetadata(ctx: Ctx, filter: Record<string, unknown>, page: n
   });
 }
 
+/** Ids of all photos and videos matching a search, whatever their visibility (archived ones too). */
+export async function searchIds(ctx: Ctx, filter: Record<string, unknown>, limit = 100_000): Promise<string[]> {
+  const out: string[] = [];
+  for (let page = 1; out.length < limit; page++) {
+    const res = await callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
+      method: "POST",
+      headers: { ...headers(ctx.creds), "content-type": "application/json" },
+      body: JSON.stringify({ page, size: 1000, ...filter }),
+    });
+    for (const a of res.assets?.items ?? []) out.push(a.id);
+    if (!res.assets?.nextPage) break;
+  }
+  return out;
+}
+
 const paged = (res: SearchResult) => ({
   items: (res.assets?.items ?? []).map(toAsset),
   nextPage: res.assets?.nextPage ? Number(res.assets.nextPage) : null,

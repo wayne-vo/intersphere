@@ -32,7 +32,20 @@ export const validFolderName = (s: string) => s.trim().length > 0 && !/[/\\]/.te
  * A list of all photo folders to pick one from. `exclude` hides a folder and everything below it
  * (moving a folder into itself), `top` offers the top level as a target.
  */
-export function FolderList({ onPick, exclude, top, busyId }: { onPick: (id: string | null) => void; exclude?: string; top?: boolean; busyId?: string | null }) {
+export function FolderList({
+  onPick,
+  exclude,
+  top,
+  topLabel,
+  busyId,
+}: {
+  onPick: (id: string | null) => void;
+  exclude?: string;
+  top?: boolean;
+  /** Label of the "no folder" entry (default: top level). */
+  topLabel?: string;
+  busyId?: string | null;
+}) {
   const { t } = useT();
   const tree = useFolderTree();
   const [filter, setFilter] = useState("");
@@ -57,7 +70,7 @@ export function FolderList({ onPick, exclude, top, busyId }: { onPick: (id: stri
         {top && !f && (
           <button onClick={() => onPick(null)} className="flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-[14.5px] font-semibold hover:bg-surface-2">
             <Home className="size-[18px] shrink-0 text-muted" />
-            {t("photos.topLevel")}
+            {topLabel ?? t("photos.topLevel")}
           </button>
         )}
         {rows.map(({ node, depth }) => (

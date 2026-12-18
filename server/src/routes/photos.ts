@@ -4,6 +4,7 @@ import { requireUser, type AppEnv } from "../auth.js";
 import { resolve } from "../services/connections.js";
 import { call, ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
+import { forgetPlacement } from "../services/photoPlacement.js";
 import * as files from "../services/files.js";
 import * as paperless from "../services/paperless.js";
 import { db, now } from "../db.js";
@@ -54,6 +55,7 @@ export const photoRoutes = new Hono<AppEnv>()
 
   .post("/albums", async (c) => {
     const body = z.object({ name: z.string().trim().min(1).max(200), assetIds: z.array(uuid).max(5000).default([]) }).parse(await c.req.json());
+    forgetPlacement(c.get("user").id);
     return c.json(await immich.createAlbum(ctxFor(c), body.name, body.assetIds), 201);
   })
   .patch("/albums/:id", async (c) => {
@@ -63,16 +65,19 @@ export const photoRoutes = new Hono<AppEnv>()
   })
   .delete("/albums/:id", async (c) => {
     await immich.deleteAlbum(ctxFor(c), uuid.parse(c.req.param("id")));
+    forgetPlacement(c.get("user").id);
     return c.json({ ok: true });
   })
   .put("/albums/:id/assets", async (c) => {
     const body = z.object({ ids: z.array(uuid).min(1).max(5000) }).parse(await c.req.json());
     await immich.addToAlbum(ctxFor(c), uuid.parse(c.req.param("id")), body.ids);
+    forgetPlacement(c.get("user").id);
     return c.json({ ok: true });
   })
   .post("/albums/:id/remove", async (c) => {
     const body = z.object({ ids: z.array(uuid).min(1).max(5000) }).parse(await c.req.json());
     await immich.removeFromAlbum(ctxFor(c), uuid.parse(c.req.param("id")), body.ids);
+    forgetPlacement(c.get("user").id);
     return c.json({ ok: true });
   })
   .post("/assets/trash", async (c) => {
