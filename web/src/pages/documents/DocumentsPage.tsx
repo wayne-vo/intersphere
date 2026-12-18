@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { ArrowDownUp, Building2, Check, ChevronDown, EyeOff, FileStack, FolderTree, Inbox, LayoutGrid, List, Plus, Search, Tag as TagIcon, X } from "lucide-react";
+import { ArrowDownUp, Building2, Check, ChevronDown, Eye, EyeOff, FileStack, FolderTree, Inbox, LayoutGrid, List, Plus, Search, Tag as TagIcon, X } from "lucide-react";
 import { useNavigate } from "react-router";
 import { dash, TableCells, TableHead, useTableColumns, type Column } from "@/components/DataTable";
 import { useIsDesktop } from "@/components/files/FileCollection";
@@ -82,14 +82,79 @@ function useFilter(defaults: HiddenDefaults): [DocFilter & Required<Pick<DocFilt
   return [filter, update, explicit];
 }
 
+type Kind = "tags" | "corr" | "type";
+const exKeyOf = { tags: "excludeTags", corr: "excludeCorrespondents", type: "excludeTypes" } as const;
+const defKeyOf = { tags: "tags", corr: "correspondents", type: "types" } as const;
+const selectedOf = (f: Partial<DocFilter>, k: Kind): number[] | undefined =>
+  k === "tags" ? f.tags : k === "corr" ? (f.correspondent === undefined ? undefined : f.correspondent ? [f.correspondent] : []) : f.documentType === undefined ? undefined : f.documentType ? [f.documentType] : [];
+
+/**
+ * Choosing a hidden entry as a filter shows it for that search; choosing it off again hides it
+ * again, so looking for something in TDS does not undo the hidden setting. Entries the user
+ * showed on purpose with the eye stay shown.
+ */
+function useRestoringFilter(filter: ReturnType<typeof useFilter>[0], setFilter: (f: Partial<DocFilter>) => void, defaults: HiddenDefaults) {
+  const suspended = useRef(new Set<string>());
+  const shownByUser = useRef(new Set<string>());
+  const update = (p: Partial<DocFilter>) => {
+    const next: Partial<DocFilter> = { ...p };
+    for (const k of ["tags", "corr", "type"] as Kind[]) {
+      const exKey = exKeyOf[k];
+      const before = selectedOf(filter, k) ?? [];
+      const after = selectedOf(p, k);
+      const exBefore = filter[exKey];
+      if (after === undefined) {
+        // Only the eye changed: remember what the user shows on purpose.
+        const exAfter = p[exKey];
+        if (!exAfter) continue;
+        for (const id of exBefore) if (!exAfter.includes(id)) (shownByUser.current.add(`${k}:${id}`), suspended.current.delete(`${k}:${id}`));
+        for (const id of exAfter) shownByUser.current.delete(`${k}:${id}`);
+        continue;
+      }
+      const ex = [...(p[exKey] ?? exBefore)];
+      for (const id of after) if (!before.includes(id) && exBefore.includes(id)) suspended.current.add(`${k}:${id}`);
+      for (const id of before) {
+        if (after.includes(id)) continue;
+        const key = `${k}:${id}`;
+        const wasHidden = suspended.current.has(key) || (defaults[defKeyOf[k]].includes(id) && !shownByUser.current.has(key));
+        suspended.current.delete(key);
+        if (wasHidden && !ex.includes(id)) ex.push(id);
+      }
+      if (!sameIds(ex, exBefore)) next[exKey] = ex;
+    }
+    setFilter(next);
+  };
+  const reset = (p: Partial<DocFilter>) => {
+    suspended.current.clear();
+    shownByUser.current.clear();
+    setFilter(p);
+  };
+  return { update, reset };
+}
+
+const SEARCH_HIDDEN_KEY = "intersphere.documents.searchHidden";
+
 function DocumentsInner() {
   const { t, locale } = useT();
   const hidden = useHiddenDefaults();
-  const [filter, setFilter] = useFilter(hidden.defaults);
+  const [filter, setRawFilter] = useFilter(hidden.defaults);
+  const { update: setFilter, reset: resetFilter } = useRestoringFilter(filter, setRawFilter, hidden.defaults);
   const [query, setQuery] = useState(filter.query);
+  const [searchHidden, setSearchHiddenState] = useState(() => localStorage.getItem(SEARCH_HIDDEN_KEY) === "1");
+  const setSearchHidden = (v: boolean) => {
+    setSearchHiddenState(v);
+    try {
+      localStorage.setItem(SEARCH_HIDDEN_KEY, v ? "1" : "0");
+    } catch {
+      /* ignore */
+    }
+  };
   const meta = usePaperlessMeta();
+  // A search may include hidden documents on request; browsing never does.
+  const includeHidden = searchHidden && !!filter.query.trim();
+  const effective = includeHidden ? { ...filter, excludeTags: [], excludeCorrespondents: [], excludeTypes: [] } : filter;
   // Wait for the saved defaults, otherwise the hidden documents flash up first.
-  const docs = useDocuments(filter, hidden.ready);
+  const docs = useDocuments(effective, hidden.ready);
   const { send } = usePaperlessUpload();
   const fileInput = useRef<HTMLInputElement>(null);
   const sentinel = useRef<HTMLDivElement>(null);
@@ -185,6 +250,21 @@ function DocumentsInner() {
           className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-subtle"
           enterKeyHint="search"
         />
+        {query && excludedCount(filter) > 0 && (
+          <button
+            type="button"
+            onClick={() => setSearchHidden(!searchHidden)}
+            aria-pressed={searchHidden}
+            title={t("documents.searchHidden")}
+            className={cn(
+              "flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12.5px] font-semibold transition",
+              searchHidden ? "bg-fg text-bg" : "bg-surface-2 text-muted hover:text-fg",
+            )}
+          >
+            {searchHidden ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+            <span className="hidden sm:inline">{t("documents.searchHidden")}</span>
+          </button>
+        )}
         {query && (
           <button onClick={() => (setQuery(""), setFilter({ query: "" }))} aria-label={t("common.close")}>
             <X className="size-4 text-subtle" />
@@ -221,7 +301,7 @@ function DocumentsInner() {
           <button
             onClick={() =>
               (setQuery(""),
-              setFilter({
+              resetFilter({
                 ...emptyFilter,
                 ordering: filter.ordering,
                 excludeTags: hidden.defaults.tags,
@@ -236,27 +316,10 @@ function DocumentsInner() {
         ) : null}
       </div>
 
-      {(excluded > 0 || !isDefaultHidden) && meta.data && (
+      {!isDefaultHidden && (
         <div className="-mt-2 mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
           <EyeOff className="size-4 shrink-0 text-subtle" />
-          <span className="min-w-0">
-            {excluded > 0
-              ? t("documents.hiddenList", {
-                  names: [
-                    ...filter.excludeTypes.map((id) => typeMap.get(id)),
-                    ...filter.excludeTags.map((id) => tagMap.get(id)?.name),
-                    ...filter.excludeCorrespondents.map((id) => corrMap.get(id)),
-                  ]
-                    .filter(Boolean)
-                    .join(", "),
-                })
-              : t("documents.hiddenNone")}
-          </span>
-          {excluded > 0 && (
-            <button className="font-semibold text-accent" onClick={() => setFilter({ excludeTags: [], excludeCorrespondents: [], excludeTypes: [] })}>
-              {t("documents.showAll")}
-            </button>
-          )}
+          <span className="min-w-0">{excluded > 0 ? t("documents.hiddenChanged", { n: String(excluded) }) : t("documents.hiddenNone")}</span>
           {!isDefaultHidden && (
             <button
               className="font-semibold text-accent"
@@ -268,7 +331,7 @@ function DocumentsInner() {
           {!isDefaultHidden && hasDefaults && (
             <button
               className="font-semibold text-accent"
-              onClick={() => setFilter({ excludeTags: hidden.defaults.tags, excludeCorrespondents: hidden.defaults.correspondents, excludeTypes: hidden.defaults.types })}
+              onClick={() => resetFilter({ excludeTags: hidden.defaults.tags, excludeCorrespondents: hidden.defaults.correspondents, excludeTypes: hidden.defaults.types })}
             >
               {t("documents.restoreHidden")}
             </button>
@@ -288,7 +351,14 @@ function DocumentsInner() {
           ))}
         </Grid>
       ) : items.length === 0 ? (
-        <Card className="px-6 py-14 text-center text-[14.5px] text-muted">{active ? t("documents.noResults") : t("documents.empty")}</Card>
+        <Card className="px-6 py-14 text-center text-[14.5px] text-muted">
+          {active ? t("documents.noResults") : t("documents.empty")}
+          {filter.query && !includeHidden && excluded > 0 && (
+            <button className="mt-3 block w-full font-semibold text-accent" onClick={() => setSearchHidden(true)}>
+              {t("documents.searchHiddenToo")}
+            </button>
+          )}
+        </Card>
       ) : asTable ? (
         <DocTable items={items} tagMap={tagMap} corrMap={corrMap} typeMap={typeMap} ordering={filter.query ? null : filter.ordering} onOrdering={(o) => setFilter({ ordering: o })} />
       ) : (
@@ -322,6 +392,9 @@ function DocumentsInner() {
     </div>
   );
 }
+
+const excludedCount = (f: Required<Pick<DocFilter, "excludeTags" | "excludeCorrespondents" | "excludeTypes">>) =>
+  f.excludeTags.length + f.excludeCorrespondents.length + f.excludeTypes.length;
 
 const sortLabels: Record<DocFilter["ordering"], MessageKey> = {
   "-created": "documents.sortNewest",
