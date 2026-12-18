@@ -15,7 +15,7 @@ Intersphere is a mobile-first web app (PWA) for people who self-host their digit
 
 Intersphere does not store your data. It talks to the services you already run, with each user's own account.
 
-> **Status:** early, but usable: files, office editing, Paperless and Immich are in. See the [roadmap](#roadmap).
+> **Status:** in daily use. Files, office editing, Paperless and Immich are in; see the [changelog](#whats-new-in-020).
 
 <p align="center">
   <img src="docs/today-phone.jpg" width="260" alt="Today on iPhone" />
@@ -31,24 +31,42 @@ Intersphere does not store your data. It talks to the services you already run, 
 
 ## Features
 
-- **Today**: quick actions (upload, scan to Paperless, new document), “continue where you left off”, your top-level folders as areas, the Paperless inbox, latest photos and service statistics.
+### Today and search
+- **Today**: customisable sections (quick actions, “continue where you left off”, favourites, areas, the Paperless inbox, new documents, on this day, latest photos, services); hide folders from “continue where you left off”.
 - **Search everything** (⌘K): Nextcloud files, Paperless full text and Immich smart search in one place.
-- **Files (Nextcloud)**: gallery and list views, sorting, search, drag & drop and multi-file uploads, new folders, rename, move, copy, favourites, ZIP download, recent, shared and trash, link shares with password, expiry and upload-only folders.
-- **Viewer** for photos (swipe), videos, audio, PDFs (pdf.js, works in the iOS home-screen app), text and Markdown.
-- **Printing** through the system dialog (AirPrint on iPhone/iPad) for PDFs, images, text and Paperless documents. PDF pages are rendered with pdf.js first, so it also works in the iOS home-screen app.
-- **More locations**: connect other servers via SMB/Samba, SFTP (SSH, password or key, host key pinned on first connect), WebDAV and FTP/FTPS. They appear in the sidebar and use the same file manager (browse, upload, download, rename, move, delete, copy to Nextcloud).
-- **Finder-like sidebar**: drag folders into the sidebar to pin them, drag shortcuts to reorder, drop files on a pinned folder to move them there. Areas, albums and people can be pinned too.
-- **Profile pictures**: upload one or pick it from Immich (photos or people), then crop.
-- **Office (Euro-Office / ONLYOFFICE Docs)**: open and edit Word, Excel and PowerPoint files inside Intersphere, create new ones from blank templates. Intersphere acts as the integrator; saves go straight back to Nextcloud.
-- **Documents (Paperless-ngx)**: thumbnail grid, full-text search, filters (inbox, tags, correspondent, type), detail view with PDF preview, editable metadata, tags and notes, uploads with processing status, and “send to Paperless” from your files.
-- **Photos (Immich)**: month timeline, albums, people, favourites, smart search and a full-screen viewer with EXIF info. Works with Immich 1.x and 2.x.
+- **Areas** (“Bereiche”): one place per topic that combines a Nextcloud folder, a Paperless tag and an Immich album. “File into” sends a file to Paperless with the area’s tag; the Paperless inbox shows what still needs a look.
+- **Upload anywhere**: the + button asks where things should go – files, documents (optionally with an area) or photos (optionally into an album).
+
+### Files (Nextcloud and more)
+- Gallery and list views, configurable and sortable columns, search, multi-select with bulk actions, context menu, drag & drop (also with a finger on the iPad), info panel with preview and details on large screens.
+- New folders, rename, move, copy, favourites, ZIP download, recent, shared and trash, link shares with password, expiry and upload-only folders, “To photos” (moves pictures into Immich).
+- **Open with**: viewer for photos, videos, audio, PDFs, text and Markdown; a **code editor** (CodeMirror: syntax highlighting, search & replace) for any text file; a safe **web page preview** for HTML; Euro-Office; Nextcloud.
+- **Office (Euro-Office / ONLYOFFICE Docs)**: edit Word, Excel and PowerPoint files inside Intersphere and create new ones; saves go straight back to Nextcloud.
+- **More locations**: SMB/Samba, SFTP (password or key, host key pinned on first connect), WebDAV and FTP/FTPS in the same file manager.
+- **Finder-like sidebar**: pin folders, areas, albums, photo folders and people by dragging them in; reorder; drop files on a pinned folder to move them.
+- **Printing** through the system dialog (AirPrint on iPhone/iPad) for PDFs, images, text and Paperless documents.
+
+### Documents (Paperless-ngx)
+- Thumbnail grid, full-text search, filters (inbox, tags, correspondent, type) – hide tags, correspondents or types you never want to see and save that as your default.
+- **Virtual folders**: year → correspondent, correspondent → year, type → year, tag → year.
+- Detail view with PDF preview, editable metadata, tags and notes, share links, uploads with processing status, “send to Paperless” from your files.
+
+### Photos (Immich)
+- **Timeline** in years, months, days or all photos, smooth even with tens of thousands of photos; tile size and aspect ratio; optionally **newest at the bottom** like on a phone.
+- **Folders** from Immich tags (“Holidays/Sölden”), shown like a directory: sub-folders, then the **albums** that lie in it, then the photos without an album. An album lies in the folder whose tag its photos carry, so every app on the same Immich sees the same structure. Create albums right inside a folder, move albums and photos between folders (a photo lies in one folder).
+- Albums, people, favourites, smart search, multi-select (add to album, move to folder, share link, download, favourite, delete), uploads from the iPhone/iPad photo library or by drag & drop, an info panel with EXIF and map.
+- **Image editor** for photos and pictures in your files: adjust, filters, crop/straighten, mark-up; saves as a new photo or replaces the original.
+- **Document photos**: finds photos of receipts and letters in Immich and sends them to Paperless.
+
+### Accounts and app
 - **Accounts for your household or team.** The first account becomes the administrator and invites the others.
-- **Per-user connections.** Every user signs in to their own Nextcloud (via the official Login Flow, so 2FA works), Paperless-ngx (password or API token) and Immich (password or API key). Credentials are stored encrypted (AES-256-GCM).
-- **Admin-configurable services.** Public and optional internal addresses per service (for example `http://192.168.1.20:8000` on your LAN), self-signed certificates and a built-in connection test.
-- **Today dashboard** with storage, document and photo statistics.
-- **Light, dark and system themes**, plus German and English.
-- **Installable PWA** with an iPhone tab bar and an iPad/desktop sidebar.
-- **One container**, SQLite inside, no extra database.
+- **Per-user connections.** Every user signs in to their own Nextcloud (Login Flow, so 2FA works), Paperless-ngx and Immich. Credentials are stored encrypted (AES-256-GCM).
+- **Two-factor sign-in** (TOTP with recovery codes) and **passkeys** (Face ID, Touch ID, Windows Hello, security keys).
+- **Profile pictures**: upload one or pick it from Immich, then crop.
+- **Admin-configurable services** with public and optional internal addresses, self-signed certificates and a connection test.
+- **Light, dark and system themes**, German and English.
+- **Installable PWA** with an iPhone tab bar and an iPad/desktop sidebar; opens offline with the last loaded state.
+- **One container**, SQLite inside, no extra database. Images on `ghcr.io/wayne-vo/intersphere`, optional automatic updates.
 
 ## Quick start
 
@@ -88,7 +106,7 @@ Sign in as administrator → **Settings → Services**:
 | --- | --- | --- |
 | Nextcloud | `https://cloud.example.com` | Users connect via Nextcloud Login Flow v2. An app password named “Intersphere” is created. |
 | Paperless-ngx | `https://paperless.example.com` | Users enter their password once (exchanged for an API token) or paste a token. |
-| Immich | `https://photos.example.com` | Users enter their password once (Intersphere creates an API key) or paste an API key. |
+| Immich | `https://photos.example.com` | Users enter their password once (Intersphere creates an API key) or paste an API key. Works with Immich 1.x to 3.x. |
 | Euro-Office | `https://cloud.example.com/eurooffice` | Document Server URL and JWT secret. For Nextcloud AIO: `docker exec --user www-data nextcloud-aio-nextcloud php occ config:app:get eurooffice jwt_secret`. The Document Server must be able to reach Intersphere (`PUBLIC_URL`, or the optional “Intersphere address” setting) to load and save documents. |
 
 The optional **internal address** is what the Intersphere server uses to reach a service, for example when it runs on the same LAN. Browsers always get the public address.
@@ -103,15 +121,13 @@ npm run dev -w web      # Vite on :5173 with /api proxied
 
 Stack: Node 24, [Hono](https://hono.dev), `node:sqlite`, React 19, Vite, Tailwind CSS 4, TanStack Query.
 
-## Roadmap
+## What’s new in 0.2.0
 
-1. ✅ Accounts, admin, service setup, connections, app shell, Docker
-2. ✅ Nextcloud files: browse, preview, upload, folders, favourites, sharing, trash
-3. ✅ Office: open and edit documents with Euro-Office inside Intersphere
-4. ✅ Paperless-ngx: search, tags, correspondents, PDF preview, upload
-5. ✅ Immich: timeline, albums, people, smart search
-6. ✅ Today page and unified search
-7. Next: multi-select, offline app shell, uploading photos to Immich, OIDC sign-in, versioned releases
+Photo folders with albums inside, creating albums in a folder, an image editor, a code editor and HTML preview, Paperless virtual folders and hidden filters, document photos, areas and filing, passkeys, an offline app shell, a smooth photo timeline with “newest at the bottom”, uploads to Immich, multi-select everywhere, a Finder-like sidebar, more locations (SMB/SFTP/WebDAV/FTP), printing on iOS, a new app icon and the new name (formerly NexDesk). Full notes: [`docs/releases/v0.2.0.md`](docs/releases/v0.2.0.md).
+
+## Ideas
+
+- Sign-in with an identity provider (OIDC)
 
 ## License
 
