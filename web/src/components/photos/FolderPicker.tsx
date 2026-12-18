@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Folder, FolderPlus, Home } from "lucide-react";
 import { api } from "@/lib/api";
 import { errorMessage, useT } from "@/lib/i18n";
-import { useFolderTree, type FolderNode } from "@/lib/photos";
+import { foldersKey, useFolderTree, type FolderNode } from "@/lib/photos";
 import { Button, Input, Modal, Notice, Spinner, cn } from "@/components/ui";
 
 /** Folders in tree order with their depth (children sorted by name, like the folder pages). */
@@ -147,5 +147,75 @@ export function FolderNameForm({ initial = "", submit, busy, error, label }: { i
         {label}
       </Button>
     </form>
+  );
+}
+
+/**
+ * Which folder a new album goes into: shows the choice as a path, opens the folder list to change it, and can
+ * create a new folder right there (inside the chosen one). `null` = no folder.
+ */
+export function AlbumFolderField({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
+  const { t } = useT();
+  const qc = useQueryClient();
+  const tree = useFolderTree();
+  const [open, setOpen] = useState(false);
+  const [newName, setNewName] = useState<string | null>(null);
+  const chosen = tree.data?.find((f) => f.id === value) ?? null;
+  const create = useMutation({
+    mutationFn: (name: string) => api<{ id: string }>("/photos/folders", { body: { name, parentId: value } }),
+    onSuccess: (res) => {
+      void qc.invalidateQueries({ queryKey: foldersKey });
+      onChange(res.id);
+      setNewName(null);
+      setOpen(false);
+    },
+  });
+  return (
+    <div className="rounded-2xl border border-line">
+      <div className="flex items-center gap-2.5 px-3 py-2.5">
+        <Folder className="size-[18px] shrink-0 text-[var(--svc-immich)]" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[12px] text-subtle">{t("photos.albumFolder")}</span>
+          <span className="block truncate text-[14.5px] font-semibold">{chosen ? chosen.path.split("/").join(" › ") : t("photos.albumNoFolderPick")}</span>
+        </span>
+        <Button type="button" variant="ghost" size="sm" onClick={() => (setOpen(!open), setNewName(null))}>
+          {open ? t("common.done") : t("photos.change")}
+        </Button>
+      </div>
+      {open && (
+        <div className="border-t border-line px-3 pt-2 pb-3">
+          {newName === null ? (
+            <button
+              type="button"
+              onClick={() => (create.reset(), setNewName(""))}
+              className="mb-1 flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left text-[14px] font-semibold text-accent hover:bg-surface-2"
+            >
+              <FolderPlus className="size-[18px] shrink-0" />
+              {chosen ? t("photos.newFolderIn", { name: chosen.name }) : t("photos.newFolder")}
+            </button>
+          ) : (
+            <div className="mb-2 flex gap-2">
+              <Input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder={t("photos.folderName")}
+                autoFocus
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (validFolderName(newName)) create.mutate(newName.trim());
+                  }
+                }}
+              />
+              <Button type="button" variant="primary" className="shrink-0" loading={create.isPending} disabled={!validFolderName(newName)} onClick={() => create.mutate(newName.trim())}>
+                {t("photos.create")}
+              </Button>
+            </div>
+          )}
+          {create.error && <Notice tone="danger">{errorMessage(t, create.error)}</Notice>}
+          <FolderList top topLabel={t("photos.albumNoFolderPick")} onPick={(id) => (onChange(id), setOpen(false))} />
+        </div>
+      )}
+    </div>
   );
 }

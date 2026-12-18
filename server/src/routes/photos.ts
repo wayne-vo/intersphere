@@ -4,7 +4,7 @@ import { requireUser, type AppEnv } from "../auth.js";
 import { resolve } from "../services/connections.js";
 import { call, ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
-import { forgetPlacement } from "../services/photoPlacement.js";
+import { fileIntoAlbumFolder, forgetPlacement, moveAssets, notePlacedAlbum, setPendingFolder } from "../services/photoPlacement.js";
 import * as files from "../services/files.js";
 import * as paperless from "../services/paperless.js";
 import { db, now } from "../db.js";
@@ -53,10 +53,25 @@ export const photoRoutes = new Hono<AppEnv>()
   .get("/albums", async (c) => c.json(await immich.albums(ctxFor(c))))
   .get("/albums/:id", async (c) => c.json(await immich.album(ctxFor(c), uuid.parse(c.req.param("id")))))
 
+  /**
+   * New album, optionally in a folder: its photos are moved into that folder (they get its tag and lose every
+   * other one), so the album lies there in every app. Without photos the folder is remembered until some arrive.
+   */
   .post("/albums", async (c) => {
-    const body = z.object({ name: z.string().trim().min(1).max(200), assetIds: z.array(uuid).max(5000).default([]) }).parse(await c.req.json());
-    forgetPlacement(c.get("user").id);
-    return c.json(await immich.createAlbum(ctxFor(c), body.name, body.assetIds), 201);
+    const body = z
+      .object({ name: z.string().trim().min(1).max(200), assetIds: z.array(uuid).max(5000).default([]), folderId: uuid.nullable().optional() })
+      .parse(await c.req.json());
+    const ctx = ctxFor(c);
+    const uid = c.get("user").id;
+    if (body.folderId && !(await immich.tags(ctx)).some((t) => t.id === body.folderId)) throw new ServiceError("not_found", "immich");
+    const album = await immich.createAlbum(ctx, body.name, body.assetIds);
+    if (body.folderId) {
+      if (body.assetIds.length) await moveAssets(ctx, body.folderId, body.assetIds);
+      else setPendingFolder(uid, album.id, body.folderId);
+    }
+    notePlacedAlbum(uid, { id: album.id, name: body.name, cover: body.assetIds[0] ?? null, count: body.assetIds.length, start: null, end: null, shared: false, updatedAt: new Date().toISOString() }, body.folderId ?? null, body.assetIds);
+    forgetPlacement(uid);
+    return c.json(album, 201);
   })
   .patch("/albums/:id", async (c) => {
     const body = z.object({ name: z.string().trim().min(1).max(200).optional(), description: z.string().max(2000).optional() }).parse(await c.req.json());
@@ -70,7 +85,10 @@ export const photoRoutes = new Hono<AppEnv>()
   })
   .put("/albums/:id/assets", async (c) => {
     const body = z.object({ ids: z.array(uuid).min(1).max(5000) }).parse(await c.req.json());
-    await immich.addToAlbum(ctxFor(c), uuid.parse(c.req.param("id")), body.ids);
+    const id = uuid.parse(c.req.param("id"));
+    await immich.addToAlbum(ctxFor(c), id, body.ids);
+    // Photos of an album in a folder lie in that folder.
+    await fileIntoAlbumFolder(c.get("user").id, ctxFor(c), id, body.ids);
     forgetPlacement(c.get("user").id);
     return c.json({ ok: true });
   })
@@ -169,7 +187,10 @@ export const photoRoutes = new Hono<AppEnv>()
       mtime: q.mtime ?? Date.now(),
       stream: c.req.raw.body as unknown as AsyncIterable<Uint8Array>,
     });
-    if (q.albumId) await immich.addToAlbum(ctx, q.albumId, [res.id]);
+    if (q.albumId) {
+      await immich.addToAlbum(ctx, q.albumId, [res.id]);
+      await fileIntoAlbumFolder(c.get("user").id, ctx, q.albumId, [res.id]);
+    }
     return c.json(res);
   })
 
@@ -198,7 +219,10 @@ export const photoRoutes = new Hono<AppEnv>()
       mtime: entry.mtime,
       stream: file.stream,
     });
-    if (body.albumId) await immich.addToAlbum(ctx, body.albumId, [res.id]);
+    if (body.albumId) {
+      await immich.addToAlbum(ctx, body.albumId, [res.id]);
+      await fileIntoAlbumFolder(uid, ctx, body.albumId, [res.id]);
+    }
     let trashed = false;
     if (!body.keepOriginal) {
       await files.remove(ncCtx, entry.path);

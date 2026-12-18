@@ -4,7 +4,7 @@ import { requireUser, type AppEnv } from "../auth.js";
 import { resolve } from "../services/connections.js";
 import { ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
-import { forgetPlacement, moveAlbums, peekPlacement, placement, type Placement } from "../services/photoPlacement.js";
+import { deleteTagSafely, forgetPlacement, moveAlbums, moveAssets, peekPlacement, placement, setPendingFolder, verifyLater, type Placement } from "../services/photoPlacement.js";
 
 /**
  * Photo folders: Immich has none, so Intersphere shows the user's tag tree as folders and
@@ -146,19 +146,8 @@ async function relocate(c: Context<AppEnv>, id: string, name: string, parentId: 
     created.set(step.old.id, fresh.id);
     if (step.ids.length) await immich.tagAssets(ctx, fresh.id, step.ids);
   }
-  await immich.deleteTag(ctx, id);
+  await deleteTagSafely(ctx, id);
   return created.get(id)!;
-}
-
-/**
- * Moves photos into a folder: they get its tag and lose every other folder tag, so a photo lies in exactly one
- * folder (the same rule Immerse uses when it files an album). Immich has no "which tags does this photo have"
- * in bulk, so every other tag is asked to let go of the photos (harmless where they never had it).
- */
-async function moveAssets(ctx: immich.Ctx, targetId: string, ids: string[]) {
-  await immich.tagAssets(ctx, targetId, ids);
-  const others = (await immich.tags(ctx)).filter((t) => t.id !== targetId);
-  for (let i = 0; i < others.length; i += 6) await Promise.all(others.slice(i, i + 6).map((t) => immich.untagAssets(ctx, t.id, ids)));
 }
 
 /** Albums lying in a folder, newest first, shaped like the albums overview. */
@@ -210,6 +199,7 @@ export const folderRoutes = new Hono<AppEnv>()
     if (body.folderId && !p.tags.some((t) => t.id === body.folderId)) throw new ServiceError("not_found", "immich");
     try {
       await moveAlbums(ctxFor(c), p, body.albumIds, body.folderId);
+      for (const albumId of body.albumIds) if (!(p.albumIds.get(albumId)?.length)) setPendingFolder(c.get("user").id, albumId, body.folderId);
     } finally {
       forget(c.get("user").id);
     }
@@ -291,7 +281,7 @@ export const folderRoutes = new Hono<AppEnv>()
 
   /** Deletes the folder and its sub-folders; the photos stay in Immich. */
   .delete("/:id", async (c) => {
-    await immich.deleteTag(ctxFor(c), uuid.parse(c.req.param("id")));
+    await deleteTagSafely(ctxFor(c), uuid.parse(c.req.param("id")));
     forget(c.get("user").id);
     return c.json({ ok: true });
   })
@@ -306,7 +296,11 @@ export const folderRoutes = new Hono<AppEnv>()
 
   .post("/:id/remove", async (c) => {
     const body = z.object({ ids: z.array(uuid).min(1).max(5000) }).parse(await c.req.json());
-    await immich.untagAssets(ctxFor(c), uuid.parse(c.req.param("id")), body.ids);
+    const ctx = ctxFor(c);
+    const id = uuid.parse(c.req.param("id"));
+    await immich.untagAssets(ctx, id, body.ids);
+    const t = (await loadTags(c)).find((x) => x.id === id);
+    if (t) verifyLater(ctx, { off: [{ path: t.value, ids: body.ids }] });
     forget(c.get("user").id);
     return c.json({ ok: true });
   });
