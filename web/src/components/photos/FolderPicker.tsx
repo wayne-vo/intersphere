@@ -81,7 +81,7 @@ export function FolderList({ onPick, exclude, top, busyId }: { onPick: (id: stri
   );
 }
 
-/** "Zu Ordner": put the selected photos into a folder, or into a new top-level folder. */
+/** "In Ordner verschieben": moves the selected photos into a folder (out of any other), or into a new top-level folder. */
 export function AddToFolderDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
   const { t } = useT();
   const [name, setName] = useState("");
