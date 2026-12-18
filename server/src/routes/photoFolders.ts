@@ -4,7 +4,7 @@ import { requireUser, type AppEnv } from "../auth.js";
 import { resolve } from "../services/connections.js";
 import { ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
-import { deleteTagSafely, forgetPlacement, moveAlbums, moveAssets, peekPlacement, placement, setPendingFolder, verifyLater, type Placement } from "../services/photoPlacement.js";
+import { deleteTagSafely, forgetPlacement, moveAlbums, moveAssets, noteFiled, peekPlacement, placement, setPendingFolder, verifyLater, type Placement } from "../services/photoPlacement.js";
 
 /**
  * Photo folders: Immich has none, so Intersphere shows the user's tag tree as folders and
@@ -199,6 +199,7 @@ export const folderRoutes = new Hono<AppEnv>()
     if (body.folderId && !p.tags.some((t) => t.id === body.folderId)) throw new ServiceError("not_found", "immich");
     try {
       await moveAlbums(ctxFor(c), p, body.albumIds, body.folderId);
+      noteFiled(c.get("user").id, body.albumIds, body.folderId);
       for (const albumId of body.albumIds) if (!(p.albumIds.get(albumId)?.length)) setPendingFolder(c.get("user").id, albumId, body.folderId);
     } finally {
       forget(c.get("user").id);

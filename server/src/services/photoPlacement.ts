@@ -90,7 +90,27 @@ export async function computePlacement(ctx: immich.Ctx, pending = new Map<string
 // ---- Per-user cache: computing needs one search per tag and album --------------------------
 
 const FRESH = 5 * 60_000;
-const store = new Map<string, { at: number; value?: Placement; running?: Promise<Placement> }>();
+/** How long Immich may take to write and re-read the sidecars after a tag change. */
+const SETTLE = 90_000;
+const store = new Map<
+  string,
+  {
+    at: number;
+    value?: Placement;
+    running?: Promise<Placement>;
+    /** Albums filed by hand: when and where to. A computation that started before must not undo them. */
+    filed?: Map<string, { at: number; folder: string | null }>;
+  }
+>();
+
+/** Remembers that albums were just filed by hand (moved or created), see `refresh`. */
+export function noteFiled(userId: string, albumIds: string[], folder: string | null) {
+  const e = store.get(userId) ?? { at: 0 };
+  store.set(userId, e);
+  e.filed ??= new Map();
+  for (const id of albumIds) e.filed.set(id, { at: Date.now(), folder });
+  if (e.value) for (const id of albumIds) folder ? e.value.folderOf.set(id, folder) : e.value.folderOf.delete(id);
+}
 
 /** The placement, at most five minutes old (an older one is returned while a new one is computed). */
 export async function placement(userId: string, ctx: immich.Ctx): Promise<Placement> {
@@ -120,10 +140,21 @@ function refresh(userId: string, ctx: immich.Ctx) {
   store.set(userId, e);
   const stale = Date.now() - e.at > FRESH;
   if (stale && !e.running) {
+    const started = Date.now();
     e.running = computePlacement(ctx, pendingFolders(userId))
       .then((v) => {
+        // Albums filed while this ran (the tags it read are older) or shortly before (Immich may still be
+        // re-reading its sidecars and briefly show old tags): keep what was done by hand and work it out once
+        // more in a minute and a half.
+        let late = false;
+        for (const [id, f] of e.filed ?? []) {
+          if (f.at < started - SETTLE) continue;
+          late = true;
+          if (f.folder) v.folderOf.set(id, f.folder);
+          else v.folderOf.delete(id);
+        }
         e.value = v;
-        e.at = Date.now();
+        e.at = late ? Date.now() - FRESH + SETTLE : Date.now();
         return v;
       })
       .catch((err: unknown) => {
