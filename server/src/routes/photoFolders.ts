@@ -141,6 +141,17 @@ async function relocate(c: Context<AppEnv>, id: string, name: string, parentId: 
   return created.get(id)!;
 }
 
+/**
+ * Moves photos into a folder: they get its tag and lose every other folder tag, so a photo lies in exactly one
+ * folder (the same rule Immerse uses when it files an album). Immich has no "which tags does this photo have"
+ * in bulk, so every other tag is asked to let go of the photos (harmless where they never had it).
+ */
+async function moveAssets(ctx: immich.Ctx, targetId: string, ids: string[]) {
+  await immich.tagAssets(ctx, targetId, ids);
+  const others = (await immich.tags(ctx)).filter((t) => t.id !== targetId);
+  for (let i = 0; i < others.length; i += 6) await Promise.all(others.slice(i, i + 6).map((t) => immich.untagAssets(ctx, t.id, ids)));
+}
+
 export const folderRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
@@ -196,7 +207,7 @@ export const folderRoutes = new Hono<AppEnv>()
       throw new ServiceError("conflict", "immich", "folder_exists", 409);
     }
     const tag = await immich.createTag(ctx, body.name, body.parentId);
-    if (body.assetIds.length) await immich.tagAssets(ctx, tag.id, body.assetIds);
+    if (body.assetIds.length) await moveAssets(ctx, tag.id, body.assetIds);
     forget(c.get("user").id);
     return c.json({ id: tag.id, name: tag.name, path: tag.value }, 201);
   })
@@ -226,9 +237,10 @@ export const folderRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
+  /** Moves photos into the folder (out of any other folder). */
   .put("/:id/assets", async (c) => {
     const body = z.object({ ids: z.array(uuid).min(1).max(5000) }).parse(await c.req.json());
-    await immich.tagAssets(ctxFor(c), uuid.parse(c.req.param("id")), body.ids);
+    await moveAssets(ctxFor(c), uuid.parse(c.req.param("id")), body.ids);
     forget(c.get("user").id);
     return c.json({ ok: true });
   })
