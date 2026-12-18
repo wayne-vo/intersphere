@@ -4,7 +4,7 @@ import { requireUser, type AppEnv } from "../auth.js";
 import { resolve } from "../services/connections.js";
 import { call, ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
-import { fileIntoAlbumFolder, forgetPlacement, moveAssets, notePlacedAlbum, setPendingFolder } from "../services/photoPlacement.js";
+import { fileIntoAlbumFolder, forgetPlacement, moveAssets, noteFiled, notePlacedAlbum, setPendingFolder } from "../services/photoPlacement.js";
 import * as files from "../services/files.js";
 import * as paperless from "../services/paperless.js";
 import { db, now } from "../db.js";
@@ -69,6 +69,7 @@ export const photoRoutes = new Hono<AppEnv>()
       if (body.assetIds.length) await moveAssets(ctx, body.folderId, body.assetIds);
       else setPendingFolder(uid, album.id, body.folderId);
     }
+    if (body.folderId) noteFiled(uid, [album.id], body.folderId);
     notePlacedAlbum(uid, { id: album.id, name: body.name, cover: body.assetIds[0] ?? null, count: body.assetIds.length, start: null, end: null, shared: false, updatedAt: new Date().toISOString() }, body.folderId ?? null, body.assetIds);
     forgetPlacement(uid);
     return c.json(album, 201);
