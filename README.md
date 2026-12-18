@@ -131,7 +131,7 @@ Photo folders with albums inside, creating albums in a folder, an image editor, 
 
 ## License
 
-[AGPL-3.0-or-later](LICENSE). Intersphere is an independent project and is not affiliated with Nextcloud GmbH, Paperless-ngx or Immich.
+[MIT](LICENSE). Intersphere is an independent project and is not affiliated with Nextcloud GmbH, Paperless-ngx or Immich.
 
 ## Two-factor sign-in
 

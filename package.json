@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.2.0",
   "description": "Self-hosted workspace that brings Nextcloud, Euro-Office, Paperless-ngx and Immich together in one app.",
-  "license": "AGPL-3.0-or-later",
+  "license": "MIT",
   "type": "module",
   "workspaces": ["server", "web"],
   "engines": { "node": ">=22.13" },

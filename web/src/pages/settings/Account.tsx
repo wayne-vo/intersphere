@@ -200,7 +200,7 @@ export function AboutPage() {
       <PageHeader title={t("settings.about")} subtitle={t("app.tagline")} />
       <Card className="divide-y divide-line">
         <Row label={t("about.version")} value={version} />
-        <Row label={t("about.license")} value="AGPL-3.0" />
+        <Row label={t("about.license")} value="MIT" />
         <a href="https://github.com/wayne-vo/intersphere" target="_blank" rel="noreferrer" className="flex items-center justify-between px-5 py-4 hover:bg-surface-2">
           <span className="text-[14.5px] text-muted">{t("about.source")}</span>
           <span className="flex items-center gap-1.5 text-[14.5px] font-semibold text-accent">
