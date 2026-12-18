@@ -133,6 +133,16 @@ const migrations: string[] = [
     PRIMARY KEY (user_id, asset_id)
   );
   `,
+  // 8: folder chosen for a new album before it has photos (afterwards its photos' tags decide)
+  `
+  CREATE TABLE photo_album_folders (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    album_id TEXT NOT NULL,
+    tag_id TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, album_id)
+  );
+  `,
 ];
 
 function migrate() {

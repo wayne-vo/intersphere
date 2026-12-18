@@ -1,3 +1,4 @@
+import { db, now } from "../db.js";
 import * as immich from "./immich.js";
 
 /**
@@ -37,7 +38,7 @@ export interface Placement {
   folderOf: Map<string, string>;
 }
 
-export async function computePlacement(ctx: immich.Ctx): Promise<Placement> {
+export async function computePlacement(ctx: immich.Ctx, pending = new Map<string, string>()): Promise<Placement> {
   const tags = await immich.tags(ctx);
   const own = new Map<string, Set<string>>();
   for (let i = 0; i < tags.length; i += 6) {
@@ -59,6 +60,12 @@ export async function computePlacement(ctx: immich.Ctx): Promise<Placement> {
   const folderOf = new Map<string, string>();
   for (const a of albums) {
     const ids = albumIds.get(a.id)!;
+    // A new, still empty album lies in the folder it was created in (its photos decide later).
+    const chosen = pending.get(a.id);
+    if (!ids.length && chosen && byId.has(chosen)) {
+      folderOf.set(a.id, chosen);
+      continue;
+    }
     const counts = new Map<string, number>();
     for (const [tid, s] of direct) {
       let n = 0;
@@ -97,7 +104,7 @@ function refresh(userId: string, ctx: immich.Ctx) {
   store.set(userId, e);
   const stale = Date.now() - e.at > FRESH;
   if (stale && !e.running) {
-    e.running = computePlacement(ctx)
+    e.running = computePlacement(ctx, pendingFolders(userId))
       .then((v) => {
         e.value = v;
         e.at = Date.now();
@@ -133,6 +140,7 @@ export async function moveAlbums(ctx: immich.Ctx, p: Placement, albumIds: string
     const ids = p.albumIds.get(albumId) ?? (await immich.searchIds(ctx, { albumIds: [albumId] }));
     if (!ids.length) continue;
     const others = p.tags.filter((t) => t.id !== target);
+    const offs: { path: string; ids: string[] }[] = [];
     for (let i = 0; i < others.length; i += 6) {
       await Promise.all(
         others.slice(i, i + 6).map(async (t) => {
@@ -140,12 +148,139 @@ export async function moveAlbums(ctx: immich.Ctx, p: Placement, albumIds: string
           for (const [other, tag] of p.folderOf) if (tag === t.id && other !== albumId) for (const id of p.albumIds.get(other) ?? []) keep.add(id);
           // Every other tag is asked (the cached tag sets may be a few minutes old); Immich ignores photos without it.
           const off = ids.filter((id) => !keep.has(id));
-          if (off.length) await immich.untagAssets(ctx, t.id, off);
+          if (off.length) {
+            await immich.untagAssets(ctx, t.id, off);
+            offs.push({ path: t.value, ids: off });
+          }
         }),
       );
     }
     if (target) await immich.tagAssets(ctx, target, ids);
+    verifyLater(ctx, { off: offs });
     if (target) p.folderOf.set(albumId, target);
     else p.folderOf.delete(albumId);
   }
+}
+
+// ---- Folder of a new album that has no photos yet -------------------------------------------
+
+export function pendingFolders(userId: string): Map<string, string> {
+  const rows = db.prepare("SELECT album_id, tag_id FROM photo_album_folders WHERE user_id = ?").all(userId) as { album_id: string; tag_id: string }[];
+  return new Map(rows.map((r) => [r.album_id, r.tag_id]));
+}
+
+export function setPendingFolder(userId: string, albumId: string, tagId: string | null) {
+  if (!tagId) db.prepare("DELETE FROM photo_album_folders WHERE user_id = ? AND album_id = ?").run(userId, albumId);
+  else
+    db.prepare(
+      `INSERT INTO photo_album_folders (user_id, album_id, tag_id, created_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(user_id, album_id) DO UPDATE SET tag_id = excluded.tag_id`,
+    ).run(userId, albumId, tagId, now());
+}
+
+/** The folder an album lies in (by its photos, or the one chosen while it was empty), if known. */
+export function folderOfAlbum(userId: string, ctx: immich.Ctx, albumId: string): string | null {
+  return peekPlacement(userId, ctx)?.folderOf.get(albumId) ?? pendingFolders(userId).get(albumId) ?? null;
+}
+
+// ---- Tag changes that stick ----------------------------------------------------------------------
+
+/*
+ * Immich writes every tag change of a photo into its XMP sidecar and reads that file back right after
+ * (SidecarWrite → AssetExtractMetadata, which re-creates every tag path it finds there). When several changes hit
+ * the same photo quickly, a read-back can pick up an older sidecar: a tag that was just taken off comes back, a
+ * deleted folder is created again (seen 2026-12-18 after dissolving a folder). Hence:
+ *  - a tag is only deleted once no photo carries it any more (`deleteTagSafely`);
+ *  - after every change, `verifyLater` checks the result a few times while Immich settles, and repairs it.
+ * Immerse does the same (server/src/folders.ts).
+ */
+
+/** Deletes a tag and everything below it: first off every photo, then the empty tags. */
+export async function deleteTagSafely(ctx: immich.Ctx, id: string) {
+  const all = await immich.tags(ctx);
+  const root = all.find((t) => t.id === id);
+  if (!root) return;
+  const subtree = all.filter((t) => t.id === id || t.value.startsWith(root.value + "/"));
+  for (const t of subtree) {
+    const ids = await immich.searchIds(ctx, { tagIds: [t.id] });
+    if (ids.length) await immich.untagAssets(ctx, t.id, ids);
+  }
+  await immich.deleteTag(ctx, id);
+  verifyLater(ctx, { gone: subtree.map((t) => t.value) });
+}
+
+export interface Expectation {
+  /** Tag paths that must not exist any more. */
+  gone?: string[];
+  /** Photos that must not carry these tags any more. */
+  off?: { path: string; ids: string[] }[];
+}
+
+const VERIFY_AFTER = [10_000, 30_000, 75_000];
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Re-checks a tag change while Immich re-reads its sidecars, and undoes what came back. */
+export function verifyLater(ctx: immich.Ctx, exp: Expectation) {
+  if (!exp.gone?.length && !exp.off?.length) return;
+  void (async () => {
+    let waited = 0;
+    for (const at of VERIFY_AFTER) {
+      await sleep(at - waited);
+      waited = at;
+      try {
+        const all = await immich.tags(ctx);
+        const byPath = new Map(all.map((t) => [t.value.toLowerCase(), t]));
+        for (const o of exp.off ?? []) {
+          const t = byPath.get(o.path.toLowerCase());
+          if (!t || !o.ids.length) continue;
+          const want = new Set(o.ids);
+          const back = (await immich.searchIds(ctx, { tagIds: [t.id] })).filter((id) => want.has(id));
+          if (back.length) await immich.untagAssets(ctx, t.id, back);
+        }
+        // Deepest first, so a parent is empty by the time it is looked at.
+        for (const path of [...(exp.gone ?? [])].sort((a, b) => b.split("/").length - a.split("/").length)) {
+          const t = byPath.get(path.toLowerCase());
+          if (!t) continue;
+          const ids = await immich.searchIds(ctx, { tagIds: [t.id] });
+          if (ids.length) await immich.untagAssets(ctx, t.id, ids);
+          else if (!all.some((k) => k.parentId === t.id)) await immich.deleteTag(ctx, t.id);
+        }
+      } catch (e) {
+        console.warn(`photo folders: verify failed: ${(e as Error).message}`);
+      }
+    }
+  })();
+}
+
+/**
+ * Moves photos into a folder: they get its tag and lose every other folder tag, so a photo lies in exactly one
+ * folder (the same rule Immerse uses when it files an album). Immich has no "which tags does this photo have"
+ * in bulk, so every other tag is asked to let go of the photos (harmless where they never had it).
+ */
+export async function moveAssets(ctx: immich.Ctx, targetId: string, ids: string[]) {
+  await immich.tagAssets(ctx, targetId, ids);
+  const others = (await immich.tags(ctx)).filter((t) => t.id !== targetId);
+  for (let i = 0; i < others.length; i += 6) await Promise.all(others.slice(i, i + 6).map((t) => immich.untagAssets(ctx, t.id, ids)));
+  verifyLater(ctx, { off: others.map((t) => ({ path: t.value, ids })) });
+}
+
+
+/**
+ * Puts photos that were just added to an album (or created with it) into the album's folder: they get its tag
+ * and lose every other one (`moveAssets`), so they lie where the album lies.
+ */
+export async function fileIntoAlbumFolder(userId: string, ctx: immich.Ctx, albumId: string, ids: string[]) {
+  const folder = folderOfAlbum(userId, ctx, albumId);
+  if (!folder || !ids.length) return;
+  await moveAssets(ctx, folder, ids);
+  forgetPlacement(userId);
+}
+
+/** Notes a new album in the cached placement, so folder pages show it at once. */
+export function notePlacedAlbum(userId: string, album: Placement["albums"][number], folderId: string | null, ids: string[]) {
+  const p = store.get(userId)?.value;
+  if (!p) return;
+  if (!p.albums.some((a) => a.id === album.id)) p.albums.unshift(album);
+  p.albumIds.set(album.id, ids);
+  if (folderId) p.folderOf.set(album.id, folderId);
 }

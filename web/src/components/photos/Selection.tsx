@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { download } from "@/lib/download";
 import { errorMessage, useT } from "@/lib/i18n";
 import { original, thumb, useAlbums } from "@/lib/photos";
+import { AlbumFolderField } from "@/components/photos/FolderPicker";
 import { Button, Input, Modal, Notice, Spinner, cn } from "@/components/ui";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { PanelToggle, PhotoInspector, usePhotoPanel } from "./Inspector";
@@ -170,7 +171,7 @@ function SelectionBar({ albumId, folderId }: { albumId?: string; folderId?: stri
         </div>
       </div>
       {dialog === "folder" && <AddToFolderDialog ids={ids} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog === "album" && <AlbumPickerDialog ids={ids} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "album" && <AlbumPickerDialog ids={ids} folderId={folderId} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "share" && (
         <ShareLinkDialog
           title={t("share.link")}
@@ -204,16 +205,18 @@ function DeleteDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () => 
 }
 
 /** Pick an album for the selected photos – or create a new one with them. */
-export function AlbumPickerDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
+export function AlbumPickerDialog({ ids, folderId, onClose, onDone }: { ids: string[]; folderId?: string; onClose: () => void; onDone: () => void }) {
   const { t, locale } = useT();
   const albums = useAlbums();
   const [name, setName] = useState("");
+  // A new album goes into the folder the photos were picked in, unless changed.
+  const [folder, setFolder] = useState<string | null>(folderId ?? null);
   const add = useMutation({
     mutationFn: (albumId: string) => api(`/photos/albums/${albumId}/assets`, { method: "PUT", body: { ids } }),
     onSuccess: () => (onDone(), onClose()),
   });
   const create = useMutation({
-    mutationFn: () => api("/photos/albums", { body: { name: name.trim(), assetIds: ids } }),
+    mutationFn: () => api("/photos/albums", { body: { name: name.trim(), assetIds: ids, folderId: folder } }),
     onSuccess: () => (onDone(), onClose()),
   });
   return (
@@ -230,6 +233,11 @@ export function AlbumPickerDialog({ ids, onClose, onDone }: { ids: string[]; onC
           {t("photos.newAlbum")}
         </Button>
       </form>
+      {name.trim() && (
+        <div className="-mt-2 mb-4">
+          <AlbumFolderField value={folder} onChange={setFolder} />
+        </div>
+      )}
       {(add.error || create.error) && <Notice tone="danger">{errorMessage(t, add.error ?? create.error)}</Notice>}
       {albums.isLoading ? (
         <Spinner />

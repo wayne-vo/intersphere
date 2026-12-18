@@ -9,7 +9,7 @@ import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
 import { bucketKey, foldersKey, personThumb, placeholderUrl, thumb, useAlbum, useAlbumPlacement, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
-import { FolderList } from "@/components/photos/FolderPicker";
+import { AlbumFolderField, FolderList } from "@/components/photos/FolderPicker";
 import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
@@ -707,27 +707,41 @@ function AlbumFolderLine({ id }: { id: string }) {
   );
 }
 
-function NewAlbumTile() {
+/** "Neues Album": name and folder (preset when created from inside a folder). */
+export function NewAlbumTile({ folderId = null, row = false }: { folderId?: string | null; row?: boolean }) {
   const { t } = useT();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [folder, setFolder] = useState<string | null>(folderId);
   const create = useMutation({
-    mutationFn: () => api<{ id: string }>("/photos/albums", { body: { name: name.trim() } }),
+    mutationFn: () => api<{ id: string }>("/photos/albums", { body: { name: name.trim(), folderId: folder } }),
     onSuccess: (a) => {
-      void qc.invalidateQueries({ queryKey: ["photos", "albums"] });
+      void qc.invalidateQueries({ queryKey: ["photos"] });
       navigate(`/photos/albums/${a.id}`);
     },
   });
   return (
     <>
-      <button onClick={() => setOpen(true)} className="group min-w-0 text-left">
-        <div className="flex aspect-square items-center justify-center rounded-2xl border-2 border-dashed border-line-strong text-subtle transition group-hover:border-accent group-hover:text-accent">
-          <Plus className="size-9" />
-        </div>
-        <div className="mt-2 truncate text-[14px] font-semibold">{t("photos.newAlbum")}</div>
-      </button>
+      {row ? (
+        <button
+          onClick={() => (setFolder(folderId), setOpen(true))}
+          className="flex h-12 w-full items-center gap-3 px-4 text-left text-[14px] font-semibold text-accent transition hover:bg-surface-2 md:px-3"
+        >
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border-2 border-dashed border-line-strong">
+            <Plus className="size-4" />
+          </span>
+          {t("photos.newAlbum")}
+        </button>
+      ) : (
+        <button onClick={() => (setFolder(folderId), setOpen(true))} className="group min-w-0 self-start text-left">
+          <div className="flex aspect-square items-center justify-center rounded-2xl border-2 border-dashed border-line-strong text-subtle transition group-hover:border-accent group-hover:text-accent">
+            <Plus className="size-9" />
+          </div>
+          <div className="mt-2 truncate text-[14px] font-semibold">{t("photos.newAlbum")}</div>
+        </button>
+      )}
       <Modal open={open} onClose={() => setOpen(false)} title={t("photos.newAlbum")}>
         <form
           className="space-y-4"
@@ -737,6 +751,8 @@ function NewAlbumTile() {
           }}
         >
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={t("photos.newAlbumName")} autoFocus />
+          <AlbumFolderField value={folder} onChange={setFolder} />
+          {folder && <p className="text-[13px] text-subtle">{t("photos.newAlbumEmptyHint")}</p>}
           {create.error && <Notice tone="danger">{errorMessage(t, create.error)}</Notice>}
           <Button type="submit" variant="primary" size="lg" className="w-full" loading={create.isPending} disabled={!name.trim()}>
             {t("photos.create")}

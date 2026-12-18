@@ -18,7 +18,7 @@ import { ComingSoonPage } from "@/pages/ComingSoon";
 import { PhotoFrame } from "@/components/photos/Frame";
 import { BarButton, BarPanelButton, BarSelectButton, PhotoDock, PhotoTopBar, ROUND_PIN } from "@/components/photos/PhoneChrome";
 import { usePref } from "@/lib/prefs";
-import { NEWEST_LAST_PREF, PhotoOptionsSheet } from "./PhotosPage";
+import { NEWEST_LAST_PREF, NewAlbumTile, PhotoOptionsSheet } from "./PhotosPage";
 
 /**
  * Photo folders. Immich has none, so the user's Immich tags are shown as a folder tree
@@ -94,7 +94,7 @@ function AlbumTile({ a }: { a: FolderAlbum }) {
 }
 
 /** The albums of a folder as rows (list view). */
-function AlbumRows({ albums }: { albums: FolderAlbum[] }) {
+function AlbumRows({ albums, folderId }: { albums: FolderAlbum[]; folderId: string }) {
   const { t, locale } = useT();
   return (
     <div className="px-4 sm:px-0">
@@ -118,6 +118,9 @@ function AlbumRows({ albums }: { albums: FolderAlbum[] }) {
             </li>
           ))}
         </ul>
+        <div className="border-t border-line">
+          <NewAlbumTile folderId={folderId} row />
+        </div>
       </Card>
     </div>
   );
@@ -444,7 +447,7 @@ function FolderInner() {
           <Spinner className="size-3.5" /> {t("photos.albumsPending")}
         </p>
       )}
-      {folder.data.albums.length > 0 && (
+      {(
         <>
           <div className={cn("mb-3 flex items-center justify-between gap-2 px-4 sm:px-0", desktop || folder.data.folders.length ? "mt-8" : "mt-1")}>
             <h2 className="font-display text-[20px] font-extrabold tracking-tight">
@@ -453,13 +456,14 @@ function FolderInner() {
             </h2>
             {!desktop && !folder.data.folders.length && <ViewToggle />}
           </div>
-          {view === "list" ? (
-            <AlbumRows albums={folder.data.albums} />
+          {view === "list" && folder.data.albums.length > 0 ? (
+            <AlbumRows albums={folder.data.albums} folderId={id} />
           ) : (
             <div className={gridCols}>
               {folder.data.albums.map((a) => (
                 <AlbumTile key={a.id} a={a} />
               ))}
+              <NewAlbumTile folderId={id} />
             </div>
           )}
         </>
