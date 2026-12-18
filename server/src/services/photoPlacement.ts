@@ -36,7 +36,16 @@ export interface Placement {
   albumIds: Map<string, string[]>;
   /** albumId → folder (tag) id */
   folderOf: Map<string, string>;
+  /** The tag tree it was worked out for (see `tagSignature`). */
+  tagSig: string;
 }
+
+/** Changes when a folder is created, deleted, renamed or moved anywhere (also in another app). */
+export const tagSignature = (tags: immich.Tag[]) =>
+  tags
+    .map((t) => `${t.id}:${t.value}`)
+    .sort()
+    .join("|");
 
 export async function computePlacement(ctx: immich.Ctx, pending = new Map<string, string>()): Promise<Placement> {
   const tags = await immich.tags(ctx);
@@ -75,7 +84,7 @@ export async function computePlacement(ctx: immich.Ctx, pending = new Map<string
     const tag = placeAlbum(a.name, ids.length, counts, byId);
     if (tag) folderOf.set(a.id, tag);
   }
-  return { tags, direct, albums, albumIds, folderOf };
+  return { tags, direct, albums, albumIds, folderOf, tagSig: tagSignature(tags) };
 }
 
 // ---- Per-user cache: computing needs one search per tag and album --------------------------
@@ -95,7 +104,14 @@ export async function placement(userId: string, ctx: immich.Ctx): Promise<Placem
  * (that takes one search per tag and album – half a minute for a few hundred). Pages show what they have
  * and ask again.
  */
-export function peekPlacement(userId: string, ctx: immich.Ctx): Placement | null {
+export function peekPlacement(userId: string, ctx: immich.Ctx, current?: immich.Tag[]): Placement | null {
+  const e = store.get(userId);
+  // Folders changed since (e.g. folders dissolved in another app): the old answer would put albums into
+  // folders that are gone and show their photos loose. Work it out again and say so.
+  if (e?.value && current && e.value.tagSig !== tagSignature(current)) {
+    e.at = 0;
+    e.value = undefined;
+  }
   return refresh(userId, ctx).value ?? null;
 }
 

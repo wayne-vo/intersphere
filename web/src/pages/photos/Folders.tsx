@@ -493,7 +493,8 @@ function FolderInner() {
       )}
       {assets.isError ? (
         <Notice tone="danger">{errorMessage(t, assets.error)}</Notice>
-      ) : assets.isLoading ? (
+      ) : assets.isLoading || assets.data?.pending ? (
+        // While the albums' folders are worked out, the photos without an album are not known yet.
         <GridSkeleton count={12} />
       ) : !items.length ? (
         <div className="px-4 sm:px-0">
