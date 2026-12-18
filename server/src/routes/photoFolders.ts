@@ -52,7 +52,7 @@ function forget(userId: string) {
 }
 
 const placementFor = (c: Context<AppEnv>) => placement(c.get("user").id, ctxFor(c));
-const peekFor = (c: Context<AppEnv>) => peekPlacement(c.get("user").id, ctxFor(c));
+const peekFor = async (c: Context<AppEnv>) => peekPlacement(c.get("user").id, ctxFor(c), await loadTags(c));
 
 // ---- Tree helpers --------------------------------------------------------------------
 
@@ -158,8 +158,8 @@ function albumsIn(p: Placement, folderId: string) {
 }
 
 /** The folder's albums, or `pending` while the placement is computed for the first time. */
-function placedPart(c: Context<AppEnv>, folderId: string) {
-  const p = peekFor(c);
+async function placedPart(c: Context<AppEnv>, folderId: string) {
+  const p = await peekFor(c);
   return p ? { albums: albumsIn(p, folderId) } : { albums: [], pending: true };
 }
 
@@ -174,14 +174,14 @@ export const folderRoutes = new Hono<AppEnv>()
 
   /** Top-level folders with cover and number of photos. */
   .get("/root", async (c) => {
-    peekFor(c); // starts working out the albums' folders in the background
+    void peekFor(c); // starts working out the albums' folders in the background
     const all = await loadTags(c);
     return c.json({ folders: await summaries(c, all, childrenOf(all, null)) });
   })
 
   /** Which folder each album lies in (for album pages and the albums overview). */
   .get("/placement", async (c) => {
-    const p = peekFor(c);
+    const p = await peekFor(c);
     if (!p) return c.json({ albums: {}, pending: true });
     const byId = new Map(p.tags.map((t) => [t.id, t]));
     const albums: Record<string, { id: string; name: string; path: string }> = {};
@@ -225,7 +225,7 @@ export const folderRoutes = new Hono<AppEnv>()
       parentId: tag.parentId,
       trail,
       folders: await summaries(c, all, childrenOf(all, id)),
-      ...placedPart(c, id),
+      ...(await placedPart(c, id)),
     });
   })
 
@@ -239,7 +239,7 @@ export const folderRoutes = new Hono<AppEnv>()
     if (!all.some((t) => t.id === id)) throw new ServiceError("not_found", "immich");
     if (c.req.query("all") === "1") return c.json(await allAssets(c, id));
     const res = await directAssets(c, all, id);
-    const p = peekFor(c);
+    const p = await peekFor(c);
     // Until the albums are known, all of the folder's own photos (the page asks again).
     if (!p) return c.json({ ...res, pending: true });
     const inAlbums = new Set<string>();
