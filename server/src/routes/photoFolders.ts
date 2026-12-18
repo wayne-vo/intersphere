@@ -4,11 +4,16 @@ import { requireUser, type AppEnv } from "../auth.js";
 import { resolve } from "../services/connections.js";
 import { ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
+import { forgetPlacement, moveAlbums, peekPlacement, placement, type Placement } from "../services/photoPlacement.js";
 
 /**
  * Photo folders: Immich has none, so Intersphere shows the user's tag tree as folders and
  * writes new folders back as tags ("Urlaub/2019/Rom"). Immich stays the only place where the
  * data lives; the Immich app shows the same structure under "Tags".
+ *
+ * A folder holds sub-folders, albums and single photos, like a directory. An album lies in the
+ * folder whose tag its photos carry (services/photoPlacement.ts, same rule as in Immerse); the
+ * single photos are the folder's own photos that are in none of those albums.
  */
 
 function ctxFor(c: Context<AppEnv>): immich.Ctx {
@@ -43,7 +48,11 @@ async function cached<T>(userId: string, key: string, load: () => Promise<T>): P
 function forget(userId: string) {
   const prefix = `${userId}:`;
   for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k);
+  forgetPlacement(userId);
 }
+
+const placementFor = (c: Context<AppEnv>) => placement(c.get("user").id, ctxFor(c));
+const peekFor = (c: Context<AppEnv>) => peekPlacement(c.get("user").id, ctxFor(c));
 
 // ---- Tree helpers --------------------------------------------------------------------
 
@@ -152,6 +161,19 @@ async function moveAssets(ctx: immich.Ctx, targetId: string, ids: string[]) {
   for (let i = 0; i < others.length; i += 6) await Promise.all(others.slice(i, i + 6).map((t) => immich.untagAssets(ctx, t.id, ids)));
 }
 
+/** Albums lying in a folder, newest first, shaped like the albums overview. */
+function albumsIn(p: Placement, folderId: string) {
+  return p.albums
+    .filter((a) => p.folderOf.get(a.id) === folderId)
+    .map((a) => ({ id: a.id, name: a.name, cover: a.cover, count: a.count, start: a.start, end: a.end }));
+}
+
+/** The folder's albums, or `pending` while the placement is computed for the first time. */
+function placedPart(c: Context<AppEnv>, folderId: string) {
+  const p = peekFor(c);
+  return p ? { albums: albumsIn(p, folderId) } : { albums: [], pending: true };
+}
+
 export const folderRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
@@ -163,8 +185,35 @@ export const folderRoutes = new Hono<AppEnv>()
 
   /** Top-level folders with cover and number of photos. */
   .get("/root", async (c) => {
+    peekFor(c); // starts working out the albums' folders in the background
     const all = await loadTags(c);
     return c.json({ folders: await summaries(c, all, childrenOf(all, null)) });
+  })
+
+  /** Which folder each album lies in (for album pages and the albums overview). */
+  .get("/placement", async (c) => {
+    const p = peekFor(c);
+    if (!p) return c.json({ albums: {}, pending: true });
+    const byId = new Map(p.tags.map((t) => [t.id, t]));
+    const albums: Record<string, { id: string; name: string; path: string }> = {};
+    for (const [albumId, tag] of p.folderOf) {
+      const t = byId.get(tag);
+      if (t) albums[albumId] = { id: t.id, name: t.name, path: t.value };
+    }
+    return c.json({ albums });
+  })
+
+  /** Files albums into a folder (folderId null = out of every folder). */
+  .put("/albums", async (c) => {
+    const body = z.object({ albumIds: z.array(uuid).min(1).max(500), folderId: uuid.nullable() }).parse(await c.req.json());
+    const p = await placementFor(c);
+    if (body.folderId && !p.tags.some((t) => t.id === body.folderId)) throw new ServiceError("not_found", "immich");
+    try {
+      await moveAlbums(ctxFor(c), p, body.albumIds, body.folderId);
+    } finally {
+      forget(c.get("user").id);
+    }
+    return c.json({ ok: true });
   })
 
   .get("/:id", async (c) => {
@@ -186,16 +235,26 @@ export const folderRoutes = new Hono<AppEnv>()
       parentId: tag.parentId,
       trail,
       folders: await summaries(c, all, childrenOf(all, id)),
+      ...placedPart(c, id),
     });
   })
 
-  /** Photos of a folder: only its own (default) or including all sub-folders (?all=1). */
+  /**
+   * Photos of a folder: by default the single ones (its own photos that are in none of the
+   * albums lying in it); with ?all=1 every photo of the folder and its sub-folders.
+   */
   .get("/:id/assets", async (c) => {
     const id = uuid.parse(c.req.param("id"));
     const all = await loadTags(c);
     if (!all.some((t) => t.id === id)) throw new ServiceError("not_found", "immich");
-    const res = c.req.query("all") === "1" ? await allAssets(c, id) : await directAssets(c, all, id);
-    return c.json(res);
+    if (c.req.query("all") === "1") return c.json(await allAssets(c, id));
+    const res = await directAssets(c, all, id);
+    const p = peekFor(c);
+    // Until the albums are known, all of the folder's own photos (the page asks again).
+    if (!p) return c.json({ ...res, pending: true });
+    const inAlbums = new Set<string>();
+    for (const [albumId, tag] of p.folderOf) if (tag === id) for (const a of p.albumIds.get(albumId) ?? []) inAlbums.add(a);
+    return c.json({ assets: res.assets.filter((a) => !inAlbums.has(a.id)), truncated: res.truncated });
   })
 
   .post("/", async (c) => {

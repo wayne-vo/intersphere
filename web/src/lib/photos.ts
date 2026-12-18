@@ -284,8 +284,33 @@ export function useFolder(id: string) {
     enabled: !!id,
     queryKey: [...foldersKey, "folder", id],
     queryFn: () =>
-      api<{ id: string; name: string; path: string; parentId: string | null; trail: { id: string; name: string }[]; folders: PhotoFolder[] }>(`/photos/folders/${id}`),
+      api<{
+        id: string;
+        name: string;
+        path: string;
+        parentId: string | null;
+        trail: { id: string; name: string }[];
+        folders: PhotoFolder[];
+        /** Albums lying in this folder (decided by their photos' tags, same rule as in Immerse). */
+        albums: FolderAlbum[];
+        /** The albums' folders are still being worked out on the server. */
+        pending?: boolean;
+      }>(`/photos/folders/${id}`),
     staleTime: 60_000,
+    refetchInterval: (q) => (q.state.data?.pending ? 3000 : false),
+  });
+}
+
+export type FolderAlbum = Omit<Album, "shared">;
+
+/** Which folder each album lies in (albumId → folder). */
+export function useAlbumPlacement(enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: [...foldersKey, "placement"],
+    queryFn: () => api<{ albums: Record<string, { id: string; name: string; path: string }>; pending?: boolean }>("/photos/folders/placement"),
+    staleTime: 60_000,
+    refetchInterval: (q) => (q.state.data?.pending ? 3000 : false),
   });
 }
 
@@ -293,7 +318,8 @@ export function useFolderAssets(id: string, withSubfolders: boolean) {
   return useQuery({
     enabled: !!id,
     queryKey: [...foldersKey, "assets", id, withSubfolders],
-    queryFn: () => api<{ assets: Asset[]; truncated: boolean }>(`/photos/folders/${id}/assets${withSubfolders ? "?all=1" : ""}`),
+    queryFn: () => api<{ assets: Asset[]; truncated: boolean; pending?: boolean }>(`/photos/folders/${id}/assets${withSubfolders ? "?all=1" : ""}`),
     staleTime: 60_000,
+    refetchInterval: (q) => (q.state.data?.pending ? 3000 : false),
   });
 }

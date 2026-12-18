@@ -1,11 +1,11 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, Folder, FolderInput, LayoutGrid, List, MoreHorizontal, PencilLine, Plus, Trash2 } from "lucide-react";
+import { BookImage, ChevronRight, Folder, FolderInput, LayoutGrid, List, MoreHorizontal, PencilLine, Plus, Trash2 } from "lucide-react";
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
-import { foldersKey, placeholderUrl, thumb, useFolder, useFolderAssets, useRootFolders, type PhotoFolder } from "@/lib/photos";
+import { foldersKey, placeholderUrl, thumb, useFolder, useFolderAssets, useRootFolders, type FolderAlbum, type PhotoFolder } from "@/lib/photos";
 import { Button, Card, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
@@ -22,9 +22,10 @@ import { NEWEST_LAST_PREF, PhotoOptionsSheet } from "./PhotosPage";
 
 /**
  * Photo folders. Immich has none, so the user's Immich tags are shown as a folder tree
- * ("Urlaub/2019/Rom") and new folders are written back as tags. A folder shows its
- * sub-folders first, then the photos that lie directly in it (or, switched over, also those
- * of all sub-folders).
+ * ("Urlaub/2019/Rom") and new folders are written back as tags. A folder reads like a
+ * directory: its sub-folders, then the albums lying in it (the folder whose tag their photos
+ * carry – the same rule as in Immerse), then its photos that are in none of those albums
+ * (or, switched over, every photo of the folder and its sub-folders).
  */
 
 const gridCols = "grid grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1900px]:grid-cols-8";
@@ -59,6 +60,66 @@ function FolderTile({ f }: { f: PhotoFolder }) {
       </div>
       <div className="truncate text-[12px] text-subtle">{parts.join(" · ")}</div>
     </Link>
+  );
+}
+
+/** An album lying in the folder: opens like a sub-folder, marked as an album. */
+function AlbumTile({ a }: { a: FolderAlbum }) {
+  const { t, locale } = useT();
+  return (
+    <Link to={`/photos/albums/${a.id}`} className="group min-w-0">
+      <div className="relative aspect-square overflow-hidden rounded-2xl bg-surface-2 shadow-card">
+        {a.cover ? (
+          <img src={thumb(a.cover)} alt="" loading="lazy" className="size-full object-cover transition duration-300 group-hover:scale-[1.03]" />
+        ) : (
+          <div className="flex size-full items-center justify-center text-subtle">
+            <BookImage className="size-12" strokeWidth={1.5} />
+          </div>
+        )}
+        <span className="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-black/55 px-2 py-0.5 text-[11.5px] font-semibold text-white backdrop-blur">
+          <BookImage className="size-3.5" />
+          {t("photos.album")}
+        </span>
+      </div>
+      <div className="mt-2 flex items-center gap-1.5 text-[14px] font-semibold">
+        <BookImage className="size-4 shrink-0 text-[var(--svc-immich)]" />
+        <span className="truncate">{a.name}</span>
+      </div>
+      <div className="truncate text-[12px] text-subtle">
+        {t("photos.items", { n: formatNumber(a.count, locale) })}
+        {a.end && ` · ${new Date(a.end).toLocaleDateString(locale, { month: "short", year: "numeric" })}`}
+      </div>
+    </Link>
+  );
+}
+
+/** The albums of a folder as rows (list view). */
+function AlbumRows({ albums }: { albums: FolderAlbum[] }) {
+  const { t, locale } = useT();
+  return (
+    <div className="px-4 sm:px-0">
+      <Card className="overflow-hidden p-0">
+        <ul>
+          {albums.map((a) => (
+            <li key={a.id} className="border-b border-line last:border-b-0">
+              <Link to={`/photos/albums/${a.id}`} className="flex items-center gap-3 px-4 py-2.5 hover:bg-surface-2 md:px-3">
+                <span className="relative size-12 shrink-0 overflow-hidden rounded-xl bg-surface-2 md:size-9 md:rounded-lg">
+                  {a.cover && <img src={thumb(a.cover)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover" />}
+                  <span className="absolute right-0.5 bottom-0.5 flex size-4 items-center justify-center rounded-[5px] bg-black/55 text-white">
+                    <BookImage className="size-2.5" strokeWidth={2.5} />
+                  </span>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-semibold md:text-[14px] md:font-medium">{a.name}</span>
+                  <span className="block truncate text-[12.5px] text-subtle">{t("photos.items", { n: formatNumber(a.count, locale) })}</span>
+                </span>
+                <ChevronRight className="size-4 shrink-0 text-subtle" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </div>
   );
 }
 
@@ -345,6 +406,7 @@ function FolderInner() {
   const folder = useFolder(id);
   const [withSub, setWithSub] = useState(false);
   const hasSub = !!folder.data?.folders.length;
+  const [view] = useFolderView();
   const assets = useFolderAssets(id, withSub && hasSub);
   const [viewer, setViewer] = useState<number | null>(null);
   const desktop = useIsDesktop();
@@ -377,9 +439,35 @@ function FolderInner() {
         </>
       )}
 
-      <div className={cn("mb-3 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-0", desktop || folder.data.folders.length ? "mt-8" : "mt-1")}>
+      {folder.data.pending && (
+        <p className={cn("flex items-center gap-2 px-4 text-[13px] text-subtle sm:px-0", desktop || folder.data.folders.length ? "mt-6" : "mt-1")}>
+          <Spinner className="size-3.5" /> {t("photos.albumsPending")}
+        </p>
+      )}
+      {folder.data.albums.length > 0 && (
+        <>
+          <div className={cn("mb-3 flex items-center justify-between gap-2 px-4 sm:px-0", desktop || folder.data.folders.length ? "mt-8" : "mt-1")}>
+            <h2 className="font-display text-[20px] font-extrabold tracking-tight">
+              {t("photos.albumsInFolder")}
+              <span className="ml-2 text-[14px] font-semibold text-subtle">{formatNumber(folder.data.albums.length, locale)}</span>
+            </h2>
+            {!desktop && !folder.data.folders.length && <ViewToggle />}
+          </div>
+          {view === "list" ? (
+            <AlbumRows albums={folder.data.albums} />
+          ) : (
+            <div className={gridCols}>
+              {folder.data.albums.map((a) => (
+                <AlbumTile key={a.id} a={a} />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      <div className={cn("mb-3 flex flex-wrap items-center justify-between gap-2 px-4 sm:px-0", desktop || folder.data.folders.length || folder.data.albums.length ? "mt-8" : "mt-1")}>
         <h2 className="font-display text-[20px] font-extrabold tracking-tight">
-          {t("photos.photosInFolder")}
+          {withSub && hasSub ? t("photos.photosInFolder") : folder.data.albums.length ? t("photos.loosePhotos") : t("photos.photosInFolder")}
           {assets.data && <span className="ml-2 text-[14px] font-semibold text-subtle">{formatNumber(items.length, locale)}</span>}
         </h2>
         <div className="flex items-center gap-2">
@@ -405,7 +493,7 @@ function FolderInner() {
         <GridSkeleton count={12} />
       ) : !items.length ? (
         <div className="px-4 sm:px-0">
-          <Card className="px-6 py-10 text-center text-[14px] text-muted">{t("photos.folderEmpty")}</Card>
+          <Card className="px-6 py-10 text-center text-[14px] text-muted">{folder.data.albums.length ? t("photos.noLoosePhotos") : t("photos.folderEmpty")}</Card>
         </div>
       ) : (
         <GridZoom>
