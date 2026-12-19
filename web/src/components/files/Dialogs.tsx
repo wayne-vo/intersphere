@@ -21,15 +21,44 @@ export interface SheetAction {
   hidden?: boolean;
 }
 
-export function ActionSheet({ entry, actions, onClose, title }: { entry: FileEntry; actions: SheetAction[]; onClose: () => void; title?: string }) {
-  const { locale } = useT();
+/**
+ * Menu sheet for one item – or, with `entries` (several marked items), for all of them:
+ * then the head shows the number and total size instead of one file's details.
+ */
+export function ActionSheet({
+  entry,
+  entries,
+  actions,
+  onClose,
+  title,
+}: {
+  entry: FileEntry;
+  entries?: FileEntry[];
+  actions: SheetAction[];
+  onClose: () => void;
+  title?: string;
+}) {
+  const { t, locale } = useT();
+  const many = entries && entries.length > 1 ? entries : null;
   return (
-    <Modal open onClose={onClose} title={title ?? entry.name}>
+    <Modal open onClose={onClose} title={title ?? (many ? t("files.selectedCount", { n: many.length }) : entry.name)}>
       <div className="-mt-2 mb-4 flex items-center gap-3">
-        <FileIcon entry={entry} className="size-12" />
-        <div className="text-[13px] text-subtle">
-          {entry.type === "file" && <div>{formatBytes(entry.size, locale)}</div>}
-          <div>{new Date(entry.mtime).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}</div>
+        <div className="relative size-12 shrink-0">
+          {many && <FileIcon entry={many[1]} className="absolute inset-0 size-12 translate-x-1 -translate-y-1 rotate-6 opacity-60" />}
+          <FileIcon entry={entry} className="relative size-12" />
+        </div>
+        <div className="min-w-0 text-[13px] text-subtle">
+          {many ? (
+            <>
+              <div className="truncate">{many.map((e) => e.name).join(", ")}</div>
+              <div>{formatBytes(many.reduce((sum, e) => sum + (e.size || 0), 0), locale)}</div>
+            </>
+          ) : (
+            <>
+              {entry.type === "file" && <div>{formatBytes(entry.size, locale)}</div>}
+              <div>{new Date(entry.mtime).toLocaleString(locale, { dateStyle: "medium", timeStyle: "short" })}</div>
+            </>
+          )}
         </div>
       </div>
       <div className="overflow-hidden rounded-2xl border border-line">
@@ -393,7 +422,7 @@ function LinkCard({ share, isFolder, onChange }: { share: Share; isFolder: boole
 // ---- Context menu (desktop) --------------------------------------------------------
 
 /** Small menu at the mouse pointer, the desktop counterpart of the action sheet. */
-export function ContextMenu({ x, y, actions, onClose }: { x: number; y: number; actions: SheetAction[]; onClose: () => void }) {
+export function ContextMenu({ x, y, actions, onClose, title }: { x: number; y: number; actions: SheetAction[]; onClose: () => void; title?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
   useLayoutEffect(() => {
@@ -437,6 +466,7 @@ export function ContextMenu({ x, y, actions, onClose }: { x: number; y: number; 
       className="fixed z-[80] min-w-56 overflow-hidden rounded-2xl border border-line bg-surface p-1.5 shadow-float animate-fade-up"
       onContextMenu={(e) => e.preventDefault()}
     >
+      {title && <div className="px-2.5 pt-1 pb-1.5 text-[11px] font-bold tracking-[0.08em] text-subtle uppercase">{title}</div>}
       {visible.map((a) => (
         <Fragment key={a.key}>
           {a.danger && <div className="my-1 border-t border-line" />}

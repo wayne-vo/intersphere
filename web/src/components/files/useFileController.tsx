@@ -15,18 +15,24 @@ import { ImageEditor } from "@/components/editor";
 import { copyName, editedName, editedType, fileSources, isEditableImage, overwriteFile, saveCopy, type SaveOption } from "@/lib/editSave";
 
 type Dialog =
-  | { kind: "menu"; entry: FileEntry }
+  | { kind: "menu"; entry: FileEntry; group?: Group }
   | { kind: "openWith"; entry: FileEntry }
   | { kind: "rename"; entry: FileEntry }
   | { kind: "move"; entries: FileEntry[]; mode: "move" | "copy" | "toNextcloud" }
   | { kind: "share"; entry: FileEntry }
   | { kind: "fileInto"; entries: FileEntry[] }
   | { kind: "photos"; entries: FileEntry[] }
-  | { kind: "context"; entry: FileEntry; x: number; y: number }
+  | { kind: "context"; entry: FileEntry; x: number; y: number; group?: Group }
   | { kind: "mkdir"; dir: string; drive?: string }
   | { kind: "newdoc"; dir: string; type: "docx" | "xlsx" | "pptx" }
   | { kind: "newtext"; dir: string; drive?: string }
   | null;
+
+/** The marked items a menu acts on, and what to do afterwards (clear the selection). */
+export type Group = { entries: FileEntry[]; done: () => void };
+
+/** Only a selection of several items that contains the clicked one turns the menu into a bulk menu. */
+const groupFor = (entry: FileEntry, group?: Group) => (group && group.entries.length > 1 && group.entries.some((e) => e.path === entry.path) ? group : undefined);
 
 /**
  * Everything you can do with files, shared by all file views:
@@ -157,49 +163,65 @@ export function useFileController() {
   const isDoc = (e: FileEntry) => e.type === "file" && ["pdf", "image", ...OFFICE_KINDS].includes(fileKind(e));
   const isMedia = (e: FileEntry) => e.type === "file" && (e.mime.startsWith("image/") || e.mime.startsWith("video/"));
 
-  /** Actions for a selection of several items (toolbar on desktop, bar at the bottom on phones). */
-  const bulkActions = (entries: FileEntry[], done: () => void): SheetAction[] => {
+  /**
+   * Actions for a selection of several items (toolbar on desktop, bar at the bottom on phones, right-click/long-press menu).
+   * Actions that only fit some of the items (Zu Fotos, Ablegen in, An Paperless) act on those and say how many.
+   * `counted` (menus) puts the number of items an action affects behind every label: "Löschen (6)".
+   */
+  const bulkActions = (entries: FileEntry[], done: () => void, counted = false): SheetAction[] => {
     const drive = entries[0]?.drive;
+    const n = entries.length;
+    const label = (text: string, count = n) => (counted || count !== n ? `${text} (${count})` : text);
+    const docs = drive ? [] : entries.filter(isDoc);
+    const media = drive ? [] : entries.filter(isMedia);
+    const downloadable = entries.filter((e) => !(e.drive && e.type === "dir"));
     return [
-      { key: "move", label: t("files.move"), icon: <FolderInput />, onClick: () => setDialog({ kind: "move", entries, mode: "move" }) },
+      { key: "move", label: label(t("files.move")), icon: <FolderInput />, onClick: () => setDialog({ kind: "move", entries, mode: "move" }) },
       {
         key: "copy",
-        label: t("files.copyAction"),
+        label: label(t("files.copyAction")),
         icon: <Copy />,
         hidden: !!drive && !(canCopy(entries[0]) && entries.every((e) => e.type === "file")),
         onClick: () => setDialog({ kind: "move", entries, mode: "copy" }),
       },
       {
         key: "toNextcloud",
-        label: t("drives.toNextcloud"),
+        label: label(t("drives.toNextcloud")),
         icon: <CloudUpload />,
         hidden: !drive || !ncConnected,
         onClick: () => setDialog({ kind: "move", entries, mode: "toNextcloud" }),
       },
-      { key: "download", label: t("files.download"), icon: <Download />, hidden: !!drive && entries.every((e) => e.type === "dir"), onClick: () => downloadMany(entries) },
-      { key: "fav", label: t("files.favorite"), icon: <Star />, hidden: !!drive, onClick: () => void favoriteMany(entries).then(done) },
+      { key: "download", label: label(t("files.download"), downloadable.length), icon: <Download />, hidden: !downloadable.length, onClick: () => downloadMany(entries) },
+      { key: "fav", label: label(t("files.favorite")), icon: <Star />, hidden: !!drive, onClick: () => void favoriteMany(entries).then(done) },
       {
         key: "pin",
-        label: t("sidebar.pin"),
+        label: label(t("sidebar.pin")),
         icon: <Pin />,
         hidden: !entries.every((e) => e.type === "dir"),
         onClick: () => (shortcuts.add(entries.map(pinSpec)), done()),
       },
       {
         key: "fileInto",
-        label: t("areas.fileInto"),
+        label: label(t("areas.fileInto"), docs.length),
         icon: <Archive />,
-        hidden: !!drive || !paperlessConnected || !entries.every(isDoc),
-        onClick: () => setDialog({ kind: "fileInto", entries }),
+        hidden: !paperlessConnected || !docs.length,
+        onClick: () => setDialog({ kind: "fileInto", entries: docs }),
       },
       {
         key: "photos",
-        label: t("photos.toPhotos"),
+        label: label(t("photos.toPhotos"), media.length),
         icon: <ImageUp />,
-        hidden: !!drive || !immichConnected || !entries.every(isMedia),
-        onClick: () => setDialog({ kind: "photos", entries }),
+        hidden: !immichConnected || !media.length,
+        onClick: () => setDialog({ kind: "photos", entries: media }),
       },
-      { key: "delete", label: t("common.delete"), icon: <Trash2 />, danger: true, onClick: () => void removeMany(entries).then((ok) => ok && done()) },
+      {
+        key: "paperless",
+        label: label(t("documents.sendToPaperless"), docs.length),
+        icon: <FileInput />,
+        hidden: !paperlessConnected || !docs.length,
+        onClick: () => (docs.forEach((e) => sendFromNextcloud(e.path)), done()),
+      },
+      { key: "delete", label: label(t("common.delete")), icon: <Trash2 />, danger: true, onClick: () => void removeMany(entries).then((ok) => ok && done()) },
     ];
   };
 
@@ -318,9 +340,25 @@ export function useFileController() {
         />
       )}
       {dialog?.kind === "context" && (
-        <ContextMenu x={dialog.x} y={dialog.y} actions={menuActions(dialog.entry)} onClose={() => setDialog(null)} />
+        <ContextMenu
+          x={dialog.x}
+          y={dialog.y}
+          title={dialog.group ? t("files.selectedCount", { n: dialog.group.entries.length }) : undefined}
+          actions={dialog.group ? bulkActions(dialog.group.entries, dialog.group.done, true) : menuActions(dialog.entry)}
+          onClose={() => setDialog(null)}
+        />
       )}
-      {dialog?.kind === "menu" && <ActionSheet entry={dialog.entry} actions={menuActions(dialog.entry)} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "menu" &&
+        (dialog.group ? (
+          <ActionSheet
+            entry={dialog.entry}
+            entries={dialog.group.entries}
+            actions={bulkActions(dialog.group.entries, dialog.group.done, true)}
+            onClose={() => setDialog(null)}
+          />
+        ) : (
+          <ActionSheet entry={dialog.entry} actions={menuActions(dialog.entry)} onClose={() => setDialog(null)} />
+        ))}
       {dialog?.kind === "openWith" && (
         <ActionSheet
           entry={dialog.entry}
@@ -430,10 +468,11 @@ export function useFileController() {
   return {
     open,
     openOffice,
-    showMenu: (entry: FileEntry) => setDialog({ kind: "menu", entry }),
+    /** Item menu (sheet). With a group of several marked items that contains the entry it acts on all of them. */
+    showMenu: (entry: FileEntry, group?: Group) => setDialog({ kind: "menu", entry, group: groupFor(entry, group) }),
     menuActions,
     /** Desktop: a small menu at the mouse pointer instead of the sheet. */
-    showContextMenu: (entry: FileEntry, x: number, y: number) => setDialog({ kind: "context", entry, x, y }),
+    showContextMenu: (entry: FileEntry, x: number, y: number, group?: Group) => setDialog({ kind: "context", entry, x, y, group: groupFor(entry, group) }),
     rename: (entry: FileEntry) => setDialog({ kind: "rename", entry }),
     bulkActions,
     removeMany,
