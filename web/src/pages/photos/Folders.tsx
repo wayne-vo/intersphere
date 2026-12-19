@@ -17,8 +17,7 @@ import { useIsDesktop } from "@/components/files/FileCollection";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { PhotoFrame } from "@/components/photos/Frame";
 import { BarButton, BarPanelButton, BarSelectButton, PhotoDock, PhotoTopBar, ROUND_PIN } from "@/components/photos/PhoneChrome";
-import { usePref } from "@/lib/prefs";
-import { NEWEST_LAST_PREF, NewAlbumTile, PhotoOptionsSheet } from "./PhotosPage";
+import { NewAlbumTile, PhotoOptionsSheet } from "./PhotosPage";
 
 /**
  * Photo folders. Immich has none, so the user's Immich tags are shown as a folder tree
@@ -413,13 +412,10 @@ function FolderInner() {
   const assets = useFolderAssets(id, withSub && hasSub);
   const [viewer, setViewer] = useState<number | null>(null);
   const desktop = useIsDesktop();
-  const [newestLast] = usePref(NEWEST_LAST_PREF, false);
   const [sheet, setSheet] = useState(false);
-  // The photos in the chosen order (newest at the bottom: oldest first, opening at the end).
-  const items = useMemo(() => {
-    const list = assets.data?.assets ?? [];
-    return newestLast ? [...list].reverse() : list;
-  }, [assets.data, newestLast]);
+  // A folder reads like a directory: sub-folders, albums, photos from the top, newest photos first –
+  // "newest at the bottom" is for the timeline and photo-only pages, not for folders.
+  const items = useMemo(() => assets.data?.assets ?? [], [assets.data]);
   const back = folder.data?.trail.at(-1);
   const goBack = () => navigate(back ? `/photos/folders/${back.id}` : "/photos?tab=folders");
 
@@ -528,7 +524,7 @@ function FolderInner() {
           }
         />
         <WithPhotoPanel>
-          <PhotoFrame key={id + withSub} stickBottom={newestLast} footer={<PhotoDock current="folders" />}>
+          <PhotoFrame key={id + withSub} footer={<PhotoDock current="folders" />}>
             {content}
           </PhotoFrame>
         </WithPhotoPanel>

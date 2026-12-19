@@ -22,6 +22,7 @@ import { useIsDesktop } from "@/components/files/FileCollection";
 import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { FoldersRoot } from "./Folders";
+import { SearchMatches, useSearchMatches } from "@/components/photos/SearchMatches";
 
 type Tab = "timeline" | "albums" | "folders" | "people" | "favorites";
 
@@ -84,7 +85,7 @@ function PhotoBrowser() {
   const section = SECTIONS.find((s) => s.key === tab) ?? SECTIONS[0];
   const title =
     q && desktop
-      ? t("photos.search")
+      ? t("photos.searchTitle")
       : tab === "timeline"
         ? timelineGrid && month
           ? new Date(month).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" })
@@ -147,15 +148,15 @@ function PhotoBrowser() {
         <WithPhotoPanel>
           {q ? (
             <PhotoFrame key={"q" + q} footer={dock}>
-              <PagedGrid queryKey={["photos", "search", q]} path={`/photos/search?q=${encodeURIComponent(q)}`} empty={t("photos.noResults")} phone />
+              <SearchResults q={q} />
             </PhotoFrame>
           ) : tab === "timeline" ? (
             <Timeline footer={dock} />
           ) : (
-            <PhotoFrame key={tab} footer={dock} stickBottom={newestLast && (tab === "albums" || tab === "favorites")}>
+            <PhotoFrame key={tab} footer={dock} stickBottom={newestLast && tab === "favorites"}>
               <div className="pt-1">
                 {tab === "albums" ? (
-                  <Albums reversed={newestLast} />
+                  <Albums />
                 ) : tab === "folders" ? (
                   <FoldersRoot />
                 ) : tab === "people" ? (
@@ -183,9 +184,11 @@ export function PhotoOptionsSheet({ open, onClose, grid, albumId }: { open: bool
   return (
     <Modal open={open} onClose={onClose} title={t("photos.options")}>
       <div className="space-y-1">
-        <div className={row}>
-          <span className="text-[15px] font-medium">{t("photos.order")}</span>
+        {/* Label above the switch: both labels side by side do not fit next to it on an iPhone. */}
+        <div className="space-y-2 py-2.5">
+          <span className="block text-[15px] font-medium">{t("photos.order")}</span>
           <Segmented<"first" | "last">
+            className="flex w-full"
             value={newestLast ? "last" : "first"}
             onChange={(v) => setNewestLast(v === "last")}
             options={[
@@ -283,6 +286,22 @@ function PhotoDropZone({ children, className, albumId }: { children: React.React
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Search results: folders and albums by name first (tap opens them), then the photos Immich's
+ * smart search finds. Lists of folders and albums always start at the top.
+ */
+function SearchResults({ q }: { q: string }) {
+  const { t } = useT();
+  const matches = useSearchMatches(q);
+  return (
+    <div className="pt-1">
+      <SearchMatches text={q} />
+      {matches.any && <h2 className="mb-2 px-4 font-display text-[18px] font-extrabold tracking-tight sm:px-0">{t("photos.searchPhotos")}</h2>}
+      <PagedGrid queryKey={["photos", "search", q]} path={`/photos/search?q=${encodeURIComponent(q)}`} empty={matches.any ? t("photos.noPhotoResults") : t("photos.noResults")} phone />
     </div>
   );
 }
@@ -593,17 +612,17 @@ function Empty({ text }: { text: string }) {
 
 // ---- Albums -----------------------------------------------------------------------------
 
-/** `reversed`: newest album at the bottom (with "newest at the bottom"), the "new album" tile last. */
-function Albums({ reversed = false }: { reversed?: boolean }) {
+/** The album list always starts at the top with the newest albums ("newest at the bottom" is for photos, not lists). */
+function Albums() {
   const { t, locale } = useT();
   const albums = useAlbums();
   const placed = useAlbumPlacement().data?.albums;
-  const list = useMemo(() => (reversed ? [...(albums.data ?? [])].reverse() : (albums.data ?? [])), [albums.data, reversed]);
+  const list = albums.data ?? [];
   if (albums.isLoading) return <Spinner className="mx-4" />;
   if (albums.isError) return <Notice tone="danger">{errorMessage(t, albums.error)}</Notice>;
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 min-[1900px]:grid-cols-8">
-      {!reversed && <NewAlbumTile />}
+      <NewAlbumTile />
       {list.map((a) => (
         <Link key={a.id} to={`/photos/albums/${a.id}`} className="group min-w-0">
           <div className="aspect-square overflow-hidden rounded-2xl bg-surface-2 shadow-card">
@@ -622,7 +641,6 @@ function Albums({ reversed = false }: { reversed?: boolean }) {
           )}
         </Link>
       ))}
-      {reversed && <NewAlbumTile />}
     </div>
   );
 }

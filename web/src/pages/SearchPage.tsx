@@ -41,7 +41,7 @@ export function SearchPage() {
         >
           <ChevronLeft className="size-6" />
         </button>
-        <label className="flex h-13 flex-1 items-center gap-3 rounded-2xl border border-line bg-surface px-4 shadow-card focus-within:border-accent focus-within:ring-4 focus-within:ring-accent-soft">
+        <label className="flex h-13 min-w-0 flex-1 items-center gap-3 rounded-2xl border border-line bg-surface px-4 shadow-card focus-within:border-accent focus-within:ring-4 focus-within:ring-accent-soft">
           <Search className="size-5 shrink-0 text-subtle" />
           <input
             ref={ref}
