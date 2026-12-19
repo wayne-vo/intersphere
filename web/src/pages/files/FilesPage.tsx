@@ -236,6 +236,8 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
     return f ? all.filter((i) => i.name.toLowerCase().includes(f)) : all;
   }, [visible, sort, dir, filter]);
   const selectedEntries = items.filter((i) => selected.has(i.path));
+  // Right-click / long-press on a marked item acts on every marked item.
+  const group = { entries: selectedEntries, done: clearSelection };
   const selection: Selection = {
     selected,
     active: selectMode || selected.size > 0,
@@ -480,8 +482,8 @@ function BrowseView({ path, ctl, drive }: { path: string; ctl: Controller; drive
             items={items}
             mode={mode}
             onOpen={(e) => ctl.open(e, items)}
-            onMenu={ctl.showMenu}
-            onContextMenu={ctl.showContextMenu}
+            onMenu={(e) => ctl.showMenu(e, group)}
+            onContextMenu={(e, x, y) => ctl.showContextMenu(e, x, y, group)}
             selection={selection}
             onDropInto={dropInto}
             sort={{
