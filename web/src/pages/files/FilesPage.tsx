@@ -662,19 +662,19 @@ function SelectionBar({
           {t("common.done")}
         </button>
       </div>
-      <div className="no-scrollbar flex gap-1 overflow-x-auto">
+      <div className="grid grid-cols-4 gap-1 sm:flex sm:justify-center">
         {visible.map((a) => (
           <button
             key={a.key}
             disabled={count === 0}
             onClick={a.onClick}
             className={cn(
-              "flex min-w-[4.4rem] shrink-0 flex-col items-center gap-1 rounded-2xl px-2 py-2 text-[11.5px] font-medium disabled:opacity-40 [&>svg]:size-5",
+              "flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 py-2 sm:min-w-[4.4rem] sm:shrink-0 sm:px-2 text-[11.5px] font-medium disabled:opacity-40 [&>svg]:size-5",
               a.danger ? "text-danger" : "text-fg",
             )}
           >
             {a.icon}
-            <span className="whitespace-nowrap">{a.label}</span>
+            <span className="line-clamp-2 text-center leading-tight sm:whitespace-nowrap">{a.label}</span>
           </button>
         ))}
       </div>

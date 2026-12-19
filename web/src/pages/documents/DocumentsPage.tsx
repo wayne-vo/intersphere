@@ -448,7 +448,7 @@ function Chip({
 
 export function TagPill({ tag }: { tag: PTag }) {
   return (
-    <span className="inline-flex max-w-full items-center truncate rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ background: tag.color, color: tag.textColor }}>
+    <span className="inline-block max-w-full truncate rounded-full px-2 py-0.5 align-middle text-[11px] font-semibold" style={{ background: tag.color, color: tag.textColor }}>
       {tag.name}
     </span>
   );
