@@ -90,10 +90,11 @@ function Sidebar({ warmPhotos }: { warmPhotos?: () => void }) {
       void moveInto(entries, "/");
     },
   };
+  // Above #status-strip (z 45): otherwise a light band would cut across the top of the dark bar on the iPad.
   return (
-    <aside className="group/side fixed inset-y-0 left-0 z-30 hidden w-[76px] flex-col border-r border-line glass pt-top md:flex lg:w-[248px]">
-      <div className="mt-2 flex h-16 shrink-0 items-center gap-2.5 px-5 lg:px-5">
-        <Logo />
+    <aside className="group/side fixed inset-y-0 left-0 z-[46] hidden w-[76px] flex-col border-r border-side-line bg-side pt-top text-white md:flex lg:w-[248px]">
+      <div className="mt-2 flex h-16 shrink-0 items-center justify-center gap-2.5 lg:justify-start lg:px-5">
+        <img src="/icons/logo-sidebar.svg" alt="" className="size-8 shrink-0" />
         <span className="hidden font-display text-[17px] font-extrabold tracking-tight lg:inline">Intersphere</span>
       </div>
       <nav className="no-scrollbar mt-2 flex-1 overflow-y-auto px-3 pb-3">
@@ -109,8 +110,8 @@ function Sidebar({ warmPhotos }: { warmPhotos?: () => void }) {
             className={({ isActive }) =>
               cn(
                 "group flex h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] font-semibold transition justify-center lg:justify-start",
-                isActive ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
-                to === "/files" && over && "bg-accent-soft text-accent ring-2 ring-accent",
+                isActive ? "bg-side-active text-side-active-fg" : "text-side-fg hover:bg-side-hover hover:text-white",
+                to === "/files" && over && "bg-side-active text-side-active-fg ring-2 ring-side-accent",
               )
             }
           >
@@ -121,14 +122,14 @@ function Sidebar({ warmPhotos }: { warmPhotos?: () => void }) {
         </div>
         <SidebarPlaces />
       </nav>
-      <div className="space-y-1 border-t border-line px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <div className="space-y-1 border-t border-side-line px-3 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <NavLink
           to="/settings"
           title={t("nav.settings")}
           className={({ isActive }) =>
             cn(
               "flex h-11 items-center gap-3 rounded-xl px-3 text-[14.5px] font-semibold transition justify-center lg:justify-start",
-              isActive ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
+              isActive ? "bg-side-active text-side-active-fg" : "text-side-fg hover:bg-side-hover hover:text-white",
             )
           }
         >
@@ -136,17 +137,17 @@ function Sidebar({ warmPhotos }: { warmPhotos?: () => void }) {
           <span className="hidden lg:inline">{t("nav.settings")}</span>
         </NavLink>
         <div className="flex items-center gap-3 rounded-xl px-1.5 py-1.5 justify-center lg:justify-start lg:px-2">
-          <NavLink to="/settings/profile" title={t("settings.profile")} className="shrink-0 rounded-full">
+          <NavLink to="/settings/profile" title={t("settings.profile")} className="shrink-0 rounded-full ring-2 ring-white/10">
             <MyAvatar />
           </NavLink>
           <div className="hidden min-w-0 flex-1 lg:block">
             <div className="truncate text-[13.5px] font-semibold">{user.displayName}</div>
-            <div className="truncate text-[12px] text-subtle">@{user.username}</div>
+            <div className="truncate text-[12px] text-side-fg">@{user.username}</div>
           </div>
           <button
             onClick={logout}
             title={t("nav.logout")}
-            className="hidden rounded-lg p-2 text-muted hover:bg-surface-2 hover:text-fg lg:inline-flex"
+            className="hidden rounded-lg p-2 text-side-fg hover:bg-side-hover hover:text-white lg:inline-flex"
           >
             <LogOut className="size-4" />
           </button>

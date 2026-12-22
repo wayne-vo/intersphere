@@ -53,15 +53,15 @@ export function useMoveInto() {
 const rowClass = (active: boolean, over?: boolean) =>
   cn(
     "group relative flex h-9 items-center gap-3 rounded-xl px-3 text-[14px] font-medium transition justify-center lg:justify-start",
-    active ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-fg",
-    over && "bg-accent-soft text-accent ring-2 ring-accent",
+    active ? "bg-side-active text-side-active-fg" : "text-side-fg hover:bg-side-hover hover:text-white",
+    over && "bg-side-active text-side-active-fg ring-2 ring-side-accent",
   );
 
 function SectionTitle({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="mt-5 mb-1 flex items-center justify-between px-3">
-      <span className="hidden text-[11.5px] font-bold tracking-[0.1em] text-subtle uppercase lg:inline">{children}</span>
-      <span className="mx-auto h-px w-6 bg-line lg:hidden" />
+      <span className="hidden text-[11.5px] font-bold tracking-[0.1em] text-side-fg uppercase lg:inline">{children}</span>
+      <span className="mx-auto h-px w-6 bg-side-line lg:hidden" />
       {action}
     </div>
   );
@@ -73,7 +73,7 @@ function ShortcutIcon({ s, drives, areaColor }: { s: Shortcut; drives: Drive[]; 
   if (s.kind === "album") return <Images className="size-[18px] shrink-0" strokeWidth={2.1} />;
   if (s.kind === "person")
     return (
-      <span className="size-[20px] shrink-0 overflow-hidden rounded-full bg-surface-2">
+      <span className="size-[20px] shrink-0 overflow-hidden rounded-full bg-side-hover">
         <img src={personThumb(s.target)} alt="" className="size-full object-cover" />
       </span>
     );
@@ -178,7 +178,7 @@ export function SidebarPlaces() {
         >
           <SectionTitle
             action={
-              <NavLink to="/settings/sidebar" className="hidden rounded-md p-0.5 text-subtle opacity-0 transition group-hover/side:opacity-100 hover:text-fg lg:inline-flex" title={t("sidebar.manage")}>
+              <NavLink to="/settings/sidebar" className="hidden rounded-md p-0.5 text-side-fg opacity-0 transition group-hover/side:opacity-100 hover:text-white lg:inline-flex" title={t("sidebar.manage")}>
                 <Settings2 className="size-3.5" />
               </NavLink>
             }
@@ -217,7 +217,7 @@ export function SidebarPlaces() {
                       e.stopPropagation();
                       shortcuts.remove(s.id);
                     }}
-                    className="hidden rounded-md p-0.5 text-subtle opacity-0 transition group-hover:opacity-100 hover:text-fg lg:inline-flex"
+                    className="hidden rounded-md p-0.5 text-side-fg opacity-0 transition group-hover:opacity-100 hover:text-white lg:inline-flex"
                     aria-label={t("sidebar.unpin")}
                     title={t("sidebar.unpin")}
                   >
@@ -234,8 +234,8 @@ export function SidebarPlaces() {
             {list.length === 0 && (
               <div
                 className={cn(
-                  "mx-1 hidden rounded-xl border border-dashed px-3 py-3 text-[12.5px] leading-snug text-subtle lg:block",
-                  drop ? "border-accent bg-accent-soft text-accent" : "border-line",
+                  "mx-1 hidden rounded-xl border border-dashed px-3 py-3 text-[12.5px] leading-snug text-side-fg lg:block",
+                  drop ? "border-side-accent bg-side-active text-side-active-fg" : "border-white/15",
                 )}
               >
                 {t("sidebar.emptyHint")}
@@ -249,7 +249,7 @@ export function SidebarPlaces() {
         <div>
           <SectionTitle
             action={
-              <NavLink to="/settings/drives" className="hidden rounded-md p-0.5 text-subtle opacity-0 transition group-hover/side:opacity-100 hover:text-fg lg:inline-flex" title={t("drives.title")}>
+              <NavLink to="/settings/drives" className="hidden rounded-md p-0.5 text-side-fg opacity-0 transition group-hover/side:opacity-100 hover:text-white lg:inline-flex" title={t("drives.title")}>
                 <Settings2 className="size-3.5" />
               </NavLink>
             }
@@ -284,7 +284,7 @@ export function SidebarPlaces() {
             {driveList.length === 0 && (
               <NavLink to="/settings/drives" className={({ isActive }) => cn(rowClass(isActive), "hidden lg:flex")}>
                 <HardDrive className="size-[18px] shrink-0 opacity-60" strokeWidth={2.1} />
-                <span className="truncate text-subtle">{t("drives.add")}</span>
+                <span className="truncate">{t("drives.add")}</span>
               </NavLink>
             )}
           </div>
@@ -297,5 +297,5 @@ export function SidebarPlaces() {
 }
 
 function InsertLine() {
-  return <div className="pointer-events-none absolute inset-x-2 -top-px z-10 h-0.5 rounded-full bg-accent" />;
+  return <div className="pointer-events-none absolute inset-x-2 -top-px z-10 h-0.5 rounded-full bg-side-accent" />;
 }
