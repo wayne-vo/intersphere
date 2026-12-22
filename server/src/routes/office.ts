@@ -72,7 +72,8 @@ export const officeRoutes = new Hono<AppEnv>()
     const res = await call("nextcloud", ctx.target, files.davUrl(ctx, claims.p), {
       headers: { authorization: basicAuth(r.creds.loginName, r.creds.appPassword) },
       raw: true,
-      timeoutMs: 120000,
+      stream: true,
+      timeoutMs: 60000,
     });
     if (!res.ok) throw new ServiceError(res.status === 404 ? "not_found" : "bad_response", "nextcloud", `HTTP ${res.status}`, res.status);
     return new Response(res.body as unknown as ReadableStream, {

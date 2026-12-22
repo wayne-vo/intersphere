@@ -160,6 +160,8 @@ export class DriveSession {
   }
 
   real(path: string) {
+    // Line breaks would end an FTP command and start the next one.
+    if (/[\u0000-\u001f\u007f]/.test(path)) throw new ServiceError("invalid", "drive", "invalid_name");
     return posix.join(this.root, cleanPath(path));
   }
 

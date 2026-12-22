@@ -106,7 +106,7 @@ export const fileRoutes = new Hono<AppEnv>()
     if (range) headers.range = range;
     const ifNoneMatch = c.req.header("if-none-match");
     if (ifNoneMatch) headers["if-none-match"] = ifNoneMatch;
-    const res = await call("nextcloud", ctx.target, files.davUrl(ctx, path), { headers, raw: true, timeoutMs: 120000 });
+    const res = await call("nextcloud", ctx.target, files.davUrl(ctx, path), { headers, raw: true, stream: true, timeoutMs: 60000 });
     if (res.status === 404) throw new ServiceError("not_found", "nextcloud");
     if (res.status >= 400) throw new ServiceError("bad_response", "nextcloud", `HTTP ${res.status}`, res.status);
     const name = path.split("/").pop() || "download";
@@ -126,6 +126,7 @@ export const fileRoutes = new Hono<AppEnv>()
     const res = await call("nextcloud", ctx.target, files.davUrl(ctx, clean), {
       headers: { authorization: basicAuth(ctx.creds.loginName, ctx.creds.appPassword), accept: "application/zip" },
       raw: true,
+      stream: true,
       timeoutMs: 600000,
     });
     if (!res.ok) throw new ServiceError("bad_response", "nextcloud", `HTTP ${res.status}`, res.status);

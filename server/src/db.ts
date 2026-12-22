@@ -6,7 +6,23 @@ import { config } from "./config.js";
 fs.mkdirSync(config.dataDir, { recursive: true });
 
 export const db = new DatabaseSync(path.join(config.dataDir, "intersphere.db"));
-db.exec("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;");
+
+/**
+ * Keeps prepared statements instead of compiling the same SQL on every call. Lists with a varying number of
+ * placeholders create many variants, so the oldest ones make room.
+ */
+const compile = db.prepare.bind(db);
+const statements = new Map<string, ReturnType<typeof compile>>();
+db.prepare = ((sql: string) => {
+  let st = statements.get(sql);
+  if (!st) {
+    st = compile(sql);
+    if (statements.size >= 300) statements.delete(statements.keys().next().value!);
+    statements.set(sql, st);
+  }
+  return st;
+}) as typeof db.prepare;
 
 /** Append-only list of migrations. Never edit an existing entry. */
 const migrations: string[] = [

@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { ChevronLeft, Search, X } from "lucide-react";
@@ -136,7 +137,7 @@ function DocResults({ q }: { q: string }) {
                 <img src={thumbUrl(d.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />
               </div>
               <div className="mt-2 line-clamp-2 text-[13px] leading-snug font-semibold">{d.title}</div>
-              <div className="text-[11.5px] text-subtle">{d.created && new Date(d.created).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" })}</div>
+              <div className="text-[11.5px] text-subtle">{d.created && dateText(new Date(d.created), locale, { day: "numeric", month: "short", year: "numeric" })}</div>
             </Link>
           ))}
         </div>

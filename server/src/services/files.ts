@@ -158,7 +158,7 @@ export async function readFile(ctx: Ctx, path: string) {
 
 /** Opens a file for streaming (no size limit, nothing held in memory). */
 export async function openFile(ctx: Ctx, path: string) {
-  const res = await call(S, ctx.target, davUrl(ctx, path), { headers: auth(ctx), raw: true, timeoutMs: 60 * 60 * 1000 });
+  const res = await call(S, ctx.target, davUrl(ctx, path), { headers: auth(ctx), raw: true, stream: true, timeoutMs: 60000 });
   if (!res.ok || !res.body) throw new ServiceError(res.status === 404 ? "not_found" : "bad_response", S, `HTTP ${res.status}`, res.status);
   return { type: res.headers.get("content-type") ?? "", size: Number(res.headers.get("content-length") ?? NaN), stream: res.body as unknown as AsyncIterable<Uint8Array> };
 }

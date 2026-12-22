@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useMemo, useState } from "react";
 import { Link } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -146,7 +147,7 @@ function Inner() {
           onSend={(tag, trash) => {
             for (const id of ids) {
               const a = items.find((x) => x.id === id);
-              const date = a ? new Date(a.createdAt).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }) : "";
+              const date = a ? dateText(new Date(a.createdAt), locale, { day: "numeric", month: "short", year: "numeric" }) : "";
               photoToPaperless({ id, name: t("docPhotos.jobName", { date }) }, { tag, trash });
             }
             drop(ids);

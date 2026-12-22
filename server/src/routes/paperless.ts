@@ -22,7 +22,7 @@ async function relay(c: Context<AppEnv>, path: string, kind: "inline" | "attachm
   const headers: Record<string, string> = { ...paperless.headers(ctx.creds), accept: "*/*" };
   const range = c.req.header("range");
   if (range) headers.range = range;
-  const res = await call("paperless", ctx.target, path, { headers, raw: true, timeoutMs: 120000 });
+  const res = await call("paperless", ctx.target, path, { headers, raw: true, stream: true, timeoutMs: 60000 });
   if (res.status === 404) throw new ServiceError("not_found", "paperless");
   if (res.status >= 400) throw new ServiceError("bad_response", "paperless", `HTTP ${res.status}`, res.status);
   const out = new Headers();

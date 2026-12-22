@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { formatNumber } from "@/lib/format";
@@ -273,7 +274,7 @@ function Month({
   }, [groups, box.bucket, onDays]);
 
   const label = useMemo(
-    () => new Date(box.bucket).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" }),
+    () => dateText(new Date(box.bucket), locale, { month: "long", year: "numeric", timeZone: "UTC" }),
     [box.bucket, locale],
   );
 
@@ -319,7 +320,7 @@ function Month({
       {heads.map((d) => (
         <div key={d.key} className="absolute inset-x-0 flex items-start justify-between px-4 sm:px-1" style={{ top: d.top, height: DAY_H }}>
           <h3 className="truncate text-[13.5px] leading-5 font-semibold text-muted">
-            {new Date(d.day + "T12:00:00Z").toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}
+            {dateText(new Date(d.day + "T12:00:00Z"), locale, { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}
           </h3>
           <span className="text-[12px] leading-5 text-subtle">{formatNumber(d.n, locale)}</span>
         </div>
@@ -444,7 +445,7 @@ function Scrubber({ months, total, timeline }: { months: MonthBox[]; total: numb
   if (!worthIt) return null;
   const at = pos * span();
   const current = months.find((m) => at < m.top + m.height + MONTH_GAP) ?? months[months.length - 1];
-  const label = current ? new Date(current.bucket).toLocaleDateString(locale, { month: "short", year: "numeric", timeZone: "UTC" }) : "";
+  const label = current ? dateText(new Date(current.bucket), locale, { month: "short", year: "numeric", timeZone: "UTC" }) : "";
   const shown = active || dragging;
 
   const strip = (

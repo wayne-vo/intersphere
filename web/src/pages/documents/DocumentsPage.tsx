@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowDownUp, Building2, Check, ChevronDown, Eye, EyeOff, FileStack, FolderTree, Inbox, LayoutGrid, List, Plus, Search, Tag as TagIcon, X } from "lucide-react";
@@ -478,7 +479,7 @@ export function DocCard({ doc, tagMap, correspondent }: { doc: PDoc; tagMap: Map
       </div>
       <div className="mt-2 line-clamp-2 text-[14px] leading-snug font-semibold">{doc.title}</div>
       <div className="truncate text-[12px] text-subtle">
-        {[correspondent, doc.created && new Date(doc.created).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" })]
+        {[correspondent, doc.created && dateText(new Date(doc.created), locale, { day: "numeric", month: "short", year: "numeric" })]
           .filter(Boolean)
           .join(" · ")}
       </div>
@@ -613,7 +614,7 @@ export function DocTable({
 }) {
   const { t, locale } = useT();
   const navigate = useNavigate();
-  const date = (v: string) => (v ? new Date(v).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }) : "");
+  const date = (v: string) => (v ? dateText(new Date(v), locale, { day: "numeric", month: "short", year: "numeric" }) : "");
   const defs: Column<PDoc>[] = [
     {
       id: "title",

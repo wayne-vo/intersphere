@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -86,7 +87,7 @@ function AlbumTile({ a }: { a: FolderAlbum }) {
       </div>
       <div className="truncate text-[12px] text-subtle">
         {t("photos.items", { n: formatNumber(a.count, locale) })}
-        {a.end && ` · ${new Date(a.end).toLocaleDateString(locale, { month: "short", year: "numeric" })}`}
+        {a.end && ` · ${dateText(new Date(a.end), locale, { month: "short", year: "numeric" })}`}
       </div>
     </Link>
   );
@@ -224,7 +225,7 @@ function usePeriod() {
     const a = new Date(f.start ?? f.end);
     const b = new Date(f.end);
     const y = (d: Date) => d.getUTCFullYear();
-    const month = (d: Date, year: boolean) => d.toLocaleDateString(locale, { month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
+    const month = (d: Date, year: boolean) => dateText(d, locale, { month: "short", ...(year ? { year: "numeric" } : {}), timeZone: "UTC" });
     if (y(a) !== y(b)) return `${y(a)} – ${y(b)}`;
     if (a.getUTCMonth() === b.getUTCMonth()) return month(b, true);
     return `${month(a, false)} – ${month(b, true)}`;
@@ -264,7 +265,7 @@ function FolderCollection({ folders, parentId }: { folders: PhotoFolder[]; paren
     }
   };
   const sorted = useMemo(() => sortFolders(folders, sort.key, sort.dir, locale), [folders, sort.key, sort.dir, locale]);
-  const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : null);
+  const date = (iso: string | null) => (iso ? dateText(new Date(iso), locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : null);
 
   const defs: Column<PhotoFolder>[] = [
     {

@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { ArrowLeft, ChevronRight, FileText, FolderClosed, Pencil } from "lucide-react";
@@ -192,7 +193,7 @@ export function AreaPage() {
                           </span>
                           <Row
                             title={d.title}
-                            sub={[correspondent(d.correspondent), d.created && new Date(d.created).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" })]
+                            sub={[correspondent(d.correspondent), d.created && dateText(new Date(d.created), locale, { day: "numeric", month: "short", year: "numeric" })]
                               .filter(Boolean)
                               .join(" · ")}
                             service="paperless"
@@ -205,7 +206,7 @@ export function AreaPage() {
                   const sub =
                     it.kind === "folder"
                       ? formatBytes(e.size, locale)
-                      : [new Date(e.mtime).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }), formatBytes(e.size, locale)].join(" · ");
+                      : [dateText(new Date(e.mtime), locale, { day: "numeric", month: "short", year: "numeric" }), formatBytes(e.size, locale)].join(" · ");
                   return (
                     <li key={it.key}>
                       <button
@@ -323,7 +324,7 @@ function AreaTable({
   const tagMap = useMemo(() => new Map(meta.data?.tags.map((x) => [x.id, x])), [meta.data]);
   const corr = (id: number | null) => (id ? meta.data?.correspondents.find((c) => c.id === id)?.name : undefined);
   const type = (id: number | null) => (id ? meta.data?.documentTypes.find((c) => c.id === id)?.name : undefined);
-  const date = (ts: number) => (ts ? new Date(ts).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }) : "");
+  const date = (ts: number) => (ts ? dateText(new Date(ts), locale, { day: "numeric", month: "short", year: "numeric" }) : "");
 
   const defs: Column<Item>[] = [
     {

@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronRight, EyeOff, FilePlus2, FolderClosed, Inbox, ScanLine, Search, Settings2, SlidersHorizontal, Sparkles, Upload, X } from "lucide-react";
@@ -78,7 +79,7 @@ export function TodayPage() {
     ),
   };
 
-  const date = new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long" });
+  const date = dateText(new Date(), locale, { weekday: "long", day: "numeric", month: "long" });
   const firstName = user.displayName.split(" ")[0];
 
   return (
@@ -300,7 +301,7 @@ function NewDocuments() {
               <img src={thumbUrl(d.id)} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />
             </div>
             <div className="mt-2 line-clamp-2 text-[13px] leading-snug font-semibold">{d.title}</div>
-            <div className="text-[11.5px] text-subtle">{new Date(d.added).toLocaleDateString(locale, { day: "numeric", month: "short" })}</div>
+            <div className="text-[11.5px] text-subtle">{dateText(new Date(d.added), locale, { day: "numeric", month: "short" })}</div>
           </Link>
         ))}
       </div>
@@ -568,7 +569,7 @@ function InboxSection() {
               </span>
             </div>
             <div className="mt-2 line-clamp-2 text-[13px] leading-snug font-semibold">{d.title}</div>
-            <div className="text-[11.5px] text-subtle">{d.created && new Date(d.created).toLocaleDateString(locale, { day: "numeric", month: "short" })}</div>
+            <div className="text-[11.5px] text-subtle">{d.created && dateText(new Date(d.created), locale, { day: "numeric", month: "short" })}</div>
           </Link>
         ))}
       </div>
@@ -585,7 +586,7 @@ function PhotoStrip() {
   const assets = useBucket(latest ?? "", !!latest);
   const items = (assets.data ?? []).filter((a) => a.type === "IMAGE").slice(0, 12);
   if (!latest || (!assets.isLoading && items.length === 0)) return null;
-  const label = new Date(latest).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+  const label = dateText(new Date(latest), locale, { month: "long", year: "numeric", timeZone: "UTC" });
   return (
     <Section
       title={t("today.photos")}
