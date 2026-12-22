@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpToLine, Folder, FolderInput, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
+import { ArrowDownToLine, ArrowUpToLine, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
 import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -131,16 +131,27 @@ function PhotoBrowser() {
             }
             below={
               tab === "timeline" && !q ? (
-                <TextTabs<TimelineView>
-                  value={view}
-                  onChange={(v) => setPhotoGrid({ view: v })}
-                  options={[
-                    { value: "years", label: t("photos.view.years") },
-                    { value: "months", label: t("photos.view.months") },
-                    { value: "days", label: t("photos.view.days") },
-                    { value: "all", label: t("photos.view.all") },
-                  ]}
-                />
+                <div className="flex items-center justify-between gap-1">
+                  <TextTabs<TimelineView>
+                    value={view}
+                    onChange={(v) => setPhotoGrid({ view: v })}
+                    options={[
+                      { value: "years", label: t("photos.view.years") },
+                      { value: "months", label: t("photos.view.months") },
+                      { value: "days", label: t("photos.view.days") },
+                      { value: "all", label: t("photos.view.all") },
+                    ]}
+                  />
+                  <Link
+                    to="/photos/sort"
+                    aria-label={t("sort.title")}
+                    title={t("sort.title")}
+                    className="bg-accent-gradient flex h-8 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13.5px] font-semibold text-accent-fg transition hover:brightness-110 active:scale-95 md:w-auto md:px-3.5"
+                  >
+                    <Layers className="size-4 shrink-0" />
+                    <span className="hidden md:inline">{t("sort.title")}</span>
+                  </Link>
+                </div>
               ) : undefined
             }
           />
@@ -175,7 +186,20 @@ function PhotoBrowser() {
 }
 
 /** "…" on phones: upload, order, tile size, document photos – things that do not need a permanent button. */
-export function PhotoOptionsSheet({ open, onClose, grid, albumId }: { open: boolean; onClose: () => void; grid: boolean; albumId?: string }) {
+export function PhotoOptionsSheet({
+  open,
+  onClose,
+  grid,
+  albumId,
+  sortHref = "/photos/sort",
+}: {
+  open: boolean;
+  onClose: () => void;
+  grid: boolean;
+  albumId?: string;
+  /** Where "Aussortieren" leads: the overview, or straight to this album's/folder's photos. */
+  sortHref?: string;
+}) {
   const { t } = useT();
   const [newestLast, setNewestLast] = usePref(NEWEST_LAST_PREF, false);
   const conns = useConnections();
@@ -205,6 +229,10 @@ export function PhotoOptionsSheet({ open, onClose, grid, albumId }: { open: bool
         )}
         <div className="grid gap-2 pt-3">
           <PhotoUploadButton albumId={albumId} wide onPicked={onClose} />
+          <Link to={sortHref} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[14.5px] font-semibold">
+            <Layers className="size-4" />
+            {t("sort.title")}
+          </Link>
           {paperless && !albumId && (
             <Link to="/photos/documents" onClick={onClose} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[14.5px] font-semibold">
               <ScanText className="size-4" />
@@ -648,6 +676,7 @@ function Albums() {
 export function AlbumPage() {
   const { t, locale } = useT();
   const id = useParams().id!;
+  const navigate = useNavigate();
   const album = useAlbum(id);
   const [viewer, setViewer] = useState<number | null>(null);
   const { isLoading, connected } = useImmichConnected();
@@ -674,6 +703,11 @@ export function AlbumPage() {
               {desktop && album.data && <PinButton spec={{ kind: "album", target: id, label: album.data.name }} className={ROUND_PIN} />}
               {desktop && <BarPanelButton />}
               <BarSelectButton />
+              {desktop && !!album.data?.assets.length && (
+                <BarButton label={t("sort.title")} onClick={() => navigate(`/photos/sort?album=${id}`)}>
+                  <Layers />
+                </BarButton>
+              )}
               {desktop && <PhotoUploadButton albumId={id} round />}
               <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
                 <MoreHorizontal />
@@ -698,7 +732,7 @@ export function AlbumPage() {
           </PhotoFrame>
         </WithPhotoPanel>
       </PhotoDropZone>
-      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid albumId={id} />
+      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid albumId={id} sortHref={`/photos/sort?album=${id}`} />
       {viewer !== null && album.data && <PhotoViewer assets={assets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
     </PhotoSelectionProvider>
   );

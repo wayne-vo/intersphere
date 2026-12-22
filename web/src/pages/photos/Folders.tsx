@@ -529,7 +529,7 @@ function FolderInner() {
           </PhotoFrame>
         </WithPhotoPanel>
       </div>
-      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid />
+      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid sortHref={items.length ? `/photos/sort?folder=${id}${withSub && hasSub ? "&sub=1" : ""}` : undefined} />
       {viewer !== null && items.length > 0 && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
     </PhotoSelectionProvider>
   );
