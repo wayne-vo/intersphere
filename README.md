@@ -56,6 +56,7 @@ Intersphere does not store your data. It talks to the services you already run, 
 - **Folders** from Immich tags (“Holidays/Sölden”), shown like a directory: sub-folders, then the **albums** that lie in it, then the photos without an album. An album lies in the folder whose tag its photos carry, so every app on the same Immich sees the same structure. Create albums right inside a folder, move albums and photos between folders (a photo lies in one folder).
 - Albums, people, favourites, smart search, multi-select (add to album, move to folder, share link, download, favourite, delete), uploads from the iPhone/iPad photo library or by drag & drop, an info panel with EXIF and map.
 - **Image editor** for photos and pictures in your files: adjust, filters, crop/straighten, mark-up; saves as a new photo or replaces the original.
+- **Sort out**: swipe through a pile of photos (month, random, on this day, album or folder) – left for the Immich trash, right to keep, with undo and progress per month.
 - **Document photos**: finds photos of receipts and letters in Immich and sends them to Paperless.
 
 ### Accounts and app
@@ -121,9 +122,9 @@ npm run dev -w web      # Vite on :5173 with /api proxied
 
 Stack: Node 24, [Hono](https://hono.dev), `node:sqlite`, React 19, Vite, Tailwind CSS 4, TanStack Query.
 
-## What’s new in 0.2.0
+## What’s new in 0.3.0
 
-Photo folders with albums inside, creating albums in a folder, an image editor, a code editor and HTML preview, Paperless virtual folders and hidden filters, document photos, areas and filing, passkeys, an offline app shell, a smooth photo timeline with “newest at the bottom”, uploads to Immich, multi-select everywhere, a Finder-like sidebar, more locations (SMB/SFTP/WebDAV/FTP), printing on iOS, a new app icon and the new name (formerly NexDesk). Full notes: [`docs/releases/v0.2.0.md`](docs/releases/v0.2.0.md).
+Sort out photos by swiping, photo search that finds folders and albums, context menu actions for whole selections, search in hidden documents, a dark sidebar, long downloads that no longer break off, compressed delivery and tighter security. Full notes: [`docs/releases/v0.3.0.md`](docs/releases/v0.3.0.md), earlier: [0.2.0](docs/releases/v0.2.0.md).
 
 ## Ideas
 
