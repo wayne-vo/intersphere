@@ -38,7 +38,7 @@ export async function connectWebdav(cfg: DriveConfig): Promise<Driver> {
   const urlPath = (p: string) => basePath + encodePath(p);
 
   const req = async (method: string, p: string, headers: Record<string, string> = {}, body?: unknown, timeoutMs = 30000) => {
-    const res = await call(S, target, urlPath(p), { method, headers: { ...auth, ...headers }, body: body as never, raw: true, timeoutMs, ...(body instanceof Readable ? { duplex: "half" } : {}) } as never);
+    const res = await call(S, target, urlPath(p), { method, headers: { ...auth, ...headers }, body: body as never, raw: true, stream: method === "GET", timeoutMs, ...(body instanceof Readable ? { duplex: "half" } : {}) } as never);
     return res;
   };
 

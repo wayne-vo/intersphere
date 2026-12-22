@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -88,7 +89,7 @@ function PhotoBrowser() {
       ? t("photos.searchTitle")
       : tab === "timeline"
         ? timelineGrid && month
-          ? new Date(month).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" })
+          ? dateText(new Date(month), locale, { month: "long", year: "numeric", timeZone: "UTC" })
           : t("nav.photos")
         : t(section.label);
   const subtitle = tab === "timeline" && total !== undefined ? t("photos.items", { n: formatNumber(total, locale) }) : undefined;
@@ -486,7 +487,7 @@ function MonthsView({ buckets, reversed, onPick }: { buckets: Bucket[]; reversed
                 key={b.bucket}
                 bucket={b.bucket}
                 eager={reversed ? yi === byYear.length - 1 && i >= y.months.length - 8 : yi === 0 && i < 8}
-                title={new Date(b.bucket).toLocaleDateString(locale, { month: "long", timeZone: "UTC" })}
+                title={dateText(new Date(b.bucket), locale, { month: "long", timeZone: "UTC" })}
                 subtitle={b.count}
                 onClick={() => onPick(b.bucket)}
               />
@@ -659,7 +660,7 @@ function Albums() {
           <div className="mt-2 truncate text-[14px] font-semibold">{a.name}</div>
           <div className="truncate text-[12px] text-subtle">
             {t("photos.items", { n: formatNumber(a.count, locale) })}
-            {a.end && ` · ${new Date(a.end).toLocaleDateString(locale, { month: "short", year: "numeric" })}`}
+            {a.end && ` · ${dateText(new Date(a.end), locale, { month: "short", year: "numeric" })}`}
           </div>
           {placed?.[a.id] && (
             <div className="flex items-center gap-1 truncate text-[12px] text-subtle">

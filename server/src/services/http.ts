@@ -37,26 +37,35 @@ export interface CallOptions extends Omit<RequestInit, "dispatcher"> {
   timeoutMs?: number;
   /** Return non-2xx responses instead of throwing. */
   raw?: boolean;
+  /**
+   * Passing a file on: the time limit ends when the answer starts, so a big download or a video is not cut off
+   * after `timeoutMs`. The file is asked for uncompressed, so its length and ranges stay right.
+   */
+  stream?: boolean;
 }
 
 export async function call(service: string, target: Target, path: string, opts: CallOptions = {}): Promise<Response> {
   const base = serverUrl(target);
   if (!base) throw new ServiceError("not_configured", service);
   const url = /^https?:\/\//.test(path) ? path : `${base}${path.startsWith("/") ? "" : "/"}${path}`;
-  const { timeoutMs = 15000, raw, ...init } = opts;
+  const { timeoutMs = 15000, raw, stream, ...init } = opts;
   let res: Response;
+  const limit = stream ? new AbortController() : null;
+  const timer = limit ? setTimeout(() => limit.abort(new DOMException("Timeout", "TimeoutError")), timeoutMs) : undefined;
   try {
     res = await undiciFetch(url, {
       ...init,
-      headers: { "user-agent": "Intersphere", ...(init.headers as Record<string, string> | undefined) },
+      headers: { "user-agent": "Intersphere", ...(stream ? { "accept-encoding": "identity" } : {}), ...(init.headers as Record<string, string> | undefined) },
       dispatcher: target.insecureTls ? insecureAgent : defaultAgent,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: limit ? limit.signal : AbortSignal.timeout(timeoutMs),
       redirect: "manual",
     });
   } catch (err) {
     const e = err as Error & { cause?: { code?: string } };
     if (e.name === "TimeoutError") throw new ServiceError("timeout", service, `Timeout after ${timeoutMs} ms`);
     throw new ServiceError("unreachable", service, e.cause?.code ?? e.message);
+  } finally {
+    clearTimeout(timer);
   }
   if (raw) return res;
   if (res.status === 401) throw new ServiceError("unauthorized", service, undefined, 401);

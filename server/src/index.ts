@@ -8,7 +8,9 @@ import { secureHeaders } from "hono/secure-headers";
 import { ZodError } from "zod";
 import { config } from "./config.js";
 import "./db.js";
-import { csrfGuard, loadSession, type AppEnv } from "./auth.js";
+import { csrfGuard, loadSession, pruneSessions, type AppEnv } from "./auth.js";
+import { compressJson, pagePolicy } from "./delivery.js";
+import { getServices } from "./settings.js";
 import { ServiceError } from "./services/http.js";
 import { authRoutes } from "./routes/auth.js";
 import { meRoutes } from "./routes/me.js";
@@ -38,6 +40,7 @@ app.use(
 );
 
 const api = new Hono<AppEnv>()
+  .use(compressJson)
   .use(csrfGuard)
   .use(loadSession)
   .get("/health", (c) => c.json({ ok: true, version: config.version }))
@@ -78,25 +81,52 @@ app.onError((err, c) => {
 const indexFile = path.join(config.webDir, "index.html");
 if (fs.existsSync(indexFile)) {
   const rel = path.relative(process.cwd(), config.webDir) || ".";
+  const index = fs.readFileSync(indexFile, "utf8");
+  const policy = pagePolicy(index);
+  /** Euro-Office loads its editor script from the Document Server. */
+  const officeOrigin = () => {
+    const o = getServices().office;
+    try {
+      return o.enabled && o.url ? [new URL(o.url).origin] : [];
+    } catch {
+      return [];
+    }
+  };
+  // Built files exist as .br/.gz too (web/scripts/precompress.mjs); the browser gets the small version.
   app.use(
     "/assets/*",
     serveStatic({
       root: rel,
+      precompressed: true,
       onFound: (_p, c) => c.header("cache-control", "public, max-age=31536000, immutable"),
     }),
   );
   // Missing build files must be a real 404, not the HTML fallback – otherwise an old
   // tab that asks for a chunk from a previous version gets HTML and crashes.
   app.get("/assets/*", (c) => c.text("Not found", 404));
-  app.use("*", serveStatic({ root: rel, onFound: (_p, c) => c.header("cache-control", "no-cache") }));
+  app.use(
+    "*",
+    serveStatic({
+      root: rel,
+      precompressed: true,
+      onFound: (p, c) => {
+        c.header("cache-control", "no-cache");
+        if (/index\.html(\.\w+)?$/.test(p)) c.header("content-security-policy", policy(officeOrigin()));
+      },
+    }),
+  );
   // SPA fallback.
   app.get("*", (c) => {
     c.header("cache-control", "no-cache");
-    return c.html(fs.readFileSync(indexFile, "utf8"));
+    c.header("content-security-policy", policy(officeOrigin()));
+    return c.html(index);
   });
 } else {
   console.warn(`[intersphere] Web build not found at ${config.webDir} – serving API only.`);
 }
+
+pruneSessions();
+setInterval(pruneSessions, 24 * 3600_000).unref();
 
 // No overall request time limit (Node's default is 5 minutes): large uploads and downloads may take longer.
 serve({ fetch: app.fetch, port: config.port, hostname: config.host, serverOptions: { requestTimeout: 0 } }, (info) => {

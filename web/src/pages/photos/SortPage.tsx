@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -138,7 +139,7 @@ function Overview() {
                         className="relative min-w-0 overflow-hidden rounded-2xl border border-line bg-surface px-3 pt-2.5 pb-3.5 text-left transition hover:border-line-strong active:scale-[0.97]"
                       >
                         <span className="flex items-center justify-between gap-1">
-                          <span className="truncate text-[14.5px] font-semibold">{new Date(m.bucket).toLocaleDateString(locale, { month: "short", timeZone: "UTC" })}</span>
+                          <span className="truncate text-[14.5px] font-semibold">{dateText(new Date(m.bucket), locale, { month: "short", timeZone: "UTC" })}</span>
                           {m.open === 0 && <Check className="size-4 shrink-0 text-success" strokeWidth={3} />}
                         </span>
                         <span className="block truncate text-[12px] text-subtle tabular-nums">{t("sort.open", { n: formatNumber(m.open, locale) })}</span>
@@ -626,7 +627,7 @@ function Caption({ asset }: { asset: Asset }) {
     return () => clearTimeout(h);
   }, [asset.id]);
   const info = useAssetInfo(settled === asset.id ? asset.id : null);
-  const date = new Date(asset.createdAt).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const date = dateText(new Date(asset.createdAt), locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const place = info.data?.place?.split(", ")[0];
   return (
     <div className="flex h-9 shrink-0 items-center justify-center gap-1.5 px-6 text-[14px] font-medium text-muted">

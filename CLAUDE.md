@@ -7,8 +7,9 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
   - `db.ts` – `node:sqlite`, append-only migrations (never edit an existing one, add a new entry).
   - `totp.ts` / `twofactor.ts` – TOTP 2FA, recovery codes, login challenges; `cli.ts reset-2fa <user>` for lockouts.
   - `auth.ts` – cookie sessions (hashed tokens), `requireUser` / `requireAdmin`, CSRF via mandatory `x-intersphere: 1` header on non-GET requests.
+  - `delivery.ts` – `clientIp` (last X-Forwarded-For entry only, never the first: clients can make that up), `compressJson`, `pagePolicy` (CSP of the app page: scripts by file or by the hash of the inline snippet in `index.html`, so new inline scripts work, `eval` and foreign scripts don't). Euro-Office's origin is added from the settings. Built files are stored as .br/.gz too (`web/scripts/precompress.mjs`).
   - `settings.ts` – admin service config (encrypted in `settings`), zod schema.
-  - `services/` – one module per upstream service. All upstream calls go through `services/http.ts` (`call`/`callJson`), which maps failures to `ServiceError` codes. Never call upstream services from the browser.
+  - `services/` – one module per upstream service. All upstream calls go through `services/http.ts` (`call`/`callJson`), which maps failures to `ServiceError` codes. Never call upstream services from the browser. Passing a file on to the browser needs `stream: true`: the time limit then covers only the wait for the answer, not the whole download.
   - `routes/` – `auth`, `me`, `admin`, `connections`, `dashboard`, `files` (Nextcloud WebDAV/OCS), `office` (Euro-Office integrator: signed file links + save callback, exempt from CSRF), `paperless`, `photos` (Immich), `areas` (per-user “Bereiche”: NC folder + Paperless tag + Immich album, suggestions from tags, filing inbox documents).
   - `services/drives/` – external drives (`sftp` via ssh2-sftp-client with TOFU host key, `ftp` via basic-ftp, `webdav` via `http.ts`, `smb` via the `smbclient` CLI from `samba-client` – password only in the `PASSWD` env, names with `"`/`;` rejected). `DriveSession` maps paths below the drive's root and returns the same `FileEntry` shape as Nextcloud (plus `drive`). Routes in `routes/drives.ts` (`/api/drives`, `/api/drives/:id/fs/*`, `to-nextcloud`).
   - Avatars live in their own table (`avatars`), `users.avatar_version` busts caches; `/api/avatars/:id?v=`.
@@ -45,6 +46,7 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
 - Upstream credentials are per user, encrypted with `INTERSPHERE_SECRET` (`crypto.ts`). Never return them to the client.
 - Service errors are returned as HTTP 502 `{ error: code, service }` so the client never mistakes them for its own 401.
 - No trademarked logos of the integrated services; use `ServiceIcon`.
+- Dates and numbers in lists: `dateText` / `numberText` (`lib/intl.ts`), not `toLocaleDateString` (builds a formatter on every call).
 - Check: `npm run typecheck && npm run build`.
 
 ## Workflow

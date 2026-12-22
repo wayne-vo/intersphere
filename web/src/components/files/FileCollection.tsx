@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
 import { Check, MoreHorizontal, Share2, Star } from "lucide-react";
 import { dash, MobileSortHead, TableCells, TableHead, useTableColumns, type Column, type TableColumns } from "@/components/DataTable";
@@ -100,10 +101,10 @@ function relativeDate(ts: number, locale: string) {
   const now = new Date();
   const sameDay = d.toDateString() === now.toDateString();
   const yesterday = new Date(now.getTime() - 864e5).toDateString() === d.toDateString();
-  const time = d.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  const time = dateText(d, locale, { hour: "2-digit", minute: "2-digit" });
   if (sameDay) return `${locale === "de" ? "Heute" : "Today"}, ${time}`;
   if (yesterday) return `${locale === "de" ? "Gestern" : "Yesterday"}, ${time}`;
-  return d.toLocaleDateString(locale, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  return dateText(d, locale, { day: "numeric", month: "short", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
 
 function parentLabel(path: string, rootLabel: string) {

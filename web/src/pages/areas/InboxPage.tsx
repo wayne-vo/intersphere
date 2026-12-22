@@ -1,3 +1,4 @@
+import { dateText } from "@/lib/intl";
 import { useState } from "react";
 import { Link } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
@@ -84,7 +85,7 @@ export function InboxPage() {
                       {d.title}
                     </Link>
                     <div className="mt-0.5 truncate text-[12.5px] text-subtle">
-                      {[correspondent(d.correspondent), d.created && new Date(d.created).toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" })]
+                      {[correspondent(d.correspondent), d.created && dateText(new Date(d.created), locale, { day: "numeric", month: "short", year: "numeric" })]
                         .filter(Boolean)
                         .join(" · ")}
                     </div>

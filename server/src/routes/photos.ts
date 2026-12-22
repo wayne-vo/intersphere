@@ -25,7 +25,7 @@ async function relay(c: Context<AppEnv>, path: string, cache: string, attachment
   const h: Record<string, string> = { ...immich.headers(ctx.creds), accept: "*/*" };
   const range = c.req.header("range");
   if (range) h.range = range;
-  const res = await call("immich", ctx.target, path, { headers: h, raw: true, timeoutMs: 120000 });
+  const res = await call("immich", ctx.target, path, { headers: h, raw: true, stream: true, timeoutMs: 60000 });
   if (res.status === 404) throw new ServiceError("not_found", "immich");
   if (res.status >= 400) throw new ServiceError("bad_response", "immich", `HTTP ${res.status}`, res.status);
   const out = new Headers();

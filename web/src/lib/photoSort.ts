@@ -1,3 +1,4 @@
+import { dateText } from "./intl";
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
 import type { Asset } from "./photos";
@@ -171,4 +172,4 @@ function shuffle<T>(list: T[]) {
 /** Photos of a month nobody decided on yet. Kept photos deleted elsewhere can make this a little too small. */
 export const openIn = (b: Bucket, progress: Record<string, number>) => Math.max(0, b.count - (progress[b.bucket.slice(0, 7)] ?? 0));
 
-export const monthName = (bucket: string, locale: string) => new Date(bucket).toLocaleDateString(locale, { month: "long", year: "numeric", timeZone: "UTC" });
+export const monthName = (bucket: string, locale: string) => dateText(new Date(bucket), locale, { month: "long", year: "numeric", timeZone: "UTC" });
