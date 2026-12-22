@@ -5,6 +5,13 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  # Publish a release by hand: the current main is built under that version, then the GitHub release is created with its
+  # tag and the notes from docs/releases/.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.3.0)"
+        required: true
 
 permissions:
   contents: read
@@ -50,6 +57,8 @@ jobs:
             type=raw,value=latest,enable={{is_default_branch}}
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},value=${{ inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.tag }},enable=${{ github.event_name == 'workflow_dispatch' }}
             type=sha,format=short
       - uses: docker/build-push-action@v6
         with:
@@ -60,6 +69,30 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             NODE_IMAGE=public.ecr.aws/docker/library/node:24-alpine
-            INTERSPHERE_VERSION=${{ github.ref_type == 'tag' && github.ref_name || format('main-{0}', github.sha) }}
+            INTERSPHERE_VERSION=${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || format('main-{0}', github.sha) }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Creates the GitHub release (or fills an existing one) with the notes from docs/releases/<tag>.md.
+  release:
+    needs: image
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag="${INPUT_TAG:-$GITHUB_REF_NAME}"
+          notes="docs/releases/$tag.md"
+          title="Intersphere ${tag#v}"
+          test -f "$notes"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "$title" --notes-file "$notes"
+          else
+            gh release create "$tag" --target "$GITHUB_SHA" --title "$title" --notes-file "$notes" --latest
+          fi

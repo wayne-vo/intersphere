@@ -52,3 +52,4 @@ Self-hosted PWA that combines Nextcloud (+ Euro-Office), Paperless-ngx and Immic
 ## Workflow
 - Work on a branch, open a PR, and merge it directly (squash) – the owner wants PRs merged without asking.
 - Pushing to `main` publishes `ghcr.io/wayne-vo/intersphere:latest` via GitHub Actions.
+- Release: raise the version in all three `package.json` files and the lockfile, write `docs/releases/vX.Y.Z.md`, update "What's new" in the README, merge, then start the workflow on `main` with the tag: `gh api -X POST repos/wayne-vo/intersphere/actions/workflows/docker.yml/dispatches -f ref=main -f 'inputs[tag]=vX.Y.Z'`. It builds the image, creates the tag and publishes the GitHub release.
