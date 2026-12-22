@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="81 81 350 350">
+  <!-- Intersphere icon "Facetten": without its tile, for the dark sidebar. -->
+  <polygon points="256,256 256.0,97.0 393.7,176.5" fill="#5EEAD4" stroke="#5EEAD4" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 393.7,176.5 393.7,335.5" fill="#2DD4BF" stroke="#2DD4BF" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 393.7,335.5 256.0,415.0" fill="#14B8A6" stroke="#14B8A6" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 256.0,415.0 118.3,335.5" fill="#0F766E" stroke="#0F766E" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 118.3,335.5 118.3,176.5" fill="#115E59" stroke="#115E59" stroke-width="1.5" stroke-linejoin="round"/>
+  <polygon points="256,256 118.3,176.5 256.0,97.0" fill="#99F6E4" stroke="#99F6E4" stroke-width="1.5" stroke-linejoin="round"/>
+</svg>
