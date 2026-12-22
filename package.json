@@ -1,7 +1,7 @@
 {
   "name": "intersphere",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Self-hosted workspace that brings Nextcloud, Euro-Office, Paperless-ngx and Immich together in one app.",
   "license": "MIT",
   "type": "module",
