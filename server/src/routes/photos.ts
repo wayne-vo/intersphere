@@ -105,6 +105,37 @@ export const photoRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
+  // ---- Sorting out (swipe left = Immich trash, right = keep). Kept photos are remembered, so they do not come up again.
+
+  /** Kept photos per month ("YYYY-MM" → number). */
+  .get("/sort/progress", (c) => {
+    const rows = db.prepare("SELECT month, COUNT(*) AS n FROM photo_kept WHERE user_id = ? GROUP BY month").all(c.get("user").id) as { month: string; n: number }[];
+    return c.json(Object.fromEntries(rows.map((r) => [r.month, r.n])));
+  })
+  /** Which of these photos were kept already. */
+  .post("/sort/kept", async (c) => {
+    const body = z.object({ ids: z.array(uuid).max(5000) }).parse(await c.req.json());
+    const has = db.prepare("SELECT 1 FROM photo_kept WHERE user_id = ? AND asset_id = ?");
+    const uid = c.get("user").id;
+    return c.json({ ids: body.ids.filter((id) => has.get(uid, id)) });
+  })
+  /** Decisions in one go. `restore` = undo a deletion, `reset` = undo a keep. Safe to send twice. */
+  .post("/sort", async (c) => {
+    const ids = z.array(uuid).max(500).default([]);
+    const body = z
+      .object({ keep: z.array(z.object({ id: uuid, month: z.string().regex(/^\d{4}-\d{2}$/) })).max(500).default([]), trash: ids, restore: ids, reset: ids })
+      .parse(await c.req.json());
+    const uid = c.get("user").id;
+    const ctx = ctxFor(c);
+    if (body.restore.length) await immich.restoreAssets(ctx, body.restore);
+    const failed = body.trash.length ? await immich.trashEach(ctx, body.trash) : [];
+    const add = db.prepare("INSERT OR IGNORE INTO photo_kept (user_id, asset_id, month, created_at) VALUES (?, ?, ?, ?)");
+    const drop = db.prepare("DELETE FROM photo_kept WHERE user_id = ? AND asset_id = ?");
+    for (const id of [...body.trash, ...body.reset]) drop.run(uid, id);
+    for (const k of body.keep) add.run(uid, k.id, k.month, now());
+    return c.json({ failed });
+  })
+
   /** Public share link (Immich's own share page). */
   .post("/share", async (c) => {
     const body = shareSchema

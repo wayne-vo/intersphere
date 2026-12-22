@@ -122,6 +122,9 @@
   --svc-paperless: #17a673;
   --svc-immich: #f59e0b;
   --svc-office: #8b5cf6;
+  /* Sorting out photos: labels lie on pictures, white text on them. */
+  --sort-keep: #12894a;
+  --sort-trash: #dc3a40;
 }
 
 html {

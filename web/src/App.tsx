@@ -28,6 +28,7 @@ const SearchPage = lazy(() => import("@/pages/SearchPage").then((m) => ({ defaul
 const ConnectionsPage = lazy(() => import("@/pages/settings/Connections").then((m) => ({ default: m.ConnectionsPage })));
 const PhotosPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PhotosPage })));
 const DocumentPhotosPage = lazy(() => import("@/pages/photos/DocumentPhotos").then((m) => ({ default: m.DocumentPhotosPage })));
+const SortPage = lazy(() => import("@/pages/photos/SortPage").then((m) => ({ default: m.SortPage })));
 const AlbumPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.AlbumPage })));
 const FolderPage = lazy(() => import("@/pages/photos/Folders").then((m) => ({ default: m.FolderPage })));
 const PersonPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PersonPage })));
@@ -75,6 +76,7 @@ export function App() {
       >
       <Routes>
         <Route path="office" element={<OfficePage />} />
+        <Route path="photos/sort" element={<SortPage />} />
         <Route element={<Shell />}>
           <Route index element={<TodayPage />} />
           <Route path="search" element={<SearchPage />} />

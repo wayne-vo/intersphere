@@ -289,6 +289,35 @@ export async function trashAssets(ctx: Ctx, ids: string[]) {
   await call(S, ctx.target, "/api/assets", { method: "DELETE", headers: json(ctx), body: JSON.stringify({ ids, force: false }) });
 }
 
+/** Takes photos back out of Immich's trash (albums, tags and favourites are still there). */
+export async function restoreAssets(ctx: Ctx, ids: string[]) {
+  await call(S, ctx.target, "/api/trash/restore/assets", { method: "POST", headers: json(ctx), body: JSON.stringify({ ids }) });
+}
+
+/**
+ * Trashes photos and returns the ones Immich refused. One photo the user may not delete (someone else's in a
+ * shared album) makes Immich reject the whole request – then they go one by one.
+ */
+export async function trashEach(ctx: Ctx, ids: string[]): Promise<string[]> {
+  const refused = (err: unknown) => err instanceof ServiceError && [400, 403, 404].includes(err.status ?? 0);
+  try {
+    await trashAssets(ctx, ids);
+    return [];
+  } catch (err) {
+    if (!refused(err)) throw err;
+  }
+  const failed: string[] = [];
+  for (const id of ids) {
+    try {
+      await trashAssets(ctx, [id]);
+    } catch (err) {
+      if (!refused(err)) throw err;
+      failed.push(id);
+    }
+  }
+  return failed;
+}
+
 /** Public link to photos or an album, served by Immich itself (/share/<key>). */
 export async function createShareLink(
   ctx: Ctx,

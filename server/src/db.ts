@@ -143,6 +143,17 @@ const migrations: string[] = [
     PRIMARY KEY (user_id, album_id)
   );
   `,
+  // 9: photos the user decided to keep while sorting out (month = "YYYY-MM" of the photo, for the progress)
+  `
+  CREATE TABLE photo_kept (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    asset_id TEXT NOT NULL,
+    month TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, asset_id)
+  );
+  CREATE INDEX photo_kept_month ON photo_kept (user_id, month);
+  `,
 ];
 
 function migrate() {
