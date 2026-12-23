@@ -212,6 +212,10 @@ export default function ImageEditor({
   const [textIn, setTextIn] = useState<{ disp: Pt; screen: Pt; value: string; editId?: number } | null>(null);
   const [aiTool, setAiTool] = useState<AiTool>("erase");
   const [brush, setBrush] = useState(6);
+  /** Size preview: in the middle while the slider moves, otherwise a ring under the mouse. */
+  const [sizing, setSizing] = useState(false);
+  const sizingTimer = useRef(0);
+  const ring = useRef<HTMLDivElement>(null);
   const [stroke, setStroke] = useState<Stroke | null>(null);
   /** Running AI work: `load` while the model is fetched, then `done` (both 0…1, null = unknown). */
   const [busy, setBusy] = useState<{ text: MessageKey; load: number | null; done: number | null; cancel?: () => void } | null>(null);
@@ -333,6 +337,24 @@ export default function ImageEditor({
   const unit = Math.max(dispW, dispH) / 500;
   const strokeW = size * unit * 1.3;
   const fontSize = size * unit * 5 + unit * 8;
+  const eraserW = brush * unit * 6;
+  const painting = mode === "ai" && aiTool === "erase" ? "erase" : mode === "markup" && tool !== "pixel" && tool !== "select" ? tool : null;
+  /** The current brush as it will appear on screen, in CSS pixels. */
+  const brushCss = ((painting === "erase" ? eraserW : painting === "marker" ? strokeW * 3.2 : painting === "text" ? fontSize : strokeW) * cssScale) / pv;
+  const showSizing = () => {
+    setSizing(true);
+    window.clearTimeout(sizingTimer.current);
+    sizingTimer.current = window.setTimeout(() => setSizing(false), 900);
+  };
+  useEffect(() => () => window.clearTimeout(sizingTimer.current), []);
+  const moveRing = (e: React.PointerEvent | null) => {
+    const el = ring.current;
+    if (!el) return;
+    const r = stage.current!.getBoundingClientRect();
+    // Touch has no pointer that hovers; there the finger would cover the ring anyway.
+    el.style.opacity = e && e.pointerType !== "touch" ? "1" : "0";
+    if (e) el.style.translate = `${e.clientX - r.left}px ${e.clientY - r.top}px`;
+  };
 
   // ---- Drawing ----
   useEffect(() => {
@@ -423,7 +445,7 @@ export default function ImageEditor({
     if (mode === "ai" && aiTool === "erase") {
       (e.target as Element).setPointerCapture(e.pointerId);
       setAiError(null);
-      setStroke({ pts: [toSrc(toDisp(e))], w: (brush * unit * 6) / k });
+      setStroke({ pts: [toSrc(toDisp(e))], w: eraserW / k });
       return;
     }
     if (mode === "adjust" || mode === "filters" || mode === "ai") {
@@ -1042,7 +1064,7 @@ export default function ImageEditor({
             />
           ))}
         {showSize && (
-          <input type="range" min={1} max={12} value={size} onChange={(e) => setSize(Number(e.target.value))} aria-label={t("editor.size")} className="ed-range min-w-24 flex-1" />
+          <input type="range" min={1} max={12} value={size} onPointerDown={showSizing} onChange={(e) => (setSize(Number(e.target.value)), showSizing())} aria-label={t("editor.size")} className="ed-range min-w-24 flex-1" />
         )}
         {tool === "pixel" && <span className="text-[12.5px] text-white/60">{t("editor.pixelHint")}</span>}
         {tool === "select" && !selObj && <span className="text-[12.5px] text-white/60">{t("editor.selectHint")}</span>}
@@ -1082,7 +1104,7 @@ export default function ImageEditor({
         <div className="space-y-2 px-1">
           <div className="flex items-center gap-3">
             <span className="text-[13px] text-white/70">{t("editor.ai.brush")}</span>
-            <input type="range" min={1} max={16} value={brush} onChange={(e) => setBrush(Number(e.target.value))} aria-label={t("editor.ai.brush")} className="ed-range min-w-0 flex-1" />
+            <input type="range" min={1} max={16} value={brush} onPointerDown={showSizing} onChange={(e) => (setBrush(Number(e.target.value)), showSizing())} aria-label={t("editor.ai.brush")} className="ed-range min-w-0 flex-1" />
           </div>
           <p className="text-[12.5px] text-white/60">{t("editor.ai.eraseHint")}</p>
         </div>
@@ -1259,10 +1281,10 @@ export default function ImageEditor({
                 ref={view}
                 className={cn("absolute inset-0 size-full touch-none", mode === "ai" && aiTool === "erase" && "cursor-crosshair", mode === "markup" && (tool === "text" ? "cursor-text" : tool === "select" ? "cursor-default" : "cursor-crosshair"))}
                 onPointerDown={down}
-                onPointerMove={moveP}
+                onPointerMove={(e) => (moveRing(e), moveP(e))}
                 onPointerUp={up}
                 onPointerCancel={up}
-                onPointerLeave={() => setCompare(false)}
+                onPointerLeave={() => (setCompare(false), moveRing(null))}
               />
               {cropping && (
                 <>
@@ -1301,6 +1323,22 @@ export default function ImageEditor({
                     ))}
                   </div>
                 </>
+              )}
+            </div>
+          )}
+          {painting && painting !== "text" && !busy && (
+            <div ref={ring} className="pointer-events-none absolute top-0 left-0 z-10 opacity-0" aria-hidden="true">
+              <BrushRing size={brushCss} />
+            </div>
+          )}
+          {sizing && painting && (
+            <div className="pointer-events-none absolute top-1/2 left-1/2 z-10" aria-hidden="true" data-testid="brush-size">
+              {painting === "text" ? (
+                <span className="absolute -translate-1/2 font-semibold [text-shadow:0_0_6px_rgba(0,0,0,.7)]" style={{ fontSize: brushCss, lineHeight: 1, color }}>
+                  Aa
+                </span>
+              ) : (
+                <BrushRing size={brushCss} fill={painting === "erase" ? "#ff2d78" : color} />
               )}
             </div>
           )}
@@ -1405,6 +1443,15 @@ export default function ImageEditor({
       )}
     </div>,
     document.body,
+  );
+}
+
+/** Circle in the size of the brush around its position; white with a dark rim, so it shows on every picture. */
+function BrushRing({ size, fill }: { size: number; fill?: string }) {
+  return (
+    <div className="absolute -translate-1/2 rounded-full border-[1.5px] border-white shadow-[0_0_0_1px_rgba(0,0,0,.6),inset_0_0_0_1px_rgba(0,0,0,.35)]" style={{ width: size + 3, height: size + 3 }}>
+      {fill && <div className="size-full rounded-full opacity-55" style={{ background: fill }} />}
+    </div>
   );
 }
 
