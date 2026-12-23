@@ -10,7 +10,7 @@ import { useT } from "@/lib/i18n";
 import { original, thumb, useAssetInfo, type AssetInfo } from "@/lib/photos";
 import { setPhotoPanel } from "@/lib/photoGrid";
 import { useMedia } from "@/components/files/Inspector";
-import { EditDetailsButton, EditDetailsDialog } from "./EditDetails";
+import { DetailsActions, EditDetailsDialog } from "./EditDetails";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { Button, Spinner, cn } from "@/components/ui";
 
@@ -171,7 +171,7 @@ function One({ id }: { id: string }) {
             )}
             {d.place && <Fact icon={<MapPin />} title={d.place} />}
           </dl>
-          <EditDetailsButton onClick={() => setEditing(true)} />
+          <DetailsActions id={id} onEdit={() => setEditing(true)} />
           {editing && <EditDetailsDialog ids={[id]} onClose={() => setEditing(false)} />}
           {d.lat != null && d.lon != null && <MapBox lat={d.lat} lon={d.lon} />}
           {d.albums.length > 0 && (
