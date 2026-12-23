@@ -26,6 +26,7 @@ import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { FoldersRoot } from "./Folders";
 import { People } from "./People";
+import { TextMatches, textSearchKey, textSearchPath, useTextMatches } from "@/components/photos/TextMatches";
 import { SearchMatches, useSearchMatches } from "@/components/photos/SearchMatches";
 
 type Tab = "timeline" | "albums" | "folders" | "people" | "favorites";
@@ -354,16 +355,46 @@ function PhotoDropZone({ children, className, albumId }: { children: React.React
 }
 
 /**
- * Search results: folders and albums by name first (tap opens them), then the photos Immich's
- * smart search finds. Lists of folders and albums always start at the top.
+ * Search results: folders and albums by name first (tap opens them), then photos with the text in the
+ * picture (`&in=text` shows only those), then the photos Immich's smart search finds. Lists of folders and albums always start at the top.
  */
 function SearchResults({ q }: { q: string }) {
   const { t } = useT();
+  const [params, setParams] = useSearchParams();
+  const onlyText = params.get("in") === "text";
   const matches = useSearchMatches(q);
+  const inText = !!useTextMatches(q).data?.pages[0]?.items.length;
+  const show = (mode: "all" | "text") => {
+    const next = new URLSearchParams(params);
+    if (mode === "text") next.set("in", "text");
+    else next.delete("in");
+    setParams(next, { replace: true });
+  };
+  const tabs = (inText || onlyText) && (
+    <div className="mb-3 px-3 sm:px-0">
+      <TextTabs<"all" | "text">
+        value={onlyText ? "text" : "all"}
+        onChange={show}
+        options={[
+          { value: "all", label: t("find.everything") },
+          { value: "text", label: t("find.text") },
+        ]}
+      />
+    </div>
+  );
+  if (onlyText)
+    return (
+      <div className="pt-1">
+        {tabs}
+        <PagedGrid queryKey={textSearchKey(q)} path={textSearchPath(q)} empty={t("find.noText")} phone />
+      </div>
+    );
   return (
     <div className="pt-1">
+      {tabs}
       <SearchMatches text={q} />
-      {matches.any && <h2 className="mb-2 px-4 font-display text-[18px] font-extrabold tracking-tight sm:px-0">{t("photos.searchPhotos")}</h2>}
+      <TextMatches q={q} />
+      {(matches.any || inText) && <h2 className="mb-2 px-4 font-display text-[18px] font-extrabold tracking-tight sm:px-0">{t("photos.searchPhotos")}</h2>}
       <PagedGrid queryKey={["photos", "search", q]} path={`/photos/search?q=${encodeURIComponent(q)}`} empty={matches.any ? t("photos.noPhotoResults") : t("photos.noResults")} phone />
     </div>
   );

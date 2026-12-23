@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { MapPin, PencilLine, Search, X } from "lucide-react";
+import { Link } from "react-router";
+import { Images, MapPin, PencilLine, Search, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { errorMessage, useT } from "@/lib/i18n";
 import { useAssetInfo } from "@/lib/photos";
@@ -193,20 +194,25 @@ function PlaceField({ value, current, onChange }: { value: Place | null; current
   );
 }
 
-/** Quiet button under a photo's details. `dark`: on the viewer's black panel. */
-export function EditDetailsButton({ onClick, dark }: { onClick: () => void; dark?: boolean }) {
+/** What to do with a photo from its details: change them (`onEdit`, own photos only), or find similar photos. `dark`: on the viewer's black panel. */
+export function DetailsActions({ id, onEdit, dark }: { id: string; onEdit?: () => void; dark?: boolean }) {
   const { t } = useT();
+  const look = cn(
+    "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-semibold transition",
+    dark ? "border-white/15 text-white/85 hover:bg-white/10" : "border-line text-muted hover:bg-surface-2 hover:text-fg",
+  );
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-semibold transition",
-        dark ? "border-white/15 text-white/85 hover:bg-white/10" : "border-line text-muted hover:bg-surface-2 hover:text-fg",
+    <div className="flex flex-wrap gap-2">
+      {onEdit && (
+        <button type="button" onClick={onEdit} className={look}>
+          <PencilLine className="size-3.5" />
+          {t("photos.edit.button")}
+        </button>
       )}
-    >
-      <PencilLine className="size-3.5" />
-      {t("photos.edit.button")}
-    </button>
+      <Link to={`/photos/similar/${id}`} className={look}>
+        <Images className="size-3.5" />
+        {t("find.similar")}
+      </Link>
+    </div>
   );
 }

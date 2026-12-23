@@ -485,12 +485,12 @@ export async function people(ctx: Ctx) {
   return res.people.filter((p) => !p.isHidden).map((p) => ({ id: p.id, name: p.name }));
 }
 
-interface SearchResult {
+export interface SearchResult {
   assets: { items: RawAsset[]; nextPage: string | null };
 }
 
 /** Immich 3 searches every visibility unless told otherwise; Intersphere shows the timeline only. */
-async function searchMetadata(ctx: Ctx, filter: Record<string, unknown>, page: number, size = 120) {
+export async function searchMetadata(ctx: Ctx, filter: Record<string, unknown>, page: number, size = 120) {
   return callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
     method: "POST",
     headers: { ...headers(ctx.creds), "content-type": "application/json" },
@@ -513,7 +513,7 @@ export async function searchIds(ctx: Ctx, filter: Record<string, unknown>, limit
   return out;
 }
 
-const paged = (res: SearchResult) => ({
+export const paged = (res: SearchResult) => ({
   items: (res.assets?.items ?? []).map(toAsset),
   nextPage: res.assets?.nextPage ? Number(res.assets.nextPage) : null,
 });

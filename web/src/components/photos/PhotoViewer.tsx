@@ -11,7 +11,7 @@ import { ImageEditor } from "@/components/editor";
 import { isEditorOpen, photoSources, savePhoto } from "@/lib/editSave";
 import { LivePhoto } from "./LivePhoto";
 import { usePhotoSelection } from "./Selection";
-import { EditDetailsButton, EditDetailsDialog } from "./EditDetails";
+import { DetailsActions, EditDetailsDialog } from "./EditDetails";
 import { dateText } from "@/lib/intl";
 import { Slideshow, enterFullscreen } from "./Slideshow";
 import { StackStrip } from "./StackStrip";
@@ -250,7 +250,7 @@ export function PhotoViewer({
               )}
               {info.data.place && <InfoRow icon={<MapPin className="size-4" />} title={info.data.place} />}
               {info.data.people.length > 0 && <InfoRow icon={<Users className="size-4" />} title={info.data.people.map((p) => p.name).join(", ")} />}
-              {mine && <EditDetailsButton dark onClick={() => setDetails(asset.id)} />}
+              <DetailsActions dark id={asset.id} onEdit={mine ? () => setDetails(asset.id) : undefined} />
               {services.immich.url && (
                 <a href={`${services.immich.url}/photos/${asset.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--svc-immich)]">
                   <ExternalLink className="size-4" /> {t("soon.openIn", { service: "Immich" })}
