@@ -45,7 +45,7 @@ import { Cancelled, enhance } from "@/lib/ai/enhance";
 import { erase, isLoop, type Stroke } from "@/lib/ai/erase";
 import { releaseModel } from "@/lib/ai/runtime";
 import { subjectAlpha } from "@/lib/ai/subject";
-import { SourceComposer, hasSourceEdit, sourceSize, type Background, type Patch } from "@/lib/sourceEdit";
+import { SourceComposer, hasSourceEdit, sourceSize, type Background } from "@/lib/sourceEdit";
 import { editedName, editedType, editorOpened, type SaveOption } from "@/lib/editSave";
 import {
   ADJUST_GROUPS,
@@ -132,7 +132,6 @@ const RATIOS: { id: string; r: number | "orig" | null }[] = [
 ];
 let nextId = 1;
 
-const scaledPatch = (p: Patch, by: number): Patch => ({ ...p, x: p.x * by, y: p.y * by, w: p.w * by, h: p.h * by });
 
 interface Loaded {
   src: HTMLCanvasElement;
@@ -600,12 +599,22 @@ export default function ImageEditor({
       async ({ load, done }) => {
         const cur = stRef.current;
         // Choosing another size starts again from the picture before, not from the result.
-        const plain = cur.src.enhanced && !cur.src.patches.length ? cur.src.enhanced.plain : composer.base(pic!.src, cur.src);
+        const again = cur.src.patches.length ? null : cur.src.enhanced;
+        const plain = again?.plain ?? composer.base(pic!.src, cur.src);
+        const before = again?.before ?? { enhanced: cur.src.enhanced, patches: cur.src.patches };
         const canvas = await enhance(plain, factor, { onLoad: load, onProgress: done, signal: stop.signal });
-        return resized(cur, canvas.width / sourceSize(pic!.src, cur.src).w, { ...cur.src, patches: [], enhanced: { canvas, plain, factor, amount: cur.src.enhanced?.amount ?? 80 } });
+        return resized(cur, canvas.width / sourceSize(pic!.src, cur.src).w, { ...cur.src, patches: [], enhanced: { canvas, plain, before, factor, amount: cur.src.enhanced?.amount ?? 80 } });
       },
       () => stop.abort(),
     );
+  };
+  /** Back to the picture before; what was erased (before and after) stays erased. */
+  const dropEnhanced = () => {
+    const e = st.src.enhanced;
+    if (!e) return;
+    const by = 1 / e.factor;
+    const patches = [...e.before.patches, ...st.src.patches.map((p) => ({ ...p, x: p.x * by, y: p.y * by, w: p.w * by, h: p.h * by }))];
+    commit(resized(st, by, { ...st.src, enhanced: e.before.enhanced, patches }));
   };
   /** Crop and mark-up move along when the picture gets another size. */
   const resized = (s: EditState, by: number, src: EditState["src"]): EditState => {
@@ -829,11 +838,11 @@ export default function ImageEditor({
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   const selObj = st.objs.find((o) => o.id === sel);
   const MODES: { id: Mode; icon: ReactNode; label: string }[] = [
-    { id: "ai", icon: <Sparkles />, label: t("editor.ai") },
     { id: "adjust", icon: <SlidersHorizontal />, label: t("editor.adjust") },
     { id: "filters", icon: <Blend />, label: t("editor.filters") },
     { id: "crop", icon: <Crop />, label: t("editor.crop") },
     { id: "markup", icon: <SquarePen />, label: t("editor.markup") },
+    { id: "ai", icon: <Sparkles />, label: t("editor.ai") },
   ];
 
   // ---- Panels ----
@@ -1140,7 +1149,7 @@ export default function ImageEditor({
       {aiTool === "enhance" && (
         <div className="space-y-3 px-1">
           <div className="grid grid-cols-4 gap-1.5">
-            <button className={chip(!enhanced)} onClick={() => enhanced && commit(resized(st, 1 / enhanced.factor, { ...st.src, enhanced: null, patches: st.src.patches.map((p) => scaledPatch(p, 1 / enhanced.factor)) }))}>
+            <button className={chip(!enhanced)} onClick={dropEnhanced}>
               {t("editor.original")}
             </button>
             {([1, 2, 4] as const).map((f) => (
@@ -1341,7 +1350,7 @@ export default function ImageEditor({
         </div>
 
         {desktop && pic && (
-          <aside className="flex w-[320px] shrink-0 flex-col border-l border-white/10 bg-[#111318]">
+          <aside className="flex w-[344px] shrink-0 flex-col border-l border-white/10 bg-[#111318]">
             <div className="p-3">{tabs}</div>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">{panel}</div>
           </aside>

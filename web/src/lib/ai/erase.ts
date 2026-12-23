@@ -43,7 +43,7 @@ export function isLoop(s: Stroke) {
 export async function erase(src: HTMLCanvasElement, stroke: Stroke, onProgress?: (p: number) => void): Promise<Patch | null> {
   const xs = stroke.pts.map((p) => p.x);
   const ys = stroke.pts.map((p) => p.y);
-  const feather = Math.max(2, stroke.w * 0.06);
+  const feather = Math.max(2, stroke.w * 0.12);
   const pad = stroke.w / 2 + feather * 2;
   const x0 = Math.max(0, Math.floor(Math.min(...xs) - pad));
   const y0 = Math.max(0, Math.floor(Math.min(...ys) - pad));
@@ -91,7 +91,8 @@ export async function erase(src: HTMLCanvasElement, stroke: Stroke, onProgress?:
   const res = await runModel(
     "lama",
     { image: { type: "float32", data: image, dims: [1, 3, N, N] }, mask: { type: "float32", data: mask, dims: [1, 1, N, N] } },
-    { onProgress },
+    // The small weights are unpacked once while loading; then it computes like the full model.
+    { onProgress, session: { extra: { session: { disable_quant_qdq: "1" } } } },
   );
   const out = res.output.data as Float32Array;
   const filled = ictx.createImageData(N, N);

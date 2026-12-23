@@ -18,6 +18,8 @@ export interface Patch {
 export interface Enhanced {
   canvas: HTMLCanvasElement;
   plain: HTMLCanvasElement;
+  /** What `plain` was made of, to get back to it. */
+  before: Pick<SourceEdit, "enhanced" | "patches">;
   /** How many times larger than `plain`. */
   factor: number;
   /** 0…100 */
