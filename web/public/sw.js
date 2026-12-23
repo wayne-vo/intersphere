@@ -14,7 +14,9 @@ const SHELL = `intersphere-shell-${VERSION}`;
 const ASSETS = `intersphere-assets-${VERSION}-2`;
 const DATA = `intersphere-data-${VERSION}`;
 const THUMBS = `intersphere-thumbs-${VERSION}`;
-const KEEP = [SHELL, ASSETS, DATA, THUMBS];
+/** AI models, filled by the page itself (src/lib/ai/worker.ts). */
+const MODELS = "intersphere-models";
+const KEEP = [SHELL, ASSETS, DATA, THUMBS, MODELS];
 const MAX_THUMBS = 2500;
 const MAX_ASSETS = 300;
 

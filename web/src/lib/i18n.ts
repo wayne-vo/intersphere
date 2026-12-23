@@ -307,6 +307,8 @@ const de = {
   "about.license": "Lizenz",
 
   "error.generic": "Etwas ist schiefgelaufen.",
+  "error.model_unavailable": "Das KI-Modell konnte nicht geladen werden.",
+  "error.model_failed": "Die KI ist auf diesem Gerät gescheitert, vermutlich fehlt Arbeitsspeicher.",
   "error.too_many_areas": "Zu viele Bereiche (höchstens 60).",
   "error.area_without_tag": "Dieser Bereich hat keinen Paperless-Tag.",
   "error.invalid_code": "Der Code stimmt nicht. Prüfe auch die Uhrzeit deines Handys.",
@@ -1226,6 +1228,8 @@ const en: Record<MessageKey, string> = {
   "about.license": "License",
 
   "error.generic": "Something went wrong.",
+  "error.model_unavailable": "The AI model could not be loaded.",
+  "error.model_failed": "The AI failed on this device, probably for lack of memory.",
   "error.too_many_areas": "Too many areas (60 at most).",
   "error.area_without_tag": "This area has no Paperless tag.",
   "error.invalid_code": "The code is wrong. Also check the time on your phone.",

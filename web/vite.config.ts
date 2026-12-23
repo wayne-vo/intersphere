@@ -10,5 +10,7 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": "http://127.0.0.1:3000" },
   },
+  // The AI worker loads its runtime on demand.
+  worker: { format: "es" },
   build: { target: "es2022", sourcemap: false },
 });
