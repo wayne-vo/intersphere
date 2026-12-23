@@ -5,8 +5,8 @@ import type { ImmichCreds } from "./connections.js";
 
 const S = "immich";
 
-export function headers(creds: ImmichCreds) {
-  return { "x-api-key": creds.apiKey, accept: "application/json" };
+export function headers(creds: ImmichCreds): Record<string, string> {
+  return { ...(creds.elevated ? { authorization: `Bearer ${creds.elevated}` } : { "x-api-key": creds.apiKey }), accept: "application/json" };
 }
 
 export interface Ctx {
@@ -249,6 +249,48 @@ export async function assetInfo(ctx: Ctx, id: string) {
     people: (a.people ?? []).filter((p) => p.name).map((p) => ({ id: p.id, name: p.name })),
     albums: (Array.isArray(inAlbums) ? inAlbums : []).map((x) => ({ id: x.id, name: x.albumName })),
   };
+}
+
+// ---- Map ------------------------------------------------------------------------------
+
+/** Where photos were taken, newest first, as short rows [id, latitude, longitude] – there can be tens of thousands. */
+export async function mapPoints(ctx: Ctx): Promise<[string, number, number][]> {
+  // Immich's map knows no per-partner switch: partners are left out until at least one is shown in the timeline.
+  const from = await callJson<{ inTimeline?: boolean }[]>(S, ctx.target, "/api/partners?direction=shared-with", { headers: headers(ctx.creds) }).catch(() => []);
+  const partners = from.some((p) => p.inTimeline);
+  const res = await callJson<{ id: string; lat: number; lon: number }[]>(S, ctx.target, `/api/map/markers?withPartners=${partners}&withSharedAlbums=true`, {
+    headers: headers(ctx.creds),
+    timeoutMs: 60000,
+  });
+  return res.map((m) => [m.id, Math.round(m.lat * 1e5) / 1e5, Math.round(m.lon * 1e5) / 1e5]);
+}
+
+/** The map style the admin has set in Immich (its own free tile server unless changed). */
+export async function mapStyles(ctx: Ctx) {
+  const cfg = await callJson<{ mapLightStyleUrl?: string; mapDarkStyleUrl?: string }>(S, ctx.target, "/api/server/config", { headers: headers(ctx.creds) }).catch(() => null);
+  return {
+    light: cfg?.mapLightStyleUrl || "https://tiles.immich.cloud/v1/style/light.json",
+    dark: cfg?.mapDarkStyleUrl || "https://tiles.immich.cloud/v1/style/dark.json",
+  };
+}
+
+/** Details of single photos in the given order; ones that are gone are left out. */
+export async function assetsById(ctx: Ctx, ids: string[]): Promise<Asset[]> {
+  const out: (Asset | null)[] = new Array(ids.length).fill(null);
+  let next = 0;
+  const worker = async () => {
+    while (next < ids.length) {
+      const i = next++;
+      try {
+        out[i] = toAsset(await callJson<RawAsset>(S, ctx.target, `/api/assets/${encodeURIComponent(ids[i])}`, { headers: headers(ctx.creds) }));
+      } catch (err) {
+        // Immich answers 400 for a photo that no longer exists.
+        if (!(err instanceof ServiceError) || ![400, 403, 404].includes(err.status ?? 0)) throw err;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  return out.filter((a) => a !== null);
 }
 
 // ---- Stacks ---------------------------------------------------------------------------
@@ -599,6 +641,17 @@ export async function documentFile(ctx: Ctx, id: string) {
   const base = info.originalFileName.replace(/\.[^.]+$/, "");
   const ext = readable ? "" : type.includes("webp") ? ".webp" : ".jpg";
   return { name: readable ? info.originalFileName : base + ext, type, data };
+}
+
+/** Text Immich found in the picture (≥ 2.2, when text recognition is on), corners as parts of its width and height. */
+export async function photoText(ctx: Ctx, id: string) {
+  type Raw = { text: string; textScore?: number } & Record<`${"x" | "y"}${1 | 2 | 3 | 4}`, number>;
+  const rows = await callJson<Raw[]>(S, ctx.target, `/api/assets/${encodeURIComponent(id)}/ocr`, { headers: headers(ctx.creds) }).catch((err: unknown) => {
+    // Older Immich, or an API key without this right: just no text.
+    if (err instanceof ServiceError && ["not_found", "forbidden"].includes(err.code)) return [];
+    throw err;
+  });
+  return rows.filter((r) => r.text?.trim()).map((r) => ({ text: r.text.trim(), box: [r.x1, r.y1, r.x2, r.y2, r.x3, r.y3, r.x4, r.y4] }));
 }
 
 // ---- Upload ----------------------------------------------------------------------

@@ -56,7 +56,8 @@ Intersphere does not store your data. It talks to the services you already run, 
 - **Folders** from Immich tags (“Holidays/Sölden”), shown like a directory: sub-folders, then the **albums** that lie in it, then the photos without an album. An album lies in the folder whose tag its photos carry, so every app on the same Immich sees the same structure. Create albums right inside a folder, move albums and photos between folders (a photo lies in one folder).
 - Albums, people, favourites, smart search, multi-select (add to album, move to folder, share link, download, favourite, delete), uploads from the iPhone/iPad photo library or by drag & drop, an info panel with EXIF and map.
 - **Image editor** for photos and pictures in your files: adjust, filters, crop/straighten, mark-up; saves as a new photo or replaces the original.
-- **Sort out**: swipe through a pile of photos (month, random, on this day, album or folder) – left for the Immich trash, right to keep, with undo and progress per month.
+- **Sort out**: swipe through a pile of photos (month, random, on this day, screenshots, blurry photos, album or folder) – left for the Immich trash, right to keep, with undo and progress per month.
+- **Tidy up**: Immich's trash, archive, duplicates side by side, and the **locked folder** behind your Immich PIN.
 - **Document photos**: finds photos of receipts and letters in Immich and sends them to Paperless.
 
 ### Accounts and app

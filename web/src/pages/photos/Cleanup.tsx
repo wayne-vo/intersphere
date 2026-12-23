@@ -13,18 +13,20 @@ import { PhotoSelectionProvider, type SelectionAction } from "@/components/photo
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { PagedGrid, useBack, useImmichConnected } from "./PhotosPage";
 
-/** Immich's trash and archive, in the same frame as every other photo page. Always newest first. */
-function CleanupPage({
+/** Immich's trash, archive and locked folder, in the same frame as every other photo page. Always newest first. */
+export function CleanupPage({
   title,
   subtitle,
   buttons,
   actions,
+  selectable = true,
   children,
 }: {
   title: string;
   subtitle?: ReactNode;
   buttons?: ReactNode;
   actions: (ids: string[], done: () => void) => SelectionAction[];
+  selectable?: boolean;
   children: ReactNode;
 }) {
   const { t } = useT();
@@ -35,7 +37,7 @@ function CleanupPage({
   return (
     <PhotoSelectionProvider actions={actions}>
       <div className="-mx-4 sm:mx-0">
-        <PhotoTopBar back={{ label: t("nav.photos"), onClick: back }} title={title} subtitle={subtitle} actions={<BarSelectButton />} />
+        <PhotoTopBar back={{ label: t("nav.photos"), onClick: back }} title={title} subtitle={subtitle} actions={selectable && <BarSelectButton />} />
         <PhotoFrame footer={<PhotoDock />}>
           {buttons}
           {children}

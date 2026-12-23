@@ -1,8 +1,8 @@
 import { dateText } from "@/lib/intl";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowDownToLine, ArrowUpToLine, CirclePlay, Copy, Folder, FolderInput, History, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload, Users } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowUpToLine, CirclePlay, Copy, Folder, FolderInput, History, Layers, Search, Link2, Lock, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload, Users } from "lucide-react";
 import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -19,7 +19,7 @@ import { PhotoViewer } from "@/components/photos/PhotoViewer";
 import { Slideshow, enterFullscreen } from "@/components/photos/Slideshow";
 import { VirtualTimeline, monthId, useScrollArea } from "@/components/photos/Timeline";
 import { PhotoFrame, usePhotoFrame } from "@/components/photos/Frame";
-import { BarButton, BarPanelButton, BarSelectButton, PhotoDock, PhotoSearchField, PhotoTopBar, ROUND_PIN, SECTIONS, TextTabs, useLiveMonth } from "@/components/photos/PhoneChrome";
+import { BarButton, BarPanelButton, BarSelectButton, PhotoDock, PhotoSearchField, PhotoTopBar, ROUND_PIN, SECTIONS, TextTabs, useLiveMonth, type PhotoSection } from "@/components/photos/PhoneChrome";
 import { usePref, usePrefs } from "@/lib/prefs";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { PinButton } from "@/components/PinButton";
@@ -29,7 +29,10 @@ import { People } from "./People";
 import { TextMatches, textSearchKey, textSearchPath, useTextMatches } from "@/components/photos/TextMatches";
 import { SearchMatches, useSearchMatches } from "@/components/photos/SearchMatches";
 
-type Tab = "timeline" | "albums" | "folders" | "people" | "favorites";
+type Tab = PhotoSection;
+
+/** Loaded on first use: the map library is large. */
+const PhotoMap = lazy(() => import("@/components/photos/PhotoMap").then((m) => ({ default: m.PhotoMap })));
 
 export function useImmichConnected() {
   const { data, isLoading } = useConnections();
@@ -178,6 +181,12 @@ function PhotoBrowser() {
             </PhotoFrame>
           ) : tab === "timeline" ? (
             <Timeline footer={dock} />
+          ) : tab === "map" ? (
+            <PhotoFrame key="map" footer={dock}>
+              <Suspense fallback={<Spinner className="mx-4" />}>
+                <PhotoMap />
+              </Suspense>
+            </PhotoFrame>
           ) : (
             <PhotoFrame key={tab} footer={picking ? undefined : dock} stickBottom={newestLast && tab === "favorites"}>
               <div className="pt-1">
@@ -204,6 +213,7 @@ function PhotoBrowser() {
 const CLEANUP_LINKS = [
   { to: "/photos/duplicates", label: "photos.duplicates", icon: Copy },
   { to: "/photos/archive", label: "photos.archive", icon: Archive },
+  { to: "/photos/locked", label: "photos.lockedShort", icon: Lock },
   { to: "/photos/trash", label: "photos.trash", icon: Trash2 },
 ] as const;
 

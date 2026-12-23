@@ -102,6 +102,17 @@ function writeCache(userId: string | undefined, update: (c: DeviceCache) => void
   }
 }
 
+/** Takes the previews of these photos out of the service worker's cache (they went into the locked folder). */
+export async function dropThumbs(ids: string[]) {
+  if (!("caches" in window)) return;
+  const gone = new Set(ids);
+  for (const name of await caches.keys()) {
+    if (!name.startsWith("intersphere-thumbs-")) continue;
+    const cache = await caches.open(name);
+    for (const req of await cache.keys()) if (gone.has(/\/assets\/([^/]+)\/thumb/.exec(req.url)?.[1] ?? "")) await cache.delete(req);
+  }
+}
+
 export function clearPhotoCache() {
   try {
     for (const k of Object.keys(localStorage)) if (k.startsWith("intersphere.photos.")) localStorage.removeItem(k);
@@ -289,6 +300,16 @@ export function usePaged(key: readonly unknown[], path: string, enabled = true) 
 
 export function useAssetInfo(id: string | null) {
   return useQuery({ queryKey: ["photos", "asset", id], queryFn: () => api<AssetInfo>(`/photos/assets/${id}`), enabled: !!id, staleTime: 5 * 60_000 });
+}
+
+/** [id, latitude, longitude] of every photo with a place, newest first, and the map styles set in Immich. */
+export interface PhotoMapData {
+  points: [string, number, number][];
+  styles: { light: string; dark: string };
+}
+
+export function usePhotoMap() {
+  return useQuery({ queryKey: ["photos", "map"], queryFn: () => api<PhotoMapData>("/photos/map"), staleTime: 5 * 60_000 });
 }
 
 /** The photos of a stack, the top one first. */

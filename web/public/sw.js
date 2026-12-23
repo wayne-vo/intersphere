@@ -97,7 +97,8 @@ async function cacheFirst(request, cacheName, max) {
   const hit = await cache.match(request);
   if (hit) return hit;
   const res = await fetch(request);
-  if (res.ok && res.status === 200) {
+  // Photos of the locked folder come with "no-store" and must not stay on the device.
+  if (res.status === 200 && !/no-store/.test(res.headers.get("cache-control") || "")) {
     cache.put(request, res.clone()).then(() => trimSoon(cacheName, max)).catch(() => undefined);
   }
   return res;

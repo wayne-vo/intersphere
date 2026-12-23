@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { CheckCircle2, ChevronLeft, Clock, Folder, Heart, Images, PanelRightOpen, Sparkles, UserRound, X } from "lucide-react";
+import { CheckCircle2, ChevronLeft, Clock, Folder, Heart, Images, Map as MapIcon, PanelRightOpen, Sparkles, UserRound, X } from "lucide-react";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { cn } from "@/components/ui";
 import { serviceColor } from "@/components/ServiceIcon";
@@ -18,12 +18,13 @@ import { usePhotoSelection } from "./Selection";
  * No translucent gradients or blur over pictures.
  */
 
-export type PhotoSection = "timeline" | "albums" | "folders" | "people" | "favorites";
+export type PhotoSection = "timeline" | "albums" | "folders" | "people" | "map" | "favorites";
 export const SECTIONS: { key: PhotoSection; label: MessageKey; icon: typeof Clock }[] = [
   { key: "timeline", label: "photos.timeline", icon: Clock },
   { key: "albums", label: "photos.albums", icon: Images },
   { key: "folders", label: "photos.folders", icon: Folder },
   { key: "people", label: "photos.people", icon: UserRound },
+  { key: "map", label: "photos.map", icon: MapIcon },
   { key: "favorites", label: "photos.favorites", icon: Heart },
 ];
 export const sectionHref = (s: PhotoSection) => (s === "timeline" ? "/photos" : `/photos?tab=${s}`);
@@ -203,7 +204,7 @@ export function PhotoDock({ current }: { current?: PhotoSection }) {
             aria-current={on ? "page" : undefined}
             className={cn(
               "flex h-10 items-center justify-center gap-1.5 rounded-full transition",
-              on ? "bg-fg px-3.5 text-bg" : "w-10 text-muted hover:text-fg active:text-fg md:w-auto md:px-3.5",
+              on ? "bg-fg px-3.5 text-bg" : "w-9 text-muted hover:text-fg active:text-fg min-[400px]:w-10 md:w-auto md:px-3.5",
             )}
           >
             <Icon className="size-[19px] shrink-0" strokeWidth={2.1} />
