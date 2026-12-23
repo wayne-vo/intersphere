@@ -31,7 +31,7 @@ const DocumentPhotosPage = lazy(() => import("@/pages/photos/DocumentPhotos").th
 const SortPage = lazy(() => import("@/pages/photos/SortPage").then((m) => ({ default: m.SortPage })));
 const AlbumPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.AlbumPage })));
 const FolderPage = lazy(() => import("@/pages/photos/Folders").then((m) => ({ default: m.FolderPage })));
-const PersonPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PersonPage })));
+const PersonPage = lazy(() => import("@/pages/photos/People").then((m) => ({ default: m.PersonPage })));
 const ServicesPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.ServicesPage })));
 const UsersPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.UsersPage })));
 
