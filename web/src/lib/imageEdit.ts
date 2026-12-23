@@ -8,6 +8,8 @@
  * geometry when drawn – cropping or rotating afterwards keeps them in place.
  */
 
+import { hasSourceEdit, type SourceComposer, type SourceEdit } from "./sourceEdit";
+
 export type Pt = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 
@@ -691,15 +693,17 @@ export function moveObj(o: Obj, d: Pt, m: DOMMatrix, inv: DOMMatrix): Obj {
 // ---- Edit state, rendering, export ----------------------------------------------------------
 
 export interface EditState {
+  /** Changed pixels underneath everything else (erased, sharpened, new background). */
+  src: SourceEdit;
   geo: Geo;
   look: Look;
   objs: Obj[];
 }
 
-export const EMPTY_EDIT: EditState = { geo: NO_GEO, look: NO_LOOK, objs: [] };
+export const EMPTY_EDIT: EditState = { src: { enhanced: null, patches: [], bg: null }, geo: NO_GEO, look: NO_LOOK, objs: [] };
 
 export function isUnchanged(s: EditState) {
-  return !s.objs.length && isNeutral(s.look) && !s.geo.rot && !s.geo.flip && !s.geo.angle && !s.geo.crop;
+  return !hasSourceEdit(s.src) && !s.objs.length && isNeutral(s.look) && !s.geo.rot && !s.geo.flip && !s.geo.angle && !s.geo.crop;
 }
 
 export function canvasOf(w: number, h: number) {
@@ -709,9 +713,19 @@ export function canvasOf(w: number, h: number) {
   return c;
 }
 
-/** Draws the source through the geometry into `target` (resized to fit). */
-export function drawGeometry(target: HTMLCanvasElement, src: CanvasImageSource & { width: number; height: number }, geo: Geo, withCrop: boolean, scale: number) {
-  const o = outSize(src.width, src.height, geo, withCrop);
+/**
+ * Draws the source through the geometry into `target` (resized to fit). `size` is the full source size the
+ * geometry refers to when `src` is a smaller version of it.
+ */
+export function drawGeometry(
+  target: HTMLCanvasElement,
+  src: CanvasImageSource & { width: number; height: number },
+  geo: Geo,
+  withCrop: boolean,
+  scale: number,
+  size: { w: number; h: number } = { w: src.width, h: src.height },
+) {
+  const o = outSize(size.w, size.h, geo, withCrop);
   const w = Math.max(1, Math.round(o.w * scale));
   const h = Math.max(1, Math.round(o.h * scale));
   if (target.width !== w) target.width = w;
@@ -721,14 +735,15 @@ export function drawGeometry(target: HTMLCanvasElement, src: CanvasImageSource &
   ctx.clearRect(0, 0, w, h);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
-  ctx.setTransform(geoMatrix(src.width, src.height, geo, withCrop, scale));
-  ctx.drawImage(src, 0, 0);
+  ctx.setTransform(geoMatrix(size.w, size.h, geo, withCrop, scale));
+  ctx.drawImage(src, 0, 0, size.w, size.h);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   return target;
 }
 
 /** The finished picture at full resolution. */
-export function renderFinal(src: HTMLCanvasElement, s: EditState, adjuster: Adjuster) {
+export function renderFinal(original: HTMLCanvasElement, s: EditState, adjuster: Adjuster, composer: SourceComposer) {
+  const src = composer.render(original, s.src);
   const geoC = drawGeometry(canvasOf(1, 1), src, s.geo, true, 1);
   const adjusted = isNeutral(s.look) ? geoC : adjuster.render(geoC, s.look, "final");
   const out = canvasOf(geoC.width, geoC.height);

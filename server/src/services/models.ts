@@ -32,6 +32,20 @@ export const MODELS: Record<string, ModelFile> = {
     bytes: 88152708,
     license: "MIT",
   },
+  // Fills erased spots (LaMa, weights as int4/int8, needs the session option disable_quant_qdq). Input 512 × 512.
+  lama: {
+    url: "https://huggingface.co/othytenk/lama-int4-int8/resolve/b52ebb642126086fe3da1524a3b1d7629ae4c6a9/lama_int4_int8_r4.onnx",
+    sha256: "4e3b78a253eb4abf21896811c928ffa91214b916e5d6ced24cecdd7999b4aaa1",
+    bytes: 36931151,
+    license: "Apache-2.0",
+  },
+  // Sharpens and enlarges four times (Real-ESRGAN general x4 v3). Input any size.
+  realesrgan: {
+    url: "https://huggingface.co/jonathanst29/tinier-upscale-models/resolve/899dc1e4b22bbf1955c2f1739c085edc080cb366/realesr-general-x4v3.onnx",
+    sha256: "924ebad6532777303582d4ce7811849b88869231a3ae7093e0f21200249df8d5",
+    bytes: 4866396,
+    license: "BSD-3-Clause",
+  },
 };
 
 const dir = path.join(config.dataDir, "models");
