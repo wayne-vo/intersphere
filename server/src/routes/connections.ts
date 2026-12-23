@@ -12,6 +12,7 @@ import {
   saveConnection,
 } from "../services/connections.js";
 import * as immich from "../services/immich.js";
+import { endSession } from "../services/photoLocked.js";
 import * as nextcloud from "../services/nextcloud.js";
 import * as paperless from "../services/paperless.js";
 import { getServices, SERVICE_NAMES, type ServiceName } from "../settings.js";
@@ -65,6 +66,10 @@ export const connectionRoutes = new Hono<AppEnv>()
     if (service === "nextcloud") {
       const conn = getConnection(user.id, "nextcloud");
       if (conn) await nextcloud.revokeAppPassword(getServices().nextcloud, conn.creds);
+    }
+    if (service === "immich") {
+      const session = getConnection(user.id, "immich")?.creds.session;
+      if (session) await endSession(user.id, session).catch(() => undefined);
     }
     deleteConnection(user.id, service);
     return c.json({ ok: true });
