@@ -7,7 +7,7 @@ import { ctxFor, pageQ, uuid } from "./photos.js";
 
 const idList = z.object({ ids: z.array(uuid).min(1).max(5000) });
 
-/** /api/photos/cleanup – trash and archive. */
+/** /api/photos/cleanup – trash, archive and duplicates. */
 export const cleanupRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
@@ -40,4 +40,13 @@ export const cleanupRoutes = new Hono<AppEnv>()
     const body = idList.extend({ archived: z.boolean() }).parse(await c.req.json());
     await cleanup.setVisibility(ctxFor(c), body.ids, body.archived ? "archive" : "timeline");
     return c.json({ ok: true });
+  })
+
+  .get("/duplicates", async (c) => c.json(await cleanup.duplicates(ctxFor(c))))
+  /** Every photo of a group is named, either to keep or for the trash. At least one stays. */
+  .post("/duplicates", async (c) => {
+    const body = z
+      .object({ groups: z.array(z.object({ id: uuid, keep: z.array(uuid).min(1).max(1000), trash: z.array(uuid).max(1000) })).min(1).max(100) })
+      .parse(await c.req.json());
+    return c.json({ failed: await cleanup.resolveDuplicates(ctxFor(c), body.groups) });
   });
