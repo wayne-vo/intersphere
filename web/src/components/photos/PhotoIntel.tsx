@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Banknote, CalendarPlus, Check, Contact, Copy, Globe, Mail, MapPin, Phone, QrCode, ScanText, Wifi } from "lucide-react";
-import { Button, Modal, cn } from "@/components/ui";
+import { Banknote, CalendarPlus, Check, Contact, Copy, Globe, Mail, MapPin, Phone, QrCode, ScanText, Download, Scissors, Wifi, X } from "lucide-react";
+import { Button, Modal, Spinner, cn } from "@/components/ui";
 import { isIOS, needsShareSheet, shareFiles } from "@/lib/download";
 import { useT } from "@/lib/i18n";
 import { findCodes, readCode, type FoundCode } from "@/lib/ai/codes";
 import { dateText } from "@/lib/intl";
 import type { Asset } from "@/lib/photos";
+import { CutoutLayer, useCutout, useHold } from "./Cutout";
 import { findThings, headline, joinText, readingOrder, toIcs, usePhotoText, type Finding, type TextLine } from "@/lib/photoText";
 
 /**
@@ -65,12 +66,24 @@ export function usePhotoIntel(asset: Asset | undefined) {
     }
     setCodesOf({ id: of, codes });
   }, []);
+  const cutout = useCutout(id);
   return {
     id,
+    /** A Live Photo plays while it is held, so there the subject is lifted with the button only. */
+    live: !!asset?.live,
+    cutout,
+    /** Something lies over the photo that a tap on it should close. */
+    busy: (!!id && textFor === id && lines.length > 0) || !!cutout.state,
+    leave: () => {
+      window.getSelection()?.removeAllRanges();
+      setTextFor(null);
+      cutout.close();
+    },
     ...page,
     textMode: !!id && textFor === id && lines.length > 0,
     setTextMode: (on: boolean) => {
       window.getSelection()?.removeAllRanges();
+      cutout.close();
       setTextFor(on ? id : null);
     },
     codes: codesOf && codesOf.id === id ? codesOf.codes : NO_CODES,
@@ -129,8 +142,12 @@ export function IntelLayer({ intel, image }: { intel: PhotoIntel; image: RefObje
   }, [id, scan, image]);
   // With a mouse, text can be selected right away; a finger first has to say so (button), its taps and swipes mean other things.
   const [mouse] = useState(() => window.matchMedia("(hover: hover) and (pointer: fine)").matches);
+  const { textMode, cutout } = intel;
+  useHold(image, !!id && !intel.live && !textMode && !cutout.state, () => {
+    navigator.vibrate?.(10);
+    void cutout.start();
+  });
   if (!box) return null;
-  const { textMode } = intel;
   return (
     <div
       className="pointer-events-none absolute"
@@ -151,7 +168,8 @@ export function IntelLayer({ intel, image }: { intel: PhotoIntel; image: RefObje
           d={`M0 0H1V1H0Z${intel.ordered.map(({ box: b }) => `M${b[0]} ${b[1]}L${b[2]} ${b[3]}L${b[4]} ${b[5]}L${b[6]} ${b[7]}Z`).join("")}`}
         />
       </svg>
-      {(textMode || mouse) &&
+      <CutoutLayer cutout={cutout} />
+      {(textMode || (mouse && !cutout.state)) &&
         intel.ordered.map((line, i) => {
           const p = place(line, box.w, box.h);
           const size = p.height * 0.82;
@@ -176,23 +194,24 @@ export function IntelLayer({ intel, image }: { intel: PhotoIntel; image: RefObje
             </div>
           );
         })}
-      {intel.codes.map((c, i) => {
-        const xs = [c.box[0], c.box[2], c.box[4], c.box[6]];
-        const ys = [c.box[1], c.box[3], c.box[5], c.box[7]];
-        const x = Math.min(...xs) * box.w;
-        const y = Math.min(...ys) * box.h;
-        return (
-          <button
-            key={i}
-            data-zoom-skip
-            onClick={(e) => (e.stopPropagation(), intel.setOpen(c.finding))}
-            aria-label={c.finding.label}
-            title={c.finding.label}
-            className="pointer-events-auto absolute rounded-md outline-2 outline-amber-400"
-            style={{ left: x - 4, top: y - 4, width: Math.max(...xs) * box.w - x + 8, height: Math.max(8, Math.max(...ys) * box.h - y + 8) }}
-          />
-        );
-      })}
+      {!cutout.state &&
+        intel.codes.map((c, i) => {
+          const xs = [c.box[0], c.box[2], c.box[4], c.box[6]];
+          const ys = [c.box[1], c.box[3], c.box[5], c.box[7]];
+          const x = Math.min(...xs) * box.w;
+          const y = Math.min(...ys) * box.h;
+          return (
+            <button
+              key={i}
+              data-zoom-skip
+              onClick={(e) => (e.stopPropagation(), intel.setOpen(c.finding))}
+              aria-label={c.finding.label}
+              title={c.finding.label}
+              className="pointer-events-auto absolute rounded-md outline-2 outline-amber-400"
+              style={{ left: x - 4, top: y - 4, width: Math.max(...xs) * box.w - x + 8, height: Math.max(8, Math.max(...ys) * box.h - y + 8) }}
+            />
+          );
+        })}
       {textMode &&
         intel.findings.flatMap((f, fi) =>
           intel.ordered.map((line, li) => {
@@ -256,7 +275,7 @@ export function IntelBar({ intel, visible, aboveTools }: { intel: PhotoIntel; vi
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   const hasText = intel.ordered.length > 0;
-  if (!(hasText || intel.codes.length) || !(visible || intel.textMode)) return null;
+  if (!intel.id || !(visible || intel.busy)) return null;
   // Dates that are over (receipts, letters) stay tappable in the text, but need no button.
   const today = new Date().setHours(0, 0, 0, 0);
   const useful = intel.findings.filter((f) => f.kind !== "date" || f.entry.start.getTime() >= today).slice(0, 4);
@@ -268,7 +287,8 @@ export function IntelBar({ intel, visible, aboveTools }: { intel: PhotoIntel; vi
         aboveTools ? "bottom-[calc(max(0.5rem,env(safe-area-inset-bottom))+3.75rem)]" : "bottom-3",
       )}
     >
-      {(intel.textMode || intel.codes.length > 0) && (
+      {intel.cutout.state && <CutoutButtons intel={intel} />}
+      {!intel.cutout.state && (intel.textMode || intel.codes.length > 0) && (
         <div
           className="pointer-events-auto flex min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:none] md:pointer-events-none md:flex-wrap"
           // Sliding through the buttons must not turn to the next photo.
@@ -280,7 +300,8 @@ export function IntelBar({ intel, visible, aboveTools }: { intel: PhotoIntel; vi
             return (
               <Pill
                 key={`code-${i}`}
-                icon={<Icon className="size-4 shrink-0 text-amber-300" />} // Links open at once: the button shows where they lead. The code in the photo offers more.
+                icon={<Icon className="size-4 shrink-0 text-amber-300" />}
+                // Links open at once: the button shows where they lead. The code in the photo offers more.
                 onClick={() => (c.finding.kind === "url" ? window.open(c.finding.href, "_blank", "noopener,noreferrer") : intel.setOpen(c.finding))}
               >
                 {c.finding.label}
@@ -312,9 +333,68 @@ export function IntelBar({ intel, visible, aboveTools }: { intel: PhotoIntel; vi
             })}
         </div>
       )}
-      {hasText && (
+      {!intel.cutout.state && !intel.textMode && (
+        <Pill label={t("cutout.title")} icon={<Scissors className="size-5" />} onClick={() => void intel.cutout.start()} />
+      )}
+      {hasText && !intel.cutout.state && (
         <Pill active={intel.textMode} label={t("intel.text")} icon={<ScanText className="size-5" />} onClick={() => intel.setTextMode(!intel.textMode)} />
       )}
+    </div>
+  );
+}
+
+/** Progress, then what to do with the lifted subject. */
+function CutoutButtons({ intel }: { intel: PhotoIntel }) {
+  const { t } = useT();
+  const { state, close, file } = intel.cutout;
+  const [busy, setBusy] = useState<"copy" | "save" | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  if (!state) return null;
+  const icon = (Icon: typeof Copy, on: boolean) => (on ? <Spinner className="size-4 shrink-0" /> : <Icon className="size-4 shrink-0" />);
+
+  async function run(what: "copy" | "save") {
+    if (busy) return;
+    setBusy(what);
+    setNote(null);
+    try {
+      if (what === "copy") {
+        // Safari only lets a tap fill the clipboard when the item is created at once; the picture may follow.
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": file() })]);
+        setNote(t("common.copied"));
+      } else handOver(await file(), `${t("cutout.fileName")}.png`, "image/png", "save");
+    } catch (err) {
+      console.warn("[cutout]", err);
+      setNote(t(what === "copy" ? "cutout.copyFailed" : "error.generic"));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-2">
+      {state.step === "done" ? (
+        <>
+          {state.parts.count > 1 && <span className="flex w-full justify-center"><span className="rounded-full bg-black/60 px-3 py-1 text-center text-[13px]">{t("cutout.pick")}</span></span>}
+          <Pill icon={note === t("common.copied") ? <Check className="size-4 shrink-0" /> : icon(Copy, busy === "copy")} onClick={() => void run("copy")}>
+            {note ?? t("common.copy")}
+          </Pill>
+          <Pill icon={icon(Download, busy === "save")} onClick={() => void run("save")}>
+            {t("cutout.save")}
+          </Pill>
+        </>
+      ) : (
+        <span className="flex h-10 min-w-0 items-center gap-2 rounded-full bg-[#2a2d36] px-4 text-[13.5px] font-medium shadow-lg" role="status">
+          {state.step !== "failed" && <Spinner className="size-4 shrink-0" />}
+          <span className="min-w-0 truncate">
+            {state.step === "failed"
+              ? state.message
+              : state.step === "loading"
+                ? t("cutout.loading", { percent: Math.round(state.progress * 100) })
+                : t("cutout.searching")}
+          </span>
+        </span>
+      )}
+      <Pill label={t("common.close")} icon={<X className="size-5" />} onClick={close} />
     </div>
   );
 }
@@ -327,9 +407,9 @@ const mapUrl = (query: string) =>
     : `https://www.openstreetmap.org/search?query=${encodeURIComponent(query)}`;
 
 /** Hands a small file over: share sheet in the installed iPhone app, otherwise a download the system opens. */
-function handOver(content: string, name: string, type: string) {
+function handOver(content: string | Blob, name: string, type: string, purpose: "share" | "save" = "share") {
   const file = new File([content], name, { type });
-  if (needsShareSheet() && navigator.canShare?.({ files: [file] })) return void shareFiles([file], "share");
+  if (needsShareSheet() && navigator.canShare?.({ files: [file] })) return void shareFiles([file], purpose);
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
   a.href = url;

@@ -59,6 +59,8 @@ export function PhotoViewer({
     if (asset?.id) setFocus?.(asset.id);
   }, [asset?.id, setFocus]);
 
+  const leaveIntel = useRef<() => boolean>(null);
+  leaveIntel.current = () => (intel.busy ? (intel.leave(), true) : false);
   const prev = useCallback(() => index > 0 && onIndex(index - 1), [index, onIndex]);
   const next = useCallback(() => index < assets.length - 1 && onIndex(index + 1), [index, assets.length, onIndex]);
 
@@ -66,8 +68,11 @@ export function PhotoViewer({
     const onKey = (e: KeyboardEvent) => {
       // A dialog on top of the photo (editing its details, …) has the keyboard.
       if (isEditorOpen() || document.querySelectorAll("[role=dialog]").length > 1) return;
-      if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowLeft") prev();
+      if (e.key === "Escape") {
+        // First closes what lies over the photo (text, cut-out), then the photo.
+        if (leaveIntel.current?.()) return;
+        onClose();
+      } else if (e.key === "ArrowLeft") prev();
       else if (e.key === "ArrowRight") next();
     };
     // Capture phase: runs before the dialog's own Escape handler has closed it.
@@ -191,7 +196,7 @@ export function PhotoViewer({
           {asset.type === "VIDEO" ? (
             <video key={asset.id} src={videoUrl(asset.id)} poster={thumb(asset.id, "preview")} controls autoPlay playsInline className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />
           ) : (
-            <Photo key={asset.id} id={asset.id} live={asset.live} chrome={chrome} intel={intel} onTap={() => (intel.textMode ? intel.setTextMode(false) : setChrome((c) => !c))} />
+            <Photo key={asset.id} id={asset.id} live={asset.live} chrome={chrome} intel={intel} onTap={() => (intel.busy ? intel.leave() : setChrome((c) => !c))} />
           )}
           {index > 0 && (
             <button
