@@ -2,7 +2,7 @@ import { dateText } from "@/lib/intl";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowDownToLine, ArrowUpToLine, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowUpToLine, Copy, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
 import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -188,6 +188,7 @@ function PhotoBrowser() {
 
 /** Places outside the timeline (pages/photos/Cleanup.tsx). */
 const CLEANUP_LINKS = [
+  { to: "/photos/duplicates", label: "photos.duplicates", icon: Copy },
   { to: "/photos/archive", label: "photos.archive", icon: Archive },
   { to: "/photos/trash", label: "photos.trash", icon: Trash2 },
 ] as const;
