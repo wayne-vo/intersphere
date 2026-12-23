@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, CalendarClock, CheckCircle2, Download, FolderInput, FolderMinus, Heart, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
+import { Archive, CalendarClock, CheckCircle2, Download, FolderInput, FolderMinus, Heart, ImagePlus, Link2, Lock, Plus, Trash2, X } from "lucide-react";
 import { EditDetailsDialog } from "./EditDetails";
 import { AddToFolderDialog } from "./FolderPicker";
 import { api } from "@/lib/api";
 import { download } from "@/lib/download";
 import { errorMessage, useT } from "@/lib/i18n";
-import { original, thumb, useAlbums, useIsMine } from "@/lib/photos";
+import { dropThumbs, original, thumb, useAlbums, useIsMine } from "@/lib/photos";
 import { AlbumFolderField } from "@/components/photos/FolderPicker";
 import { Button, Input, Modal, Notice, Spinner, cn } from "@/components/ui";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
@@ -88,7 +88,7 @@ export function PhotoSelectionProvider({
       {children}
       {active && <SelectionBar albumId={albumId} folderId={folderId} custom={actions} />}
       {/* Room so the bar never covers the last photos. */}
-      {active && <div className="h-36" aria-hidden />}
+      {active && <div className="h-48 sm:h-36" aria-hidden />}
     </SelectionContext.Provider>
   );
 }
@@ -134,7 +134,7 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
   const isMine = useIsMine();
   const mine = ids.filter((id) => isMine(sel.owners.get(id)));
   const own = (label: string) => (mine.length < n ? `${label} (${mine.length})` : label);
-  const [dialog, setDialog] = useState<"album" | "folder" | "details" | "share" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"album" | "folder" | "details" | "share" | "lock" | "delete" | null>(null);
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["photos"] });
     sel.clear();
@@ -153,6 +153,7 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
     { key: "download", label: t("files.download"), icon: <Download />, onClick: () => download(ids.map((id) => ({ url: original(id) }))) },
     { key: "fav", label: own(t("files.favorite")), icon: <Heart />, off: !mine.length, onClick: () => fav.mutate(), busy: fav.isPending },
     { key: "archive", label: own(t("photos.archiveAction")), icon: <Archive />, off: !mine.length, onClick: () => archive.mutate(), busy: archive.isPending },
+    { key: "lock", label: own(t("photos.lockAction")), icon: <Lock />, off: !mine.length, onClick: () => setDialog("lock") },
     { key: "remove", label: t("photos.removeFromAlbum"), icon: <FolderMinus />, onClick: () => remove.mutate(), hidden: !albumId, busy: remove.isPending },
     { key: "unfolder", label: t("photos.removeFromFolder"), icon: <FolderMinus />, onClick: () => unfolder.mutate(), hidden: !folderId, busy: unfolder.isPending },
     { key: "delete", label: own(t("common.delete")), icon: <Trash2 />, off: !mine.length, onClick: () => setDialog("delete"), danger: true },
@@ -199,8 +200,35 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
           onClose={() => setDialog(null)}
         />
       )}
+      {dialog === "lock" && <LockDialog ids={mine} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "delete" && <DeleteDialog ids={mine} onClose={() => setDialog(null)} onDone={done} />}
     </>
+  );
+}
+
+function LockDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
+  const { t } = useT();
+  const lock = useMutation({
+    mutationFn: () => api("/photos/cleanup/locked/add", { body: { ids } }),
+    onSuccess: () => {
+      void dropThumbs(ids);
+      onDone();
+      onClose();
+    },
+  });
+  return (
+    <Modal open onClose={onClose} title={t("photos.locked")}>
+      <p className="mb-5 text-[14.5px] text-muted">{t("photos.lockConfirm", { n: ids.length })}</p>
+      {lock.error && <Notice tone="danger">{errorMessage(t, lock.error)}</Notice>}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+        <Button variant="primary" loading={lock.isPending} onClick={() => lock.mutate()}>
+          {t("photos.lockAction")}
+        </Button>
+      </div>
+    </Modal>
   );
 }
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireUser, type AppEnv } from "../auth.js";
 import { restoreAssets } from "../services/immich.js";
 import * as cleanup from "../services/photoCleanup.js";
+import * as locked from "../services/photoLocked.js";
 import { ctxFor, pageQ, uuid } from "./photos.js";
 
 const idList = z.object({ ids: z.array(uuid).min(1).max(5000) });
@@ -39,6 +40,35 @@ export const cleanupRoutes = new Hono<AppEnv>()
   .put("/archive", async (c) => {
     const body = idList.extend({ archived: z.boolean() }).parse(await c.req.json());
     await cleanup.setVisibility(ctxFor(c), body.ids, body.archived ? "archive" : "timeline");
+    return c.json({ ok: true });
+  })
+
+  // Locked folder: everything but putting photos in needs it to be open on this device.
+  .get("/locked/status", async (c) => c.json(await locked.status(c.get("user").id, c.get("sessionHash"))))
+  .post("/locked/unlock", async (c) => {
+    const body = z.object({ pin: z.string().regex(/^\d{6}$/), password: z.string().min(1).max(500).optional(), create: z.boolean().optional() }).parse(await c.req.json());
+    await locked.unlock(c.get("user").id, c.get("sessionHash"), body);
+    return c.json({ ok: true });
+  })
+  .post("/locked/lock", async (c) => {
+    await locked.lock(c.get("user").id, c.get("sessionHash"));
+    return c.json({ ok: true });
+  })
+  .get("/locked", async (c) => {
+    c.header("cache-control", "no-store");
+    return c.json(await cleanup.monthPage(locked.requireOpen(c.get("user").id, c.get("sessionHash")), locked.LOCKED, pageQ(c)));
+  })
+  .post("/locked/add", async (c) => {
+    await cleanup.setVisibility(ctxFor(c), idList.parse(await c.req.json()).ids, "locked");
+    return c.json({ ok: true });
+  })
+  .post("/locked/remove", async (c) => {
+    await cleanup.setVisibility(locked.requireOpen(c.get("user").id, c.get("sessionHash")), idList.parse(await c.req.json()).ids, "timeline");
+    return c.json({ ok: true });
+  })
+  /** For good, as in Immich: the trash would show them to everyone holding the device. */
+  .post("/locked/delete", async (c) => {
+    await cleanup.deleteForever(locked.requireOpen(c.get("user").id, c.get("sessionHash")), idList.parse(await c.req.json()).ids);
     return c.json({ ok: true });
   })
 
