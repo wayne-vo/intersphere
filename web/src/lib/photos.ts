@@ -220,6 +220,16 @@ export function usePeople() {
   return useQuery({ queryKey: ["photos", "people"], queryFn: () => api<Person[]>("/photos/people"), staleTime: 5 * 60_000 });
 }
 
+/** Everyone including hidden people, for looking after them. `like`: most similar faces first. */
+export function useAllPeople(like?: string, enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ["photos", "people", "all", like ?? null],
+    queryFn: () => api<(Person & { hidden: boolean })[]>(`/photos/people/all${like ? `?like=${like}` : ""}`),
+    staleTime: 60_000,
+  });
+}
+
 type Paged = { items: Asset[]; nextPage: number | null };
 
 export function usePaged(key: readonly unknown[], path: string, enabled = true) {

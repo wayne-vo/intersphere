@@ -9,7 +9,7 @@ import { useUploads } from "@/components/files/Uploads";
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
-import { bucketKey, foldersKey, personThumb, placeholderUrl, thumb, useAlbum, useAlbumPlacement, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
+import { bucketKey, foldersKey, placeholderUrl, thumb, useAlbum, useAlbumPlacement, useAlbums, useBucket, useBuckets, usePaged, type Asset } from "@/lib/photos";
 import { AlbumFolderField, FolderList } from "@/components/photos/FolderPicker";
 import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
@@ -23,6 +23,7 @@ import { useIsDesktop } from "@/components/files/FileCollection";
 import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { FoldersRoot } from "./Folders";
+import { People } from "./People";
 import { SearchMatches, useSearchMatches } from "@/components/photos/SearchMatches";
 
 type Tab = "timeline" | "albums" | "folders" | "people" | "favorites";
@@ -73,6 +74,7 @@ function PhotoBrowser() {
   const tab = (params.get("tab") as Tab | null) ?? "timeline";
   const [searching, setSearching] = useState(!!q);
   const [sheet, setSheet] = useState(false);
+  const [picking, setPicking] = useState(false);
   const { view } = usePhotoGrid();
   const month = useLiveMonth();
   const buckets = useBuckets();
@@ -165,14 +167,14 @@ function PhotoBrowser() {
           ) : tab === "timeline" ? (
             <Timeline footer={dock} />
           ) : (
-            <PhotoFrame key={tab} footer={dock} stickBottom={newestLast && tab === "favorites"}>
+            <PhotoFrame key={tab} footer={picking ? undefined : dock} stickBottom={newestLast && tab === "favorites"}>
               <div className="pt-1">
                 {tab === "albums" ? (
                   <Albums />
                 ) : tab === "folders" ? (
                   <FoldersRoot />
                 ) : tab === "people" ? (
-                  <People />
+                  <People onSelecting={setPicking} />
                 ) : (
                   <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} phone reversed={newestLast} />
                 )}
@@ -654,7 +656,7 @@ export function PagedGrid({
   );
 }
 
-function Empty({ text }: { text: string }) {
+export function Empty({ text }: { text: string }) {
   return (
     <div className="px-4 sm:px-0">
       <Card className="px-6 py-14 text-center text-[14.5px] text-muted">{text}</Card>
@@ -948,80 +950,8 @@ function AlbumMenu({ id, name, round }: { id: string; name: string; round?: bool
   );
 }
 
-// ---- People -----------------------------------------------------------------------------
-
-function People() {
-  const { t } = useT();
-  const people = usePeople();
-  if (people.isLoading) return <Spinner className="mx-4" />;
-  if (people.isError) return <Notice tone="danger">{errorMessage(t, people.error)}</Notice>;
-  const named = people.data?.filter((p) => p.name) ?? [];
-  const unnamed = people.data?.filter((p) => !p.name) ?? [];
-  if (!people.data?.length) return <Empty text={t("photos.noPeople")} />;
-  const list = [...named, ...unnamed];
-  return (
-    <div className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-5 sm:px-0 lg:grid-cols-7 xl:grid-cols-8 2xl:grid-cols-10 min-[1900px]:grid-cols-12">
-      {list.map((p) => (
-        <Link key={p.id} to={`/photos/people/${p.id}`} className="group flex min-w-0 flex-col items-center text-center">
-          <div className="aspect-square w-full max-w-[120px] overflow-hidden rounded-full bg-surface-2 shadow-card ring-2 ring-transparent transition group-hover:ring-[var(--svc-immich)]">
-            <img src={personThumb(p.id)} alt="" loading="lazy" className="size-full object-cover" />
-          </div>
-          <div className="mt-2 w-full truncate text-[13.5px] font-semibold">{p.name || t("photos.unnamed")}</div>
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-export function PersonPage() {
-  const { t } = useT();
-  const id = useParams().id!;
-  const people = usePeople();
-  const name = people.data?.find((p) => p.id === id)?.name;
-  const { isLoading, connected } = useImmichConnected();
-  const desktop = useIsDesktop();
-  const [newestLast] = usePref(NEWEST_LAST_PREF, false);
-  const [sheet, setSheet] = useState(false);
-  const back = useBack("/photos?tab=people");
-  if (isLoading) return <Spinner />;
-  if (!connected) return <ComingSoonPage service="immich" />;
-  return (
-    <PhotoSelectionProvider inspector={desktop}>
-      <div className="-mx-4 sm:mx-0">
-        <PhotoTopBar
-          back={{ label: t("photos.people"), onClick: back }}
-          title={
-            <span className="flex min-w-0 items-center gap-2.5 md:gap-3.5">
-              <img src={personThumb(id)} alt="" className="size-8 shrink-0 rounded-full object-cover md:size-12 md:shadow-card" />
-              <span className="truncate">{name || t("photos.unnamed")}</span>
-            </span>
-          }
-          actions={
-            <>
-              {desktop && <PinButton spec={{ kind: "person", target: id, label: name || t("photos.unnamed") }} className={ROUND_PIN} />}
-              {desktop && <BarPanelButton />}
-              <BarSelectButton />
-              <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
-                <MoreHorizontal />
-              </BarButton>
-            </>
-          }
-        />
-        <WithPhotoPanel>
-          <PhotoFrame stickBottom={newestLast} footer={<PhotoDock current="people" />}>
-            <PagedGrid queryKey={["photos", "person", id]} path={`/photos/people/${id}/assets`} empty={t("photos.empty")} phone reversed={newestLast} />
-          </PhotoFrame>
-        </WithPhotoPanel>
-      </div>
-      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid />
-    </PhotoSelectionProvider>
-  );
-}
-
 /** Back to where the user came from, or to `to` when the page was opened directly. */
 export function useBack(to: string) {
   const navigate = useNavigate();
   return () => (window.history.length > 1 ? navigate(-1) : navigate(to));
 }
-
-
