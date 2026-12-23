@@ -20,6 +20,7 @@ import { dashboardRoutes } from "./routes/dashboard.js";
 import { fileRoutes } from "./routes/files.js";
 import { officeRoutes } from "./routes/office.js";
 import { paperlessRoutes } from "./routes/paperless.js";
+import { photoDetailRoutes } from "./routes/photoDetails.js";
 import { photoRoutes } from "./routes/photos.js";
 import { cleanupRoutes } from "./routes/photoCleanup.js";
 import { folderRoutes } from "./routes/photoFolders.js";
@@ -54,6 +55,7 @@ const api = new Hono<AppEnv>()
   .route("/office", officeRoutes)
   .route("/paperless", paperlessRoutes)
   .route("/photos/folders", folderRoutes)
+  .route("/photos/details", photoDetailRoutes)
   .route("/photos/cleanup", cleanupRoutes)
   .route("/photos", photoRoutes)
   .route("/areas", areaRoutes)
