@@ -122,6 +122,10 @@ export type Finding = { start: number; end: number; label: string } & (
   | { kind: "phone"; href: string }
   | { kind: "address"; query: string }
   | { kind: "date"; entry: CalendarEntry }
+  // From QR codes and barcodes (lib/ai/codes.ts).
+  | { kind: "wifi" | "payment"; rows: { name: "network" | "password" | "recipient" | "iban" | "amount" | "purpose"; value: string }[] }
+  | { kind: "contact"; card: string }
+  | { kind: "text" }
 );
 
 const TLD = "de|com|org|net|eu|at|ch|info|io|app|shop|fr|it|nl|es|pl|dk|be|lu|uk|co\\.uk|me|dev|tv|berlin|hamburg|bayern|koeln";

@@ -1,24 +1,33 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { CalendarPlus, Check, Copy, Globe, Mail, MapPin, Phone, ScanText } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Banknote, CalendarPlus, Check, Contact, Copy, Globe, Mail, MapPin, Phone, QrCode, ScanText, Wifi } from "lucide-react";
 import { Button, Modal, cn } from "@/components/ui";
 import { isIOS, needsShareSheet, shareFiles } from "@/lib/download";
 import { useT } from "@/lib/i18n";
+import { findCodes, readCode, type FoundCode } from "@/lib/ai/codes";
 import { dateText } from "@/lib/intl";
 import type { Asset } from "@/lib/photos";
 import { findThings, headline, joinText, readingOrder, toIcs, usePhotoText, type Finding, type TextLine } from "@/lib/photoText";
 
 /**
  * What the photo viewer knows about the picture itself: its text (to select, copy) and phone numbers, addresses, dates
- * in it. `usePhotoIntel` holds the state, `IntelLayer` lies on the photo and zooms with it, `IntelBar` floats above the
+ * in it, and QR codes and barcodes. `usePhotoIntel` holds the state, `IntelLayer` lies on the photo and zooms with it, `IntelBar` floats above the
  * tool bar, `IntelSheet` shows what can be done with one of the findings.
  */
 
-const copy = (text: string) => navigator.clipboard?.writeText(text).then(
-  () => true,
-  () => false,
-) ?? Promise.resolve(false);
+const copy = (text: string) =>
+  navigator.clipboard?.writeText(text).then(
+    () => true,
+    () => false,
+  ) ?? Promise.resolve(false);
 
 const NONE: TextLine[] = [];
+
+interface Code extends FoundCode {
+  finding: Finding;
+}
+/** Codes of the photos seen, so going back does not read them again. */
+const seenCodes = new Map<string, Code[]>();
+const NO_CODES: Code[] = [];
 
 export function usePhotoIntel(asset: Asset | undefined) {
   const id = asset?.type === "IMAGE" ? asset.id : null;
@@ -41,6 +50,21 @@ export function usePhotoIntel(asset: Asset | undefined) {
 
   const [textFor, setTextFor] = useState<string | null>(null);
   const [open, setOpen] = useState<Finding | null>(null);
+
+  const [codesOf, setCodesOf] = useState<{ id: string; codes: Code[] } | null>(null);
+  /** The photo has loaded: look for codes once it stays on screen. */
+  const settledId = useRef(id);
+  settledId.current = id;
+  const scan = useCallback(async (of: string, img: HTMLImageElement) => {
+    let codes = seenCodes.get(of);
+    if (!codes) {
+      await new Promise((r) => setTimeout(r, 350));
+      if (settledId.current !== of || !img.isConnected) return;
+      codes = (await findCodes(img).catch(() => [])).map((c) => ({ ...c, finding: readCode(c.text) }));
+      seenCodes.set(of, codes);
+    }
+    setCodesOf({ id: of, codes });
+  }, []);
   return {
     id,
     ...page,
@@ -49,6 +73,8 @@ export function usePhotoIntel(asset: Asset | undefined) {
       window.getSelection()?.removeAllRanges();
       setTextFor(on ? id : null);
     },
+    codes: codesOf && codesOf.id === id ? codesOf.codes : NO_CODES,
+    scan,
     open,
     setOpen,
   };
@@ -97,6 +123,10 @@ export function IntelLayer({ intel, image }: { intel: PhotoIntel; image: RefObje
     if (img.offsetParent) seen.observe(img.offsetParent);
     return () => seen.disconnect();
   }, [image]);
+  const { id, scan } = intel;
+  useEffect(() => {
+    if (id && image.current) void scan(id, image.current);
+  }, [id, scan, image]);
   // With a mouse, text can be selected right away; a finger first has to say so (button), its taps and swipes mean other things.
   const [mouse] = useState(() => window.matchMedia("(hover: hover) and (pointer: fine)").matches);
   if (!box) return null;
@@ -111,8 +141,15 @@ export function IntelLayer({ intel, image }: { intel: PhotoIntel; image: RefObje
       onTouchStart={(e) => textMode && e.stopPropagation()}
     >
       {/* Everything but the text is darkened. */}
-      <svg viewBox="0 0 1 1" preserveAspectRatio="none" className={cn("absolute inset-0 size-full fill-black/50 transition-opacity", textMode ? "opacity-100" : "opacity-0")}>
-        <path fillRule="evenodd" d={`M0 0H1V1H0Z${intel.ordered.map(({ box: b }) => `M${b[0]} ${b[1]}L${b[2]} ${b[3]}L${b[4]} ${b[5]}L${b[6]} ${b[7]}Z`).join("")}`} />
+      <svg
+        viewBox="0 0 1 1"
+        preserveAspectRatio="none"
+        className={cn("absolute inset-0 size-full fill-black/50 transition-opacity", textMode ? "opacity-100" : "opacity-0")}
+      >
+        <path
+          fillRule="evenodd"
+          d={`M0 0H1V1H0Z${intel.ordered.map(({ box: b }) => `M${b[0]} ${b[1]}L${b[2]} ${b[3]}L${b[4]} ${b[5]}L${b[6]} ${b[7]}Z`).join("")}`}
+        />
       </svg>
       {(textMode || mouse) &&
         intel.ordered.map((line, i) => {
@@ -127,13 +164,35 @@ export function IntelLayer({ intel, image }: { intel: PhotoIntel; image: RefObje
             >
               <span
                 className="absolute top-0 left-0 origin-top-left whitespace-pre text-transparent selection:bg-sky-400/50 selection:text-transparent"
-                style={{ fontFamily: FONT, fontSize: size, lineHeight: `${p.height}px`, transform: `scaleX(${p.width / Math.max(1, textWidth(line.text, size))})` }}
+                style={{
+                  fontFamily: FONT,
+                  fontSize: size,
+                  lineHeight: `${p.height}px`,
+                  transform: `scaleX(${p.width / Math.max(1, textWidth(line.text, size))})`,
+                }}
               >
                 {line.text}
               </span>
             </div>
           );
         })}
+      {intel.codes.map((c, i) => {
+        const xs = [c.box[0], c.box[2], c.box[4], c.box[6]];
+        const ys = [c.box[1], c.box[3], c.box[5], c.box[7]];
+        const x = Math.min(...xs) * box.w;
+        const y = Math.min(...ys) * box.h;
+        return (
+          <button
+            key={i}
+            data-zoom-skip
+            onClick={(e) => (e.stopPropagation(), intel.setOpen(c.finding))}
+            aria-label={c.finding.label}
+            title={c.finding.label}
+            className="pointer-events-auto absolute rounded-md outline-2 outline-amber-400"
+            style={{ left: x - 4, top: y - 4, width: Math.max(...xs) * box.w - x + 8, height: Math.max(8, Math.max(...ys) * box.h - y + 8) }}
+          />
+        );
+      })}
       {textMode &&
         intel.findings.flatMap((f, fi) =>
           intel.ordered.map((line, li) => {
@@ -160,7 +219,17 @@ export function IntelLayer({ intel, image }: { intel: PhotoIntel; image: RefObje
 
 // ---- Above the tool bar --------------------------------------------------------------------
 
-const ICONS: Record<Finding["kind"], typeof Phone> = { phone: Phone, mail: Mail, url: Globe, address: MapPin, date: CalendarPlus };
+const ICONS: Record<Finding["kind"], typeof Phone> = {
+  phone: Phone,
+  mail: Mail,
+  url: Globe,
+  address: MapPin,
+  date: CalendarPlus,
+  wifi: Wifi,
+  payment: Banknote,
+  contact: Contact,
+  text: QrCode,
+};
 
 function Pill({ onClick, icon, active, children, label }: { onClick: () => void; icon: ReactNode; active?: boolean; children?: ReactNode; label?: string }) {
   return (
@@ -186,7 +255,8 @@ export function IntelBar({ intel, visible, aboveTools }: { intel: PhotoIntel; vi
   const [copied, setCopied] = useState(false);
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  if (!intel.ordered.length || !(visible || intel.textMode)) return null;
+  const hasText = intel.ordered.length > 0;
+  if (!(hasText || intel.codes.length) || !(visible || intel.textMode)) return null;
   // Dates that are over (receipts, letters) stay tappable in the text, but need no button.
   const today = new Date().setHours(0, 0, 0, 0);
   const useful = intel.findings.filter((f) => f.kind !== "date" || f.entry.start.getTime() >= today).slice(0, 4);
@@ -198,36 +268,53 @@ export function IntelBar({ intel, visible, aboveTools }: { intel: PhotoIntel; vi
         aboveTools ? "bottom-[calc(max(0.5rem,env(safe-area-inset-bottom))+3.75rem)]" : "bottom-3",
       )}
     >
-      {intel.textMode && (
+      {(intel.textMode || intel.codes.length > 0) && (
         <div
           className="pointer-events-auto flex min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:none] md:pointer-events-none md:flex-wrap"
           // Sliding through the buttons must not turn to the next photo.
           onTouchStart={(e) => e.stopPropagation()}
           onTouchEnd={(e) => e.stopPropagation()}
         >
-          <Pill
-            icon={copied ? <Check className="size-4 shrink-0" /> : <Copy className="size-4 shrink-0" />}
-            onClick={() =>
-              void copy(intel.text).then((ok) => {
-                setCopied(ok);
-                window.clearTimeout(timer.current);
-                timer.current = window.setTimeout(() => setCopied(false), 2000);
-              })
-            }
-          >
-            {copied ? t("common.copied") : t("intel.copyAll")}
-          </Pill>
-          {useful.map((f, i) => {
-            const Icon = ICONS[f.kind];
+          {intel.codes.map((c, i) => {
+            const Icon = ICONS[c.finding.kind];
             return (
-              <Pill key={i} icon={<Icon className="size-4 shrink-0" />} onClick={() => intel.setOpen(f)}>
-                {f.label}
+              <Pill
+                key={`code-${i}`}
+                icon={<Icon className="size-4 shrink-0 text-amber-300" />} // Links open at once: the button shows where they lead. The code in the photo offers more.
+                onClick={() => (c.finding.kind === "url" ? window.open(c.finding.href, "_blank", "noopener,noreferrer") : intel.setOpen(c.finding))}
+              >
+                {c.finding.label}
               </Pill>
             );
           })}
+          {intel.textMode && (
+            <Pill
+              icon={copied ? <Check className="size-4 shrink-0" /> : <Copy className="size-4 shrink-0" />}
+              onClick={() =>
+                void copy(intel.text).then((ok) => {
+                  setCopied(ok);
+                  window.clearTimeout(timer.current);
+                  timer.current = window.setTimeout(() => setCopied(false), 2000);
+                })
+              }
+            >
+              {copied ? t("common.copied") : t("intel.copyAll")}
+            </Pill>
+          )}
+          {intel.textMode &&
+            useful.map((f, i) => {
+              const Icon = ICONS[f.kind];
+              return (
+                <Pill key={i} icon={<Icon className="size-4 shrink-0" />} onClick={() => intel.setOpen(f)}>
+                  {f.label}
+                </Pill>
+              );
+            })}
         </div>
       )}
-      <Pill active={intel.textMode} label={t("intel.text")} icon={<ScanText className="size-5" />} onClick={() => intel.setTextMode(!intel.textMode)} />
+      {hasText && (
+        <Pill active={intel.textMode} label={t("intel.text")} icon={<ScanText className="size-5" />} onClick={() => intel.setTextMode(!intel.textMode)} />
+      )}
     </div>
   );
 }
@@ -235,10 +322,13 @@ export function IntelBar({ intel, visible, aboveTools }: { intel: PhotoIntel; vi
 // ---- One finding ------------------------------------------------------------------------------
 
 const mapUrl = (query: string) =>
-  isIOS() || /Mac/.test(navigator.platform) ? `https://maps.apple.com/?q=${encodeURIComponent(query)}` : `https://www.openstreetmap.org/search?query=${encodeURIComponent(query)}`;
+  isIOS() || /Mac/.test(navigator.platform)
+    ? `https://maps.apple.com/?q=${encodeURIComponent(query)}`
+    : `https://www.openstreetmap.org/search?query=${encodeURIComponent(query)}`;
 
-function toCalendar(f: Extract<Finding, { kind: "date" }>, note: string, title: string) {
-  const file = new File([toIcs({ ...f.entry, title }, note)], "termin.ics", { type: "text/calendar" });
+/** Hands a small file over: share sheet in the installed iPhone app, otherwise a download the system opens. */
+function handOver(content: string, name: string, type: string) {
+  const file = new File([content], name, { type });
   if (needsShareSheet() && navigator.canShare?.({ files: [file] })) return void shareFiles([file], "share");
   const url = URL.createObjectURL(file);
   const a = document.createElement("a");
@@ -254,6 +344,7 @@ export function IntelSheet({ intel }: { intel: PhotoIntel }) {
   const f = intel.open;
   if (!f) return null;
   const close = () => intel.setOpen(null);
+  const rows = f.kind === "wifi" || f.kind === "payment" ? f.rows : null;
   const title = f.kind === "date" ? f.entry.title || t("intel.event") : "";
   const link = (href: string, label: string, external = false) => (
     <a
@@ -267,10 +358,23 @@ export function IntelSheet({ intel }: { intel: PhotoIntel }) {
   );
   return (
     <Modal open onClose={close} title={t(`intel.kind.${f.kind}`)}>
-      <p className="mb-1 text-[16px] font-medium break-words">{f.kind === "date" ? title : f.label}</p>
+      {!rows && (
+        <p className="mb-1 max-h-[40vh] overflow-y-auto text-[16px] font-medium break-words whitespace-pre-wrap select-text">
+          {f.kind === "date" ? title : f.kind === "url" ? f.href : f.label}
+        </p>
+      )}
+      {rows?.map((r) => (
+        <CopyRow key={r.name} name={t(`intel.row.${r.name}`)} value={r.value} />
+      ))}
       {f.kind === "date" && (
         <p className="text-[14px] text-muted">
-          {dateText(f.entry.start, locale, { weekday: "long", day: "numeric", month: "long", year: "numeric", ...(f.entry.allDay ? {} : { hour: "2-digit", minute: "2-digit" }) })}
+          {dateText(f.entry.start, locale, {
+            weekday: "long",
+            day: "numeric",
+            month: "long",
+            year: "numeric",
+            ...(f.entry.allDay ? {} : { hour: "2-digit", minute: "2-digit" }),
+          })}
         </p>
       )}
       <div className="mt-5 grid gap-2">
@@ -278,11 +382,37 @@ export function IntelSheet({ intel }: { intel: PhotoIntel }) {
         {f.kind === "mail" && link(f.href, t("intel.write"))}
         {f.kind === "url" && link(f.href, t("intel.openLink"), true)}
         {f.kind === "address" && link(mapUrl(f.query), t("intel.openMap"), true)}
-        {f.kind === "date" && <Button variant="primary" size="lg" onClick={() => (toCalendar(f, intel.text, title), close())}>{t("intel.addEvent")}</Button>}
-        <Button size="lg" onClick={() => void copy(f.label).then(close)}>
-          {t("common.copy")}
-        </Button>
+        {f.kind === "date" && (
+          <Button variant="primary" size="lg" onClick={() => (handOver(toIcs({ ...f.entry, title }, intel.text), "termin.ics", "text/calendar"), close())}>
+            {t("intel.addEvent")}
+          </Button>
+        )}
+        {f.kind === "contact" && (
+          <Button variant="primary" size="lg" onClick={() => (handOver(f.card, "kontakt.vcf", "text/vcard"), close())}>
+            {t("intel.addContact")}
+          </Button>
+        )}
+        {!rows && (
+          <Button size="lg" onClick={() => void copy(f.kind === "url" ? f.href : f.label).then(close)}>
+            {t("common.copy")}
+          </Button>
+        )}
       </div>
     </Modal>
+  );
+}
+
+function CopyRow({ name, value }: { name: string; value: string }) {
+  const { t } = useT();
+  const [done, setDone] = useState(false);
+  return (
+    <button onClick={() => void copy(value).then(setDone)} className="flex w-full items-center gap-3 border-b border-line py-2.5 text-left last:border-0">
+      <span className="min-w-0 flex-1">
+        <span className="block text-[12.5px] text-muted">{name}</span>
+        <span className="block text-[16px] font-medium break-words">{value}</span>
+      </span>
+      {done ? <Check className="size-5 shrink-0 text-success" /> : <Copy className="size-5 shrink-0 text-muted" />}
+      <span className="sr-only">{t(done ? "common.copied" : "common.copy")}</span>
+    </button>
   );
 }
