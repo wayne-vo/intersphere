@@ -2,11 +2,11 @@ import { dateText } from "@/lib/intl";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarHeart, Check, CheckCircle2, Heart, Layers, RotateCcw, Shuffle, Trash2, Undo2, X } from "lucide-react";
+import { CalendarHeart, Check, CheckCircle2, Focus, Heart, Layers, RotateCcw, Smartphone, Shuffle, Trash2, Undo2, X } from "lucide-react";
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
-import { errorMessage, useT } from "@/lib/i18n";
-import { formatDuration, placeholderUrl, thumb, useAssetInfo, useBucket, useBuckets, useMemories, videoUrl, type Asset } from "@/lib/photos";
+import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
+import { formatDuration, placeholderUrl, thumb, useAssetInfo, useOwnBucket, useOwnBuckets, useMemories, videoUrl, type Asset } from "@/lib/photos";
 import { RANDOM_SIZE, clearRefused, decide, loadPile, monthName, openIn, saveDecisions, useSortState, type Decision } from "@/lib/photoSort";
 import { Button, Card, Notice, Spinner, cn } from "@/components/ui";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
@@ -87,7 +87,7 @@ function Overview() {
   const { t, locale } = useT();
   const navigate = useNavigate();
   const close = useClose();
-  const buckets = useBuckets();
+  const buckets = useOwnBuckets();
   const progress = useProgress();
   const memories = useMemories();
   const months = useMemo(() => (buckets.data ?? []).map((b) => ({ ...b, open: openIn(b, progress.data ?? {}) })), [buckets.data, progress.data]);
@@ -124,9 +124,11 @@ function Overview() {
                   {t("sort.allDone")}
                 </Card>
               )}
-              <div className={cn("grid gap-3", remembered > 0 && "sm:grid-cols-2")}>
+              <div className="grid gap-3 sm:grid-cols-2">
                 {open > 0 && <PileButton icon={<Shuffle />} title={t("sort.random")} hint={t("sort.randomHint", { n: Math.min(RANDOM_SIZE, open) })} onClick={() => go("pile=random")} />}
                 {remembered > 0 && <PileButton icon={<CalendarHeart />} title={t("sort.memories")} hint={t("sort.memoriesHint", { n: remembered })} onClick={() => go("pile=memories")} />}
+                <PileButton icon={<Smartphone />} title={t("sort.screenshots")} hint={t("sort.screenshotsHint")} onClick={() => go("pile=screenshots")} />
+                <PileButton icon={<Focus />} title={t("sort.blurry")} hint={t("sort.blurryHint")} onClick={() => go("pile=blurry")} />
               </div>
               {years.map(([year, list]) => (
                 <section key={year} className="pt-4">
@@ -162,7 +164,7 @@ function Overview() {
 /** The newest month with open photos, its first pictures as a fanned pile. */
 function Hero({ bucket, open, onStart }: { bucket: string; open: number; onStart: () => void }) {
   const { t, locale } = useT();
-  const photos = useBucket(bucket, true).data?.filter((a) => a.type === "IMAGE").slice(0, 3) ?? [];
+  const photos = useOwnBucket(bucket).data?.filter((a) => a.type === "IMAGE").slice(0, 3) ?? [];
   const fan = ["rotate-[-3deg]", "translate-x-5 rotate-[7deg]", "-translate-x-5 rotate-[-12deg]"];
   return (
     <button onClick={onStart} className="group flex w-full items-center gap-4 overflow-hidden rounded-[28px] border border-line bg-surface p-5 text-left shadow-card sm:p-7">
@@ -205,14 +207,17 @@ function PileButton({ icon, title, hint, onClick }: { icon: ReactNode; title: st
 
 // ---- Pile --------------------------------------------------------------------------------------
 
+const PILE_TITLES: Record<string, MessageKey> = { random: "sort.random", memories: "sort.memories", screenshots: "sort.screenshots", blurry: "sort.blurry" };
+
 function PileView({ params }: { params: URLSearchParams }) {
   const { t, locale } = useT();
   const navigate = useNavigate();
   const close = useClose();
+  const [checked, setChecked] = useState<{ n: number; total: number } | null>(null);
   // Loaded once and then left alone: the pile must not change under the finger.
-  const pile = useQuery({ queryKey: ["sort-pile", params.toString()], queryFn: () => loadPile(params), staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false });
+  const pile = useQuery({ queryKey: ["sort-pile", params.toString()], queryFn: () => loadPile(params, (n, total) => setChecked({ n, total })), staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false });
   const month = params.get("month");
-  const title = month ? monthName(month, locale) : (pile.data?.name ?? (params.get("pile") === "random" ? t("sort.random") : params.get("pile") === "memories" ? t("sort.memories") : t("sort.title")));
+  const title = month ? monthName(month, locale) : (pile.data?.name ?? t(PILE_TITLES[params.get("pile") ?? ""] ?? "sort.title"));
 
   if (pile.data?.assets.length) return <Sorter assets={pile.data.assets} title={title} params={params} onClose={close} />;
   return (
@@ -225,7 +230,10 @@ function PileView({ params }: { params: URLSearchParams }) {
             <Button onClick={() => void pile.refetch()}>{t("common.retry")}</Button>
           </>
         ) : !pile.data ? (
-          <Spinner />
+          <>
+            <Spinner />
+            {checked && <p className="text-[14px] text-muted tabular-nums">{t("sort.measuring", { n: formatNumber(checked.n, locale), total: formatNumber(checked.total, locale) })}</p>}
+          </>
         ) : pile.data.kept > 0 ? (
           <>
             <CheckCircle2 className="size-14 text-success" strokeWidth={1.6} />
@@ -698,7 +706,7 @@ function Summary({
   const [listed] = useState(() => assets.filter((a) => decisions.get(a.id) === "trash"));
   const gone = assets.filter((a) => decisions.get(a.id) === "trash" && !refused.has(a.id)).length;
   const month = params.get("month");
-  const buckets = useBuckets();
+  const buckets = useOwnBuckets();
   const progress = useProgress();
   const next = useMemo(() => {
     if (!month || !buckets.data || !progress.data) return undefined;
@@ -752,8 +760,8 @@ function Summary({
             {t("sort.next", { month: monthName(next.bucket, locale) })}
           </Button>
         ) : (
-          params.get("pile") === "random" && (
-            <Button variant="primary" size="lg" icon={<Shuffle className="size-4" />} onClick={() => navigate(`/photos/sort?pile=random&n=${Date.now()}`, { replace: true })}>
+          (params.get("pile") === "random" || params.get("pile") === "blurry") && (
+            <Button variant="primary" size="lg" icon={<Layers className="size-4" />} onClick={() => navigate(`/photos/sort?pile=${params.get("pile")}&n=${Date.now()}`, { replace: true })}>
               {t("sort.nextRandom")}
             </Button>
           )

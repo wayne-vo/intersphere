@@ -107,6 +107,8 @@ export function IntelLayer({ intel, image }: { intel: PhotoIntel; image: RefObje
       style={{ left: box.left, top: box.top, width: box.w, height: box.h }}
       // Clicks on text and findings are not meant for the photo (which shows/hides the bars).
       onClick={(e) => (textMode || hasTextSelection()) && e.stopPropagation()}
+      // Holding text selects it, it does not play the Live Photo; sliding over it does not turn the page.
+      onTouchStart={(e) => textMode && e.stopPropagation()}
     >
       {/* Everything but the text is darkened. */}
       <svg viewBox="0 0 1 1" preserveAspectRatio="none" className={cn("absolute inset-0 size-full fill-black/50 transition-opacity", textMode ? "opacity-100" : "opacity-0")}>
@@ -178,7 +180,8 @@ function Pill({ onClick, icon, active, children, label }: { onClick: () => void;
   );
 }
 
-export function IntelBar({ intel, visible }: { intel: PhotoIntel; visible: boolean }) {
+/** `aboveTools`: on phones the tool bar lies over the photo area, the buttons go above it. */
+export function IntelBar({ intel, visible, aboveTools }: { intel: PhotoIntel; visible: boolean; aboveTools: boolean }) {
   const { t } = useT();
   const [copied, setCopied] = useState(false);
   const timer = useRef(0);
@@ -188,7 +191,13 @@ export function IntelBar({ intel, visible }: { intel: PhotoIntel; visible: boole
   const today = new Date().setHours(0, 0, 0, 0);
   const useful = intel.findings.filter((f) => f.kind !== "date" || f.entry.start.getTime() >= today).slice(0, 4);
   return (
-    <div className="pointer-events-none absolute inset-x-3 bottom-[calc(max(0.5rem,env(safe-area-inset-bottom))+3.75rem)] z-10 flex items-end justify-end gap-2 md:bottom-[max(1rem,env(safe-area-inset-bottom))]">
+    <div
+      onClick={(e) => e.stopPropagation()}
+      className={cn(
+        "pointer-events-none absolute inset-x-3 z-10 flex items-end justify-end gap-2 md:bottom-[max(1rem,env(safe-area-inset-bottom))]",
+        aboveTools ? "bottom-[calc(max(0.5rem,env(safe-area-inset-bottom))+3.75rem)]" : "bottom-3",
+      )}
+    >
       {intel.textMode && (
         <div
           className="pointer-events-auto flex min-w-0 flex-1 gap-2 overflow-x-auto [scrollbar-width:none] md:pointer-events-none md:flex-wrap"

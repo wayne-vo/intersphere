@@ -12,6 +12,7 @@ import { Notice, Spinner } from "@/components/ui";
 import { FileCollection } from "@/components/files/FileCollection";
 import { useFileController } from "@/components/files/useFileController";
 import { PhotoGrid } from "@/components/photos/PhotoGrid";
+import { TextMatches } from "@/components/photos/TextMatches";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
 
 export function SearchPage() {
@@ -176,6 +177,9 @@ function PhotoResults({ q }: { q: string }) {
       ) : (
         <p className="px-1 text-[14px] text-subtle">{t("photos.noResults")}</p>
       )}
+      <div className="-mx-4 pt-5 sm:mx-0">
+        <TextMatches q={q} />
+      </div>
       {viewer !== null && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
     </Block>
   );

@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, ChevronLeft, ChevronRight, Download, ExternalLink, Heart, Info, MapPin, SlidersHorizontal, Users, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, CirclePlay, Download, ExternalLink, Heart, Info, MapPin, SlidersHorizontal, Users, X } from "lucide-react";
 import { api, useMe } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
-import { original, thumb, useAssetInfo, videoUrl, type Asset, type AssetInfo } from "@/lib/photos";
+import { original, thumb, useAssetInfo, useIsMine, usePhotoUsers, videoUrl, type Asset, type AssetInfo } from "@/lib/photos";
 import { ImageEditor } from "@/components/editor";
 import { isEditorOpen, photoSources, savePhoto } from "@/lib/editSave";
+import { LivePhoto } from "./LivePhoto";
 import { usePhotoSelection } from "./Selection";
 import { IntelBar, IntelLayer, IntelSheet, hasTextSelection, usePhotoIntel, type PhotoIntel } from "./PhotoIntel";
-import { EditDetailsButton, EditDetailsDialog } from "./EditDetails";
+import { DetailsActions, EditDetailsDialog } from "./EditDetails";
 import { dateText } from "@/lib/intl";
+import { Slideshow, enterFullscreen } from "./Slideshow";
+import { StackStrip } from "./StackStrip";
 import { Spinner, cn } from "@/components/ui";
 import { Zoomable, zoomBlocksSwipe } from "@/components/Zoomable";
 
@@ -33,7 +36,11 @@ export function PhotoViewer({
   const { t, locale } = useT();
   const { services } = useMe();
   const qc = useQueryClient();
-  const asset = assets[index];
+  const top = assets[index];
+  // A photo picked from the stack below; it belongs to the photo it was opened from.
+  const [picked, setPicked] = useState<{ of: string; asset: Asset } | null>(null);
+  const asset = picked && picked.of === top?.id ? picked.asset : top;
+  const [slideshow, setSlideshow] = useState(false);
   const [chrome, setChrome] = useState(true);
   const [showInfo, setShowInfo] = useState(false);
   const [fav, setFav] = useState<Record<string, boolean>>({});
@@ -41,6 +48,8 @@ export function PhotoViewer({
   const [openingEditor, setOpeningEditor] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [details, setDetails] = useState<string | null>(null);
+  const isMine = useIsMine();
+  const people = usePhotoUsers().data;
   const intel = usePhotoIntel(asset);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const info = useAssetInfo(showInfo ? asset?.id : null);
@@ -77,6 +86,8 @@ export function PhotoViewer({
   }, [assets, index]);
 
   if (!asset) return null;
+  const mine = isMine(asset.owner);
+  const ownerName = mine ? null : people?.users.find((u) => u.id === asset.owner)?.name;
   const isFav = fav[asset.id] ?? asset.favorite;
 
   async function toggleFav() {
@@ -97,14 +108,19 @@ export function PhotoViewer({
   const tools = (
     <>
       {ownTools?.(asset)}
-      {!ownTools && asset.type === "IMAGE" && (
+      {!ownTools && asset.type === "IMAGE" && mine && (
         <button onClick={() => void openEditor()} disabled={openingEditor} className={btn} aria-label={t("editor.edit")} title={t("editor.edit")}>
           {openingEditor ? <Spinner className="size-5" /> : <SlidersHorizontal className="size-5" />}
         </button>
       )}
-      {!ownTools && (
+      {!ownTools && mine && (
         <button onClick={toggleFav} className={btn} aria-label={t("files.favorite")}>
           <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
+        </button>
+      )}
+      {assets.length > 1 && (
+        <button onClick={() => (enterFullscreen(), setSlideshow(true))} className={btn} aria-label={t("slideshow.title")} title={t("slideshow.title")}>
+          <CirclePlay className="size-5" />
         </button>
       )}
       <button onClick={() => download({ url: original(asset.id) })} className={btn} aria-label={t("files.download")}>
@@ -158,7 +174,10 @@ export function PhotoViewer({
           </button>
           <div className="min-w-0 flex-1">
             <div className="truncate text-[15px] font-semibold">{dateText(date, locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}</div>
-            <div className="truncate text-[12px] text-white/60">{dateText(date, locale, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })}</div>
+            <div className="truncate text-[12px] text-white/60">
+              {dateText(date, locale, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })}
+              {ownerName && ` · ${t("photos.from", { name: ownerName })}`}
+            </div>
           </div>
           {assets.length > 1 && (
             <div className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-white/85">
@@ -172,7 +191,7 @@ export function PhotoViewer({
           {asset.type === "VIDEO" ? (
             <video key={asset.id} src={videoUrl(asset.id)} poster={thumb(asset.id, "preview")} controls autoPlay playsInline className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />
           ) : (
-            <Photo key={asset.id} id={asset.id} intel={intel} onTap={() => (intel.textMode ? intel.setTextMode(false) : setChrome((c) => !c))} />
+            <Photo key={asset.id} id={asset.id} live={asset.live} chrome={chrome} intel={intel} onTap={() => (intel.textMode ? intel.setTextMode(false) : setChrome((c) => !c))} />
           )}
           {index > 0 && (
             <button
@@ -192,9 +211,10 @@ export function PhotoViewer({
               <ChevronRight className="size-6" />
             </button>
           )}
+          <IntelBar intel={intel} visible={chrome} aboveTools={!top.stack} />
         </div>
 
-        <IntelBar intel={intel} visible={chrome} />
+        {top.stack && <StackStrip id={top.stack.id} current={asset.id} hidden={!chrome} onPick={(a) => setPicked({ of: top.id, asset: a })} />}
 
         {/* Bottom tool bar (phones). Floats over photos, takes its own row under videos so it never covers their controls. */}
         <div
@@ -233,7 +253,7 @@ export function PhotoViewer({
               )}
               {info.data.place && <InfoRow icon={<MapPin className="size-4" />} title={info.data.place} />}
               {info.data.people.length > 0 && <InfoRow icon={<Users className="size-4" />} title={info.data.people.map((p) => p.name).join(", ")} />}
-              <EditDetailsButton dark onClick={() => setDetails(asset.id)} />
+              <DetailsActions dark id={asset.id} onEdit={mine ? () => setDetails(asset.id) : undefined} />
               {services.immich.url && (
                 <a href={`${services.immich.url}/photos/${asset.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--svc-immich)]">
                   <ExternalLink className="size-4" /> {t("soon.openIn", { service: "Immich" })}
@@ -242,6 +262,16 @@ export function PhotoViewer({
             </div>
           ) : null}
         </aside>
+      )}
+      {slideshow && (
+        <Slideshow
+          assets={assets}
+          start={index}
+          onClose={(i) => {
+            setSlideshow(false);
+            onIndex(i);
+          }}
+        />
       )}
       {notice && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[calc(max(0.5rem,env(safe-area-inset-bottom))+4rem)] z-30 md:bottom-[max(1.5rem,env(safe-area-inset-bottom))] flex justify-center">
@@ -286,17 +316,17 @@ export function PhotoViewer({
   );
 }
 
-function Photo({ id, intel, onTap }: { id: string; intel: PhotoIntel; onTap: () => void }) {
-  const image = useRef<HTMLImageElement>(null);
+function Photo({ id, live, chrome, intel, onTap }: { id: string; live?: string; chrome: boolean; intel: PhotoIntel; onTap: () => void }) {
+  const picture = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [sharp, setSharp] = useState(false);
   const [sharpOk, setSharpOk] = useState(false);
-  return (
+  const zoomable = (video?: React.ReactNode) => (
     <Zoomable onTap={onTap} onZoomChange={(s) => s > 1.6 && setSharp(true)}>
       {/* Small thumbnail first (usually cached from the grid), sharp preview on top. */}
       <img src={thumb(id)} alt="" className={cn("absolute max-h-full max-w-full object-contain blur-sm", loaded && "hidden")} draggable={false} />
       <img
-        ref={image}
+        ref={picture}
         src={thumb(id, "preview")}
         alt=""
         onLoad={() => setLoaded(true)}
@@ -313,8 +343,15 @@ function Photo({ id, intel, onTap }: { id: string; intel: PhotoIntel; onTap: () 
           draggable={false}
         />
       )}
-      {loaded && <IntelLayer intel={intel} image={image} />}
+      {loaded && <IntelLayer intel={intel} image={picture} />}
+      {video}
     </Zoomable>
+  );
+  if (!live) return zoomable();
+  return (
+    <LivePhoto video={live} picture={picture} chrome={chrome}>
+      {zoomable}
+    </LivePhoto>
   );
 }
 
