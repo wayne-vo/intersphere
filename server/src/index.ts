@@ -30,6 +30,7 @@ import { areaRoutes } from "./routes/areas.js";
 import { avatarRoutes } from "./routes/avatars.js";
 import { driveRoutes } from "./routes/drives.js";
 import { modelRoutes } from "./routes/models.js";
+import { translateRoutes } from "./routes/translate.js";
 
 const app = new Hono<AppEnv>();
 
@@ -66,7 +67,8 @@ const api = new Hono<AppEnv>()
   .route("/areas", areaRoutes)
   .route("/avatars", avatarRoutes)
   .route("/drives", driveRoutes)
-  .route("/models", modelRoutes);
+  .route("/models", modelRoutes)
+  .route("/translate", translateRoutes);
 
 api.notFound((c) => c.json({ error: "not_found" }, 404));
 

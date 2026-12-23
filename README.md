@@ -56,6 +56,9 @@ Intersphere does not store your data. It talks to the services you already run, 
 - **Folders** from Immich tags (“Holidays/Sölden”), shown like a directory: sub-folders, then the **albums** that lie in it, then the photos without an album. An album lies in the folder whose tag its photos carry, so every app on the same Immich sees the same structure. Create albums right inside a folder, move albums and photos between folders (a photo lies in one folder).
 - Albums, people, favourites, smart search, multi-select (add to album, move to folder, share link, download, favourite, delete), uploads from the iPhone/iPad photo library or by drag & drop, an info panel with EXIF and map.
 - **Image editor** for photos and pictures in your files: adjust, filters, crop/straighten, mark-up; saves as a new photo or replaces the original.
+- **Text in photos**: select and copy it, tap phone numbers, addresses and dates, and **translate** it from 22 languages into German or English on your own server (text recognition by Immich 2.2 or newer).
+- **QR codes and barcodes**: open the link, join the Wi-Fi or save the contact straight from the photo.
+- **Cut out** people, animals and things without their background, then copy or save them.
 - **Sort out**: swipe through a pile of photos (month, random, on this day, screenshots, blurry photos, album or folder) – left for the Immich trash, right to keep, with undo and progress per month.
 - **Tidy up**: Immich's trash, archive, duplicates side by side, and the **locked folder** behind your Immich PIN.
 - **Document photos**: finds photos of receipts and letters in Immich and sends them to Paperless.
@@ -98,6 +101,8 @@ Put a reverse proxy with HTTPS in front of port `3000` (Nginx Proxy Manager, Cad
 
 Data lives in the `/data` volume (`intersphere.db`). Back it up together with your `.env`.
 
+AI features never send pictures or text to a foreign service. Their models are downloaded once, on first use, into `/data/models` (you can leave that folder out of backups). Pictures are worked on in the browser; translation runs on the server, needs about 500 MB of memory while in use and gives it back after a minute.
+
 If you bind-mount a host folder instead of the named volume, give it to UID 1000: `chown -R 1000:1000 ./data`.
 
 ## Connecting the services
@@ -134,6 +139,8 @@ Sort out photos by swiping, photo search that finds folders and albums, context 
 ## License
 
 [MIT](LICENSE). Intersphere is an independent project and is not affiliated with Nextcloud GmbH, Paperless-ngx or Immich.
+
+Models and engines keep their own licences: cut-outs use IS-Net (MIT), translation uses [Bergamot](https://browser.mt) and Mozilla's translation models (MPL-2.0), codes are read by ZXing-C++ (Apache-2.0). Addresses and licences of the models are listed in `server/src/services/models.ts` and `translationModels.ts`.
 
 ## Two-factor sign-in
 

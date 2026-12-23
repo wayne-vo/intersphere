@@ -106,6 +106,35 @@ export function joinText(blocks: TextBlock[]) {
   return { text, at };
 }
 
+/** Running text for translation: rows that were only broken to fit are joined again; "" stands between blocks. */
+export function toParagraphs(blocks: TextBlock[]): string[] {
+  const out: string[] = [];
+  const right = (row: TextLine[]) => Math.max(...row.map((l) => Math.max(l.box[2], l.box[4])));
+  const left = (row: TextLine[]) => Math.min(...row.map((l) => Math.min(l.box[0], l.box[6])));
+  blocks.forEach((rows, bi) => {
+    if (bi) out.push("");
+    const x0 = Math.min(...rows.map(left));
+    const x1 = Math.max(...rows.map(right));
+    rows.forEach((row, i) => {
+      const text = row.map((l) => l.text).join(" ");
+      const before = rows[i - 1];
+      const last = before ? out[out.length - 1] : "";
+      // The row before is full, does not end a sentence, and this one does not look like an item of a list.
+      const goesOn =
+        before &&
+        before.length === 1 &&
+        row.length === 1 &&
+        right(before) - x0 > (x1 - x0) * 0.75 &&
+        !/[.!?:;。！？]$/.test(last) &&
+        !/^([-–•*·]|\d+[.)]\s)/.test(text);
+      if (!goesOn) out.push(text);
+      else if (/\p{L}-$/u.test(last) && /^\p{Ll}/u.test(text)) out[out.length - 1] = last.slice(0, -1) + text;
+      else out[out.length - 1] = last + (/[\u3040-\u30ff\u4e00-\u9fff]$/.test(last) ? "" : " ") + text;
+    });
+  });
+  return out;
+}
+
 // ---- Phone numbers, addresses, dates … ----------------------------------------------------
 
 export interface CalendarEntry {

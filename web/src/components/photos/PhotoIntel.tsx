@@ -1,13 +1,31 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Banknote, CalendarPlus, Check, Contact, Copy, Globe, Mail, MapPin, Phone, QrCode, ScanText, Download, Scissors, Wifi, X } from "lucide-react";
+import {
+  Banknote,
+  CalendarPlus,
+  Check,
+  Contact,
+  Copy,
+  Globe,
+  Languages,
+  Mail,
+  MapPin,
+  Phone,
+  QrCode,
+  ScanText,
+  Download,
+  Scissors,
+  Wifi,
+  X,
+} from "lucide-react";
 import { Button, Modal, Spinner, cn } from "@/components/ui";
 import { isIOS, needsShareSheet, shareFiles } from "@/lib/download";
 import { useT } from "@/lib/i18n";
 import { findCodes, readCode, type FoundCode } from "@/lib/ai/codes";
 import { dateText } from "@/lib/intl";
 import type { Asset } from "@/lib/photos";
+import { TranslateSheet } from "./TranslateSheet";
 import { CutoutLayer, useCutout, useHold } from "./Cutout";
-import { findThings, headline, joinText, readingOrder, toIcs, usePhotoText, type Finding, type TextLine } from "@/lib/photoText";
+import { findThings, headline, joinText, toParagraphs, readingOrder, toIcs, usePhotoText, type Finding, type TextLine } from "@/lib/photoText";
 
 /**
  * What the photo viewer knows about the picture itself: its text (to select, copy) and phone numbers, addresses, dates
@@ -46,7 +64,13 @@ export function usePhotoIntel(asset: Asset | undefined) {
     const blocks = readingOrder(lines, ratio);
     const { text, at } = joinText(blocks);
     const taken = created ? new Date(created) : new Date();
-    return { text, at, ordered: blocks.flat(2), findings: findThings(text, Number.isNaN(taken.getTime()) ? new Date() : taken, headline(lines)) };
+    return {
+      text,
+      at,
+      ordered: blocks.flat(2),
+      paragraphs: toParagraphs(blocks),
+      findings: findThings(text, Number.isNaN(taken.getTime()) ? new Date() : taken, headline(lines)),
+    };
   }, [lines, ratio, created]);
 
   const [textFor, setTextFor] = useState<string | null>(null);
@@ -66,6 +90,7 @@ export function usePhotoIntel(asset: Asset | undefined) {
     }
     setCodesOf({ id: of, codes });
   }, []);
+  const [translating, setTranslating] = useState(false);
   const cutout = useCutout(id);
   return {
     id,
@@ -90,6 +115,8 @@ export function usePhotoIntel(asset: Asset | undefined) {
     scan,
     open,
     setOpen,
+    translating,
+    setTranslating,
   };
 }
 export type PhotoIntel = ReturnType<typeof usePhotoIntel>;
@@ -322,6 +349,11 @@ export function IntelBar({ intel, visible, aboveTools }: { intel: PhotoIntel; vi
               {copied ? t("common.copied") : t("intel.copyAll")}
             </Pill>
           )}
+          {intel.textMode && (
+            <Pill icon={<Languages className="size-4 shrink-0" />} onClick={() => intel.setTranslating(true)}>
+              {t("translate.action")}
+            </Pill>
+          )}
           {intel.textMode &&
             useful.map((f, i) => {
               const Icon = ICONS[f.kind];
@@ -374,7 +406,11 @@ function CutoutButtons({ intel }: { intel: PhotoIntel }) {
     <div className="flex min-w-0 flex-1 flex-wrap items-center justify-center gap-2">
       {state.step === "done" ? (
         <>
-          {state.parts.count > 1 && <span className="flex w-full justify-center"><span className="rounded-full bg-black/60 px-3 py-1 text-center text-[13px]">{t("cutout.pick")}</span></span>}
+          {state.parts.count > 1 && (
+            <span className="flex w-full justify-center">
+              <span className="rounded-full bg-black/60 px-3 py-1 text-center text-[13px]">{t("cutout.pick")}</span>
+            </span>
+          )}
           <Pill icon={note === t("common.copied") ? <Check className="size-4 shrink-0" /> : icon(Copy, busy === "copy")} onClick={() => void run("copy")}>
             {note ?? t("common.copy")}
           </Pill>
@@ -422,6 +458,7 @@ function handOver(content: string | Blob, name: string, type: string, purpose: "
 export function IntelSheet({ intel }: { intel: PhotoIntel }) {
   const { t, locale } = useT();
   const f = intel.open;
+  if (intel.translating) return <TranslateSheet paragraphs={intel.paragraphs} onClose={() => intel.setTranslating(false)} />;
   if (!f) return null;
   const close = () => intel.setOpen(null);
   const rows = f.kind === "wifi" || f.kind === "payment" ? f.rows : null;
