@@ -92,9 +92,12 @@ async function fetchModel(name: string, m: ModelFile, onBytes: (n: number) => vo
 }
 
 /** The stored model, or the download that is on its way (started when needed). */
-export function getModel(name: string): { file: string } | { progress: number; promise: Promise<string> } | null {
-  const m = Object.hasOwn(MODELS, name) ? MODELS[name] : undefined;
-  if (!m) return null;
+export function getModel(name: string): ReturnType<typeof storedModel> | null {
+  return Object.hasOwn(MODELS, name) ? storedModel(name, MODELS[name]) : null;
+}
+
+/** The same for models only the server itself uses (translation). `name` must be fit for a file name. */
+export function storedModel(name: string, m: ModelFile): { file: string } | { progress: number; promise: Promise<string> } {
   const file = fileOf(name, m);
   if (fs.existsSync(file)) return { file };
   let job = running.get(name);
