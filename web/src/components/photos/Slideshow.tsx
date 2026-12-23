@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Pause, Play, Shuffle, X } from "lucide-react
 import { dateText } from "@/lib/intl";
 import { useT } from "@/lib/i18n";
 import { thumb, videoUrl, type Asset } from "@/lib/photos";
+import { useWakeLock } from "@/lib/wakeLock";
 import { cn } from "@/components/ui";
 
 const SPEEDS = [3, 5, 10];
@@ -105,24 +106,7 @@ export function Slideshow({ assets, start, onClose }: { assets: Asset[]; start: 
     };
   }, [close, step]);
 
-  useEffect(() => {
-    let lock: WakeLockSentinel | null = null;
-    let gone = false;
-    const ask = async () => {
-      if (document.visibilityState !== "visible") return;
-      const l = await navigator.wakeLock?.request("screen").catch(() => null);
-      if (gone) void l?.release();
-      else lock = l ?? null;
-    };
-    void ask();
-    // The browser drops the lock when the app goes to the background.
-    document.addEventListener("visibilitychange", ask);
-    return () => {
-      gone = true;
-      document.removeEventListener("visibilitychange", ask);
-      void lock?.release();
-    };
-  }, []);
+  useWakeLock();
 
   const change = (patch: Partial<typeof settings>) => {
     const next = { ...settings, ...patch };

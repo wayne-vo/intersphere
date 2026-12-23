@@ -1,8 +1,9 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BookImage, Play } from "lucide-react";
+import { BookImage, Images, Play } from "lucide-react";
 import { ApiError, api } from "@/lib/api";
+import { unlockSound } from "@/lib/film/sound";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
 import { listText, tripDates, tripTitle, tripTowns, useReviewPhotos, useReviews, type ReviewKind } from "@/lib/photoReviews";
@@ -19,6 +20,8 @@ import { Slideshow, enterFullscreen } from "@/components/photos/Slideshow";
 import { Button, Input, Modal, Notice, Spinner } from "@/components/ui";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { Empty, useBack, useImmichConnected } from "./PhotosPage";
+
+const FilmPlayer = lazy(() => import("@/components/film/FilmPlayer").then((m) => ({ default: m.FilmPlayer })));
 
 const cards = "grid grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 xl:grid-cols-5 min-[1900px]:grid-cols-7";
 
@@ -102,11 +105,16 @@ function Review({ kind, id }: { kind: ReviewKind; id: string }) {
   const [viewer, setViewer] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
   const [saving, setSaving] = useState(false);
+  // In the address, so that the play button on a card leads straight into the film.
+  const [params, setParams] = useSearchParams();
+  const film = params.has("film");
+  const showFilm = (on: boolean) => setParams(on ? { film: "1" } : {}, { replace: true });
   // A review is a story: oldest photo first, whatever order the timeline has.
-  const { best, all } = useMemo(() => {
+  const { best, all, pool } = useMemo(() => {
     const all = [...(res.data?.assets ?? [])].reverse();
     const ids = new Set(res.data?.highlights);
-    return { best: all.filter((a) => ids.has(a.id)), all };
+    const inFilm = new Set(res.data?.film);
+    return { best: all.filter((a) => ids.has(a.id)), all, pool: all.filter((a) => inFilm.has(a.id)) };
   }, [res.data]);
   if (isLoading) return <Spinner />;
   if (!connected) return <ComingSoonPage service="immich" />;
@@ -153,15 +161,28 @@ function Review({ kind, id }: { kind: ReviewKind; id: string }) {
                     { value: "all", label: t("reviews.all", { n: formatNumber(all.length, locale) }) },
                   ]}
                 />
-                {assets.length > 1 && (
-                  <button
-                    onClick={() => (enterFullscreen(), setPlaying(true))}
-                    className="bg-accent-gradient flex h-8 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold text-accent-fg transition hover:brightness-110 active:scale-95"
-                  >
-                    <Play className="size-3.5 fill-current" />
-                    {t("reviews.play")}
-                  </button>
-                )}
+                <div className="flex shrink-0 items-center gap-2">
+                  {assets.length > 1 && (
+                    <button
+                      onClick={() => (enterFullscreen(), setPlaying(true))}
+                      aria-label={t("slideshow.title")}
+                      title={t("slideshow.title")}
+                      className="flex size-8 items-center justify-center rounded-full bg-surface-2 text-muted transition hover:text-fg active:scale-95"
+                    >
+                      <Images className="size-4" />
+                    </button>
+                  )}
+                  {pool.length > 1 && (
+                    <button
+                      onClick={() => (unlockSound(), enterFullscreen(), showFilm(true))}
+                      aria-label={t("film.play")}
+                      className="bg-accent-gradient flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[13.5px] font-semibold text-accent-fg transition hover:brightness-110 active:scale-95"
+                    >
+                      <Play className="size-3.5 fill-current" />
+                      {t("film.title")}
+                    </button>
+                  )}
+                </div>
               </div>
             )
           }
@@ -189,6 +210,11 @@ function Review({ kind, id }: { kind: ReviewKind; id: string }) {
       </div>
       {viewer !== null && <PhotoViewer assets={assets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
       {playing && <Slideshow assets={assets} start={0} onClose={() => setPlaying(false)} />}
+      {film && pool.length > 0 && (kind === "trips" || people.data) && (
+        <Suspense>
+          <FilmPlayer id={`${kind}/${id}`} pool={pool} title={name} subtitle={when} onClose={() => showFilm(false)} />
+        </Suspense>
+      )}
       {saving && <SaveDialog assets={assets} name={trip ? [name, new Date(trip.start).getUTCFullYear()].join(" ") : name} onClose={() => setSaving(false)} />}
     </PhotoSelectionProvider>
   );

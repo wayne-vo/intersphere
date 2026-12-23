@@ -55,6 +55,7 @@ Intersphere does not store your data. It talks to the services you already run, 
 - **Timeline** in years, months, days or all photos, smooth even with tens of thousands of photos; tile size and aspect ratio; optionally **newest at the bottom** like on a phone.
 - **Folders** from Immich tags (“Holidays/Sölden”), shown like a directory: sub-folders, then the **albums** that lie in it, then the photos without an album. An album lies in the folder whose tag its photos carry, so every app on the same Immich sees the same structure. Create albums right inside a folder, move albums and photos between folders (a photo lies in one folder).
 - Albums, people, favourites, smart search, multi-select (add to album, move to folder, share link, download, favourite, delete), uploads from the iPhone/iPad photo library or by drag & drop, an info panel with EXIF and map.
+- Recaps of trips and people, also as a film with music: cuts on the beat, slow camera moves, three moods, your own songs from Nextcloud, and saved as an MP4 right on your device.
 - **Image editor** for photos and pictures in your files: adjust, filters, crop/straighten, mark-up; saves as a new photo or replaces the original.
 - **Text in photos**: select and copy it, tap phone numbers, addresses and dates, and **translate** it from 22 languages into German or English on your own server (text recognition by Immich 2.2 or newer).
 - **QR codes and barcodes**: open the link, join the Wi-Fi or save the contact straight from the photo.
@@ -140,7 +141,9 @@ Sort out photos by swiping, photo search that finds folders and albums, context 
 
 [MIT](LICENSE). Intersphere is an independent project and is not affiliated with Nextcloud GmbH, Paperless-ngx or Immich.
 
-Models and engines keep their own licences: cut-outs use IS-Net (MIT), translation uses [Bergamot](https://browser.mt) and Mozilla's translation models (MPL-2.0), codes are read by ZXing-C++ (Apache-2.0). Addresses and licences of the models are listed in `server/src/services/models.ts` and `translationModels.ts`.
+Models and engines keep their own licences: cut-outs use IS-Net (MIT), translation uses [Bergamot](https://browser.mt) and Mozilla's translation models (MPL-2.0), codes are read by ZXing-C++ (Apache-2.0), films are saved with [Mediabunny](https://mediabunny.dev) (MPL-2.0; its AAC encoder contains FFmpeg code, LGPL-2.1). Addresses and licences of the models are listed in `server/src/services/models.ts` and `translationModels.ts`.
+
+The music for films is by Kevin MacLeod ([incompetech.com](https://incompetech.com)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); titles and changes are listed in [`web/src/assets/music`](web/src/assets/music/README.md).
 
 ## Two-factor sign-in
 

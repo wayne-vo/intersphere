@@ -1,25 +1,46 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router";
-import { ChevronRight } from "lucide-react";
+import { Link, useNavigate } from "react-router";
+import { ChevronRight, Play } from "lucide-react";
+import { unlockSound } from "@/lib/film/sound";
 import { formatNumber } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { reviewsOfTheDay, tripDates, tripTitle, useReviews, type PersonReview, type TripReview } from "@/lib/photoReviews";
 import { placeholderUrl, thumb } from "@/lib/photos";
+import { enterFullscreen } from "@/components/photos/Slideshow";
 import { Section, cn } from "@/components/ui";
 
 function Card({ to, cover, thumbhash, title, lines, className }: { to: string; cover: string | null; thumbhash: string | null; title: string; lines: ReactNode[]; className?: string }) {
+  const { t } = useT();
+  const navigate = useNavigate();
   return (
-    <Link to={to} className={cn("group block min-w-0", className)}>
-      <div className="aspect-[4/3] overflow-hidden rounded-2xl bg-surface-2 bg-cover shadow-card" style={{ backgroundImage: `url(${placeholderUrl(thumbhash) ?? ""})` }}>
-        {cover && <img src={thumb(cover, "preview")} alt="" loading="lazy" className="size-full object-cover transition duration-300 group-hover:scale-[1.03]" />}
-      </div>
-      <div className="mt-2 truncate text-[14.5px] font-semibold">{title}</div>
-      {lines.map((l, i) => (
-        <div key={i} className="truncate text-[12.5px] text-subtle">
-          {l}
+    <div className={cn("group relative min-w-0", className)}>
+      <Link to={to} className="block">
+        <div className="aspect-[4/3] overflow-hidden rounded-2xl bg-surface-2 bg-cover shadow-card" style={{ backgroundImage: `url(${placeholderUrl(thumbhash) ?? ""})` }}>
+          {cover && <img src={thumb(cover, "preview")} alt="" loading="lazy" className="size-full object-cover transition duration-300 group-hover:scale-[1.03]" />}
         </div>
-      ))}
-    </Link>
+        <div className="mt-2 truncate text-[14.5px] font-semibold">{title}</div>
+        {lines.map((l, i) => (
+          <div key={i} className="truncate text-[12.5px] text-subtle">
+            {l}
+          </div>
+        ))}
+      </Link>
+      {/* Same size as the cover, so that the button sits in its corner. */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 flex aspect-[4/3] items-end justify-end p-2">
+        <button
+          onClick={() => {
+            unlockSound();
+            enterFullscreen();
+            void navigate(`${to}?film=1`);
+          }}
+          aria-label={`${t("film.play")}: ${title}`}
+          title={t("film.play")}
+          className="pointer-events-auto flex size-10 items-center justify-center rounded-full bg-black/55 text-white transition hover:bg-black/75 active:scale-95"
+        >
+          <Play className="ml-0.5 size-4.5 fill-current" />
+        </button>
+      </div>
+    </div>
   );
 }
 
