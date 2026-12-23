@@ -58,6 +58,12 @@ export interface Asset {
   favorite: boolean;
   /** Tiny blurred preview (base64 ThumbHash), shown until the thumbnail has loaded. */
   thumbhash?: string | null;
+  /** Immich user the photo belongs to (partner photos and shared albums contain other people's). */
+  owner?: string;
+  /** Id of the hidden video part of a Live Photo. */
+  live?: string;
+  /** Top photo of a stack: only this one is in the timeline, `count` includes it. */
+  stack?: { id: string; count: number };
 }
 
 /**
@@ -87,6 +93,9 @@ interface RawAsset {
   visibility?: string;
   width?: number | null;
   height?: number | null;
+  ownerId?: string;
+  livePhotoVideoId?: string | null;
+  stack?: { id: string; assetCount?: number } | null;
 }
 
 function ratioOf(a: RawAsset) {
@@ -106,12 +115,27 @@ export function toAsset(a: RawAsset): Asset {
     duration: toSeconds(a.duration),
     favorite: !!a.isFavorite,
     thumbhash: a.thumbhash ?? null,
+    ...extras(a.ownerId, a.livePhotoVideoId, a.stack ? [a.stack.id, a.stack.assetCount ?? 0] : null),
+  };
+}
+
+/** Optional fields are left out when empty: month lists have thousands of entries. */
+function extras(owner?: string | null, live?: string | null, stack?: [string, string | number] | null) {
+  return {
+    ...(owner ? { owner } : {}),
+    ...(live ? { live } : {}),
+    ...(stack && Number(stack[1]) > 1 ? { stack: { id: stack[0], count: Number(stack[1]) } } : {}),
   };
 }
 
 /** Which photos a month list covers: the timeline, or e.g. `{ isTrashed: "true" }` for the trash. */
 export type BucketView = Record<string, string>;
 const TIMELINE: BucketView = { visibility: "timeline", withPartners: "false", withStacked: "true" };
+/**
+ * The timeline with the photos of partners the user has switched on for it in Immich. Not the default:
+ * sorting out must never offer someone else's photos.
+ */
+export const WITH_PARTNERS: BucketView = { ...TIMELINE, withPartners: "true" };
 
 /** Months with photos, newest first. */
 export async function buckets(ctx: Ctx, view: BucketView = TIMELINE) {
@@ -146,6 +170,9 @@ export async function bucket(ctx: Ctx, timeBucket: string, view: BucketView = TI
     duration?: (string | number | null)[];
     isFavorite: boolean[];
     thumbhash?: (string | null)[];
+    ownerId?: string[];
+    livePhotoVideoId?: (string | null)[];
+    stack?: ([string, string] | null)[];
   };
   if (!c || !Array.isArray(c.id)) return [];
   return c.id.map((id, i) => ({
@@ -157,6 +184,7 @@ export async function bucket(ctx: Ctx, timeBucket: string, view: BucketView = TI
     duration: toSeconds(c.duration?.[i]),
     favorite: !!c.isFavorite?.[i],
     thumbhash: c.thumbhash?.[i] ?? null,
+    ...extras(c.ownerId?.[i], c.livePhotoVideoId?.[i], c.stack?.[i]),
   }));
 }
 
@@ -212,6 +240,20 @@ export async function assetInfo(ctx: Ctx, id: string) {
   };
 }
 
+// ---- Stacks ---------------------------------------------------------------------------
+
+/** All photos of a stack, the top one first, then in the order they were taken. */
+export async function stack(ctx: Ctx, id: string) {
+  const s = await callJson<{ id: string; primaryAssetId: string; assets: RawAsset[] }>(S, ctx.target, `/api/stacks/${encodeURIComponent(id)}`, { headers: headers(ctx.creds) });
+  const top = (a: Asset) => (a.id === s.primaryAssetId ? 0 : 1);
+  return { id: s.id, top: s.primaryAssetId, assets: s.assets.map(toAsset).sort((a, b) => top(a) - top(b) || a.createdAt.localeCompare(b.createdAt)) };
+}
+
+/** Chooses the photo that stands for the stack in the timeline. */
+export async function setStackTop(ctx: Ctx, id: string, assetId: string) {
+  await call(S, ctx.target, `/api/stacks/${encodeURIComponent(id)}`, { method: "PUT", headers: json(ctx), body: JSON.stringify({ primaryAssetId: assetId }) });
+}
+
 export async function setFavorite(ctx: Ctx, ids: string[], favorite: boolean) {
   await call(S, ctx.target, "/api/assets", {
     method: "PUT",
@@ -222,10 +264,48 @@ export async function setFavorite(ctx: Ctx, ids: string[], favorite: boolean) {
 
 // ---- Albums & people ---------------------------------------------------------------
 
+interface RawUser {
+  id: string;
+  name: string;
+  email: string;
+}
+
+interface AlbumPeople {
+  /** Immich < 3 names the owner here, Immich 3 lists them in `albumUsers` with the role "owner". */
+  owner?: RawUser;
+  albumUsers?: { user: RawUser; role: string }[];
+}
+
+export type AlbumRole = "owner" | "editor" | "viewer";
+
+const person = (u: RawUser) => ({ id: u.id, name: u.name || u.email });
+
+/** Everyone who can see an album, the owner first. */
+function albumMembers(a: AlbumPeople): { id: string; name: string; role: AlbumRole }[] {
+  const others = (a.albumUsers ?? []).filter((m) => m.role !== "owner" && m.user.id !== a.owner?.id);
+  const owner = a.owner ?? a.albumUsers?.find((m) => m.role === "owner")?.user;
+  return [...(owner ? [{ ...person(owner), role: "owner" as const }] : []), ...others.map((m) => ({ ...person(m.user), role: m.role === "editor" ? ("editor" as const) : ("viewer" as const) }))];
+}
+
 export async function albums(ctx: Ctx) {
-  const res = await callJson<
-    { id: string; albumName: string; albumThumbnailAssetId: string | null; assetCount: number; startDate?: string; endDate?: string; shared?: boolean; isShared?: boolean; updatedAt: string }[]
-  >(S, ctx.target, "/api/albums", { headers: headers(ctx.creds) });
+  type Raw = AlbumPeople & {
+    id: string;
+    albumName: string;
+    albumThumbnailAssetId: string | null;
+    assetCount: number;
+    startDate?: string;
+    endDate?: string;
+    shared?: boolean;
+    isShared?: boolean;
+    updatedAt: string;
+  };
+  const res = await callJson<Raw[]>(S, ctx.target, "/api/albums", { headers: headers(ctx.creds) });
+  // Immich < 3 answers with the user's own albums only; the ones shared with them are a separate list.
+  if (!res.some((a) => a.albumUsers?.some((m) => m.role === "owner"))) {
+    const shared = await callJson<Raw[]>(S, ctx.target, "/api/albums?shared=true", { headers: headers(ctx.creds) }).catch(() => []);
+    const known = new Set(res.map((a) => a.id));
+    res.push(...shared.filter((a) => !known.has(a.id)));
+  }
   return res
     .map((a) => ({
       id: a.id,
@@ -236,12 +316,13 @@ export async function albums(ctx: Ctx) {
       end: a.endDate ?? null,
       shared: !!(a.isShared ?? a.shared),
       updatedAt: a.updatedAt,
+      owner: albumMembers(a).find((m) => m.role === "owner") ?? null,
     }))
     .sort((a, b) => (b.end ?? b.updatedAt).localeCompare(a.end ?? a.updatedAt));
 }
 
 export async function album(ctx: Ctx, id: string) {
-  const a = await callJson<{ id: string; albumName: string; description?: string; assetCount: number; assets?: RawAsset[] }>(
+  const a = await callJson<AlbumPeople & { id: string; albumName: string; description?: string; assetCount: number; assets?: RawAsset[] }>(
     S,
     ctx.target,
     `/api/albums/${encodeURIComponent(id)}?withoutAssets=false`,
@@ -259,7 +340,7 @@ export async function album(ctx: Ctx, id: string) {
     }
   }
   const assets = raw.map(toAsset).sort((x, y) => y.createdAt.localeCompare(x.createdAt));
-  return { id: a.id, name: a.albumName, description: a.description ?? "", count: a.assetCount, assets };
+  return { id: a.id, name: a.albumName, description: a.description ?? "", count: a.assetCount, members: albumMembers(a), assets };
 }
 
 const json = (ctx: Ctx) => ({ ...headers(ctx.creds), "content-type": "application/json" });
@@ -279,6 +360,57 @@ export async function updateAlbum(ctx: Ctx, id: string, patch: { name?: string; 
     headers: json(ctx),
     body: JSON.stringify({ ...(patch.name !== undefined ? { albumName: patch.name } : {}), ...(patch.description !== undefined ? { description: patch.description } : {}) }),
   });
+}
+
+// ---- Sharing with other Immich users ----------------------------------------------------
+
+/** Lets another Immich user see an album (viewer) or also add photos (editor); changes the role if they already can. */
+export async function setAlbumMember(ctx: Ctx, id: string, userId: string, role: "editor" | "viewer") {
+  const base = `/api/albums/${encodeURIComponent(id)}`;
+  const isMember = albumMembers(await callJson<AlbumPeople>(S, ctx.target, `${base}?withoutAssets=true`, { headers: headers(ctx.creds) })).some((m) => m.id === userId);
+  if (isMember) await call(S, ctx.target, `${base}/user/${encodeURIComponent(userId)}`, { method: "PUT", headers: json(ctx), body: JSON.stringify({ role }) });
+  else await call(S, ctx.target, `${base}/users`, { method: "PUT", headers: json(ctx), body: JSON.stringify({ albumUsers: [{ userId, role }] }) });
+}
+
+/** Ends the sharing with one user; `"me"` leaves an album of someone else. */
+export async function removeAlbumMember(ctx: Ctx, id: string, userId: string) {
+  await call(S, ctx.target, `/api/albums/${encodeURIComponent(id)}/user/${encodeURIComponent(userId)}`, { method: "DELETE", headers: headers(ctx.creds) });
+}
+
+/**
+ * The user themselves, the other people on this Immich server, and the partners: `from` share their photos with
+ * the user, `to` see the user's. A server with "public users" off only names the user – then partners remain.
+ */
+export async function peopleOnServer(ctx: Ctx) {
+  const get = <T>(path: string) => callJson<T>(S, ctx.target, path, { headers: headers(ctx.creds) });
+  const [me, users, from, to] = await Promise.all([
+    get<RawUser>("/api/users/me"),
+    get<RawUser[]>("/api/users").catch(() => [] as RawUser[]),
+    get<(RawUser & { inTimeline?: boolean })[]>("/api/partners?direction=shared-with"),
+    get<RawUser[]>("/api/partners?direction=shared-by"),
+  ]);
+  const others = new Map([...users, ...from, ...to].filter((u) => u.id !== me.id).map((u) => [u.id, person(u)]));
+  return {
+    me: me.id,
+    users: [...others.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    from: from.map((p) => ({ ...person(p), inTimeline: !!p.inTimeline })),
+    to: to.map(person),
+  };
+}
+
+/** Shows or hides a partner's photos in the user's own timeline (the same switch as in Immich). */
+export async function setPartnerInTimeline(ctx: Ctx, partnerId: string, inTimeline: boolean) {
+  await call(S, ctx.target, `/api/partners/${encodeURIComponent(partnerId)}`, { method: "PUT", headers: json(ctx), body: JSON.stringify({ inTimeline }) });
+}
+
+/** Shares the user's whole library with another user (or ends that). */
+export async function setPartnerAccess(ctx: Ctx, userId: string, allowed: boolean) {
+  const one = `/api/partners/${encodeURIComponent(userId)}`;
+  if (!allowed) return void (await call(S, ctx.target, one, { method: "DELETE", headers: headers(ctx.creds) }));
+  const res = await call(S, ctx.target, "/api/partners", { method: "POST", headers: json(ctx), body: JSON.stringify({ sharedWithId: userId }), raw: true });
+  // Immich < 3 may only know the address with the id in it.
+  if (res.status === 404 || res.status === 405) await call(S, ctx.target, one, { method: "POST", headers: headers(ctx.creds) });
+  else if (!res.ok) throw new ServiceError(res.status === 401 ? "unauthorized" : res.status === 403 ? "forbidden" : "bad_response", S, `HTTP ${res.status}`, res.status);
 }
 
 /** Deletes only the album; the photos stay. */
@@ -353,12 +485,12 @@ export async function people(ctx: Ctx) {
   return res.people.filter((p) => !p.isHidden).map((p) => ({ id: p.id, name: p.name }));
 }
 
-interface SearchResult {
+export interface SearchResult {
   assets: { items: RawAsset[]; nextPage: string | null };
 }
 
 /** Immich 3 searches every visibility unless told otherwise; Intersphere shows the timeline only. */
-async function searchMetadata(ctx: Ctx, filter: Record<string, unknown>, page: number, size = 120) {
+export async function searchMetadata(ctx: Ctx, filter: Record<string, unknown>, page: number, size = 120) {
   return callJson<SearchResult>(S, ctx.target, "/api/search/metadata", {
     method: "POST",
     headers: { ...headers(ctx.creds), "content-type": "application/json" },
@@ -381,7 +513,7 @@ export async function searchIds(ctx: Ctx, filter: Record<string, unknown>, limit
   return out;
 }
 
-const paged = (res: SearchResult) => ({
+export const paged = (res: SearchResult) => ({
   items: (res.assets?.items ?? []).map(toAsset),
   nextPage: res.assets?.nextPage ? Number(res.assets.nextPage) : null,
 });

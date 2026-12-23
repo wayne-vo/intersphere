@@ -54,11 +54,36 @@ async function relay(c: Context<AppEnv>, path: string, cache: string, attachment
 export const photoRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
-  .get("/buckets", async (c) => c.json(await immich.buckets(ctxFor(c))))
+  .get("/buckets", async (c) => c.json(await immich.buckets(ctxFor(c), c.req.query("partners") === "1" ? immich.WITH_PARTNERS : undefined)))
   .get("/memories", async (c) => c.json(await immich.memories(ctxFor(c))))
   .get("/bucket", async (c) => {
     const b = z.string().min(4).max(40).parse(c.req.query("b"));
-    return c.json(await immich.bucket(ctxFor(c), b));
+    return c.json(await immich.bucket(ctxFor(c), b, c.req.query("partners") === "1" ? immich.WITH_PARTNERS : undefined));
+  })
+
+  // ---- Other people on the same Immich: partners (whole library) and shared albums.
+  .get("/users", async (c) => c.json(await immich.peopleOnServer(ctxFor(c))))
+  .put("/partners/:id", async (c) => {
+    const body = z.object({ inTimeline: z.boolean() }).parse(await c.req.json());
+    await immich.setPartnerInTimeline(ctxFor(c), uuid.parse(c.req.param("id")), body.inTimeline);
+    return c.json({ ok: true });
+  })
+  /** Lets someone on the same Immich see all of the user's photos – or stops it. */
+  .put("/partners/:id/access", async (c) => {
+    const body = z.object({ allowed: z.boolean() }).parse(await c.req.json());
+    await immich.setPartnerAccess(ctxFor(c), uuid.parse(c.req.param("id")), body.allowed);
+    return c.json({ ok: true });
+  })
+  .put("/albums/:id/members/:userId", async (c) => {
+    const body = z.object({ role: z.enum(["editor", "viewer"]) }).parse(await c.req.json());
+    await immich.setAlbumMember(ctxFor(c), uuid.parse(c.req.param("id")), uuid.parse(c.req.param("userId")), body.role);
+    return c.json({ ok: true });
+  })
+  .delete("/albums/:id/members/:userId", async (c) => {
+    const who = z.union([z.literal("me"), uuid]).parse(c.req.param("userId"));
+    await immich.removeAlbumMember(ctxFor(c), uuid.parse(c.req.param("id")), who);
+    forgetPlacement(c.get("user").id);
+    return c.json({ ok: true });
   })
 
   .get("/albums", async (c) => c.json(await immich.albums(ctxFor(c))))
@@ -81,7 +106,7 @@ export const photoRoutes = new Hono<AppEnv>()
       else setPendingFolder(uid, album.id, body.folderId);
     }
     if (body.folderId) noteFiled(uid, [album.id], body.folderId);
-    notePlacedAlbum(uid, { id: album.id, name: body.name, cover: body.assetIds[0] ?? null, count: body.assetIds.length, start: null, end: null, shared: false, updatedAt: new Date().toISOString() }, body.folderId ?? null, body.assetIds);
+    notePlacedAlbum(uid, { id: album.id, name: body.name, cover: body.assetIds[0] ?? null, count: body.assetIds.length, start: null, end: null, shared: false, updatedAt: new Date().toISOString(), owner: null }, body.folderId ?? null, body.assetIds);
     forgetPlacement(uid);
     return c.json(album, 201);
   })
@@ -215,6 +240,13 @@ export const photoRoutes = new Hono<AppEnv>()
   })
   .get("/assets/:id/original", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/original`, "private, no-cache", true))
   .get("/assets/:id/video", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/video/playback`, "private, max-age=3600"))
+
+  .get("/stacks/:id", async (c) => c.json(await immich.stack(ctxFor(c), uuid.parse(c.req.param("id")))))
+  .put("/stacks/:id", async (c) => {
+    const body = z.object({ top: uuid }).parse(await c.req.json());
+    await immich.setStackTop(ctxFor(c), uuid.parse(c.req.param("id")), body.top);
+    return c.json({ ok: true });
+  })
 
   .put("/favorite", async (c) => {
     const body = z.object({ ids: z.array(uuid).min(1).max(500), favorite: z.boolean() }).parse(await c.req.json());
