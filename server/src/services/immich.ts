@@ -556,7 +556,8 @@ export async function memories(ctx: Ctx): Promise<Memory[]> {
     const res = await callJson<{ type?: string; data?: { year?: number }; assets?: RawAsset[]; isSaved?: boolean }[]>(
       S,
       ctx.target,
-      `/api/memories?for=${encodeURIComponent(now.toISOString())}`,
+      // Just the date: Immich 3 rejects a date with a time.
+      `/api/memories?for=${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
       { headers: headers(ctx.creds) },
     );
     return res
