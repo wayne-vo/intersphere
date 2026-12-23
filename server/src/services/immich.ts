@@ -590,6 +590,17 @@ export async function documentFile(ctx: Ctx, id: string) {
   return { name: readable ? info.originalFileName : base + ext, type, data };
 }
 
+/** Text Immich found in the picture (≥ 2.2, when text recognition is on), corners as parts of its width and height. */
+export async function photoText(ctx: Ctx, id: string) {
+  type Raw = { text: string; textScore?: number } & Record<`${"x" | "y"}${1 | 2 | 3 | 4}`, number>;
+  const rows = await callJson<Raw[]>(S, ctx.target, `/api/assets/${encodeURIComponent(id)}/ocr`, { headers: headers(ctx.creds) }).catch((err: unknown) => {
+    // Older Immich, or an API key without this right: just no text.
+    if (err instanceof ServiceError && ["not_found", "forbidden"].includes(err.code)) return [];
+    throw err;
+  });
+  return rows.filter((r) => r.text?.trim()).map((r) => ({ text: r.text.trim(), box: [r.x1, r.y1, r.x2, r.y2, r.x3, r.y3, r.x4, r.y4] }));
+}
+
 // ---- Upload ----------------------------------------------------------------------
 
 /** Uploads one file. Immich answers "duplicate" if it already has the same content. */

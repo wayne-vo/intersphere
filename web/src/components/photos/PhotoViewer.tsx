@@ -11,6 +11,7 @@ import { ImageEditor } from "@/components/editor";
 import { isEditorOpen, photoSources, savePhoto } from "@/lib/editSave";
 import { LivePhoto } from "./LivePhoto";
 import { usePhotoSelection } from "./Selection";
+import { IntelBar, IntelLayer, IntelSheet, hasTextSelection, usePhotoIntel, type PhotoIntel } from "./PhotoIntel";
 import { DetailsActions, EditDetailsDialog } from "./EditDetails";
 import { dateText } from "@/lib/intl";
 import { Slideshow, enterFullscreen } from "./Slideshow";
@@ -49,6 +50,7 @@ export function PhotoViewer({
   const [details, setDetails] = useState<string | null>(null);
   const isMine = useIsMine();
   const people = usePhotoUsers().data;
+  const intel = usePhotoIntel(asset);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const info = useAssetInfo(showInfo ? asset?.id : null);
   // The info panel next to the grid shows the photo viewed last.
@@ -151,7 +153,7 @@ export function PhotoViewer({
       onTouchEnd={(e) => {
         const s = touch.current;
         touch.current = null;
-        if (!s || zoomBlocksSwipe()) return;
+        if (!s || zoomBlocksSwipe() || hasTextSelection()) return;
         const dx = e.changedTouches[0].clientX - s.x;
         const dy = e.changedTouches[0].clientY - s.y;
         if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) (dx < 0 ? next : prev)();
@@ -189,7 +191,7 @@ export function PhotoViewer({
           {asset.type === "VIDEO" ? (
             <video key={asset.id} src={videoUrl(asset.id)} poster={thumb(asset.id, "preview")} controls autoPlay playsInline className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />
           ) : (
-            <Photo key={asset.id} id={asset.id} live={asset.live} chrome={chrome} onTap={() => setChrome((c) => !c)} />
+            <Photo key={asset.id} id={asset.id} live={asset.live} chrome={chrome} intel={intel} onTap={() => (intel.textMode ? intel.setTextMode(false) : setChrome((c) => !c))} />
           )}
           {index > 0 && (
             <button
@@ -209,6 +211,7 @@ export function PhotoViewer({
               <ChevronRight className="size-6" />
             </button>
           )}
+          <IntelBar intel={intel} visible={chrome} aboveTools={!top.stack} />
         </div>
 
         {top.stack && <StackStrip id={top.stack.id} current={asset.id} hidden={!chrome} onPick={(a) => setPicked({ of: top.id, asset: a })} />}
@@ -307,12 +310,13 @@ export function PhotoViewer({
     <>
       {viewer}
       {/* Outside the viewer's element: its swipe handlers would otherwise get the dialog's touches. */}
+      <IntelSheet intel={intel} />
       {details && <EditDetailsDialog ids={[details]} onClose={() => setDetails(null)} />}
     </>
   );
 }
 
-function Photo({ id, live, chrome, onTap }: { id: string; live?: string; chrome: boolean; onTap: () => void }) {
+function Photo({ id, live, chrome, intel, onTap }: { id: string; live?: string; chrome: boolean; intel: PhotoIntel; onTap: () => void }) {
   const picture = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [sharp, setSharp] = useState(false);
@@ -339,6 +343,7 @@ function Photo({ id, live, chrome, onTap }: { id: string; live?: string; chrome:
           draggable={false}
         />
       )}
+      {loaded && <IntelLayer intel={intel} image={picture} />}
       {video}
     </Zoomable>
   );

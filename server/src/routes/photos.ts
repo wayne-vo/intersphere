@@ -212,6 +212,7 @@ export const photoRoutes = new Hono<AppEnv>()
   })
 
   .get("/assets/:id", async (c) => c.json(await immich.assetInfo(ctxFor(c), uuid.parse(c.req.param("id")))))
+  .get("/assets/:id/text", async (c) => c.json({ lines: await immich.photoText(ctxFor(c), uuid.parse(c.req.param("id"))) }))
   .get("/assets/:id/thumb", (c) => {
     const asked = c.req.query("size");
     const size = asked === "preview" || asked === "fullsize" ? asked : "thumbnail";
