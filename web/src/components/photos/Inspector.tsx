@@ -4,11 +4,13 @@ import { Camera, Download, ExternalLink, Heart, ImageIcon, Images, MapPin, Panel
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { download } from "@/lib/download";
+import { dateText } from "@/lib/intl";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
 import { original, thumb, useAssetInfo, type AssetInfo } from "@/lib/photos";
 import { setPhotoPanel } from "@/lib/photoGrid";
 import { useMedia } from "@/components/files/Inspector";
+import { EditDetailsButton, EditDetailsDialog } from "./EditDetails";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { Button, Spinner, cn } from "@/components/ui";
 
@@ -121,6 +123,7 @@ function Nothing() {
 function One({ id }: { id: string }) {
   const { t, locale } = useT();
   const info = useAssetInfo(id);
+  const [editing, setEditing] = useState(false);
   const qc = useQueryClient();
   const fav = useMutation({
     mutationFn: (favorite: boolean) => api("/photos/favorite", { method: "PUT", body: { ids: [id], favorite } }),
@@ -145,7 +148,7 @@ function One({ id }: { id: string }) {
           <div>
             <h3 className="font-display text-[16px] leading-snug font-bold break-words">{d.fileName}</h3>
             <div className="mt-0.5 text-[13px] text-muted">
-              {new Date(d.createdAt).toLocaleString(locale, { weekday: "short", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })}
+              {dateText(new Date(d.createdAt), locale, { weekday: "short", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })}
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
@@ -168,6 +171,8 @@ function One({ id }: { id: string }) {
             )}
             {d.place && <Fact icon={<MapPin />} title={d.place} />}
           </dl>
+          <EditDetailsButton onClick={() => setEditing(true)} />
+          {editing && <EditDetailsDialog ids={[id]} onClose={() => setEditing(false)} />}
           {d.lat != null && d.lon != null && <MapBox lat={d.lat} lon={d.lon} />}
           {d.albums.length > 0 && (
             <section>

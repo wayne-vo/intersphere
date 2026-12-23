@@ -10,6 +10,8 @@ import { original, thumb, useAssetInfo, videoUrl, type Asset, type AssetInfo } f
 import { ImageEditor } from "@/components/editor";
 import { isEditorOpen, photoSources, savePhoto } from "@/lib/editSave";
 import { usePhotoSelection } from "./Selection";
+import { EditDetailsButton, EditDetailsDialog } from "./EditDetails";
+import { dateText } from "@/lib/intl";
 import { Spinner, cn } from "@/components/ui";
 import { Zoomable, zoomBlocksSwipe } from "@/components/Zoomable";
 
@@ -37,6 +39,7 @@ export function PhotoViewer({
   const [editing, setEditing] = useState<AssetInfo | null>(null);
   const [openingEditor, setOpeningEditor] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [details, setDetails] = useState<string | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const info = useAssetInfo(showInfo ? asset?.id : null);
   // The info panel next to the grid shows the photo viewed last.
@@ -50,16 +53,18 @@ export function PhotoViewer({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isEditorOpen()) return;
+      // A dialog on top of the photo (editing its details, …) has the keyboard.
+      if (isEditorOpen() || document.querySelectorAll("[role=dialog]").length > 1) return;
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowLeft") prev();
       else if (e.key === "ArrowRight") next();
     };
-    document.addEventListener("keydown", onKey);
+    // Capture phase: runs before the dialog's own Escape handler has closed it.
+    window.addEventListener("keydown", onKey, true);
     const o = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
-      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("keydown", onKey, true);
       document.body.style.overflow = o;
     };
   }, [onClose, prev, next]);
@@ -83,6 +88,7 @@ export function PhotoViewer({
     }
   }
 
+  // Wall-clock time where the photo was taken, written as if it were UTC – so it is shown as UTC, too.
   const date = new Date(asset.createdAt);
   const btn = "rounded-full p-2 hover:bg-white/10";
 
@@ -120,7 +126,7 @@ export function PhotoViewer({
     }
   }
 
-  return createPortal(
+  const viewer = createPortal(
     <div
       className="fixed inset-0 z-[60] flex bg-black text-white"
       role="dialog"
@@ -149,8 +155,8 @@ export function PhotoViewer({
             <X className="size-6" />
           </button>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[15px] font-semibold">{date.toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" })}</div>
-            <div className="truncate text-[12px] text-white/60">{date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}</div>
+            <div className="truncate text-[15px] font-semibold">{dateText(date, locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}</div>
+            <div className="truncate text-[12px] text-white/60">{dateText(date, locale, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })}</div>
           </div>
           {assets.length > 1 && (
             <div className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-white/85">
@@ -223,6 +229,7 @@ export function PhotoViewer({
               )}
               {info.data.place && <InfoRow icon={<MapPin className="size-4" />} title={info.data.place} />}
               {info.data.people.length > 0 && <InfoRow icon={<Users className="size-4" />} title={info.data.people.map((p) => p.name).join(", ")} />}
+              <EditDetailsButton dark onClick={() => setDetails(asset.id)} />
               {services.immich.url && (
                 <a href={`${services.immich.url}/photos/${asset.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--svc-immich)]">
                   <ExternalLink className="size-4" /> {t("soon.openIn", { service: "Immich" })}
@@ -264,6 +271,13 @@ export function PhotoViewer({
       )}
     </div>,
     document.body,
+  );
+  return (
+    <>
+      {viewer}
+      {/* Outside the viewer's element: its swipe handlers would otherwise get the dialog's touches. */}
+      {details && <EditDetailsDialog ids={[details]} onClose={() => setDetails(null)} />}
+    </>
   );
 }
 
