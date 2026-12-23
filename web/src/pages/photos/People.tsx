@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { CheckCircle2, Eye, EyeOff, Merge, MoreHorizontal, PencilLine, X } from "lucide-react";
 import { errorMessage, useT } from "@/lib/i18n";
@@ -16,7 +16,7 @@ import { ComingSoonPage } from "@/pages/ComingSoon";
 import { Empty, NEWEST_LAST_PREF, PagedGrid, PhotoOptionsSheet, useBack, useImmichConnected } from "./PhotosPage";
 
 /** All people: a tap on "Name hinzufügen" names someone, "Auswählen" merges or hides several at once. */
-export function People() {
+export function People({ onSelecting }: { onSelecting: (on: boolean) => void }) {
   const { t, locale } = useT();
   const people = useAllPeople();
   const [hiddenOnly, setHiddenOnly] = useState(false);
@@ -24,6 +24,12 @@ export function People() {
   const [naming, setNaming] = useState<Person | null>(null);
   const [merging, setMerging] = useState(false);
   const hide = useSetHidden(() => setPicked(null));
+  // The section dock makes room for the bar with the actions.
+  const selecting = !!picked;
+  useEffect(() => {
+    onSelecting(selecting);
+    return () => onSelecting(false);
+  }, [selecting, onSelecting]);
 
   if (people.isLoading) return <Spinner className="mx-4" />;
   if (people.isError) return <Notice tone="danger">{errorMessage(t, people.error)}</Notice>;

@@ -74,6 +74,7 @@ function PhotoBrowser() {
   const tab = (params.get("tab") as Tab | null) ?? "timeline";
   const [searching, setSearching] = useState(!!q);
   const [sheet, setSheet] = useState(false);
+  const [picking, setPicking] = useState(false);
   const { view } = usePhotoGrid();
   const month = useLiveMonth();
   const buckets = useBuckets();
@@ -166,14 +167,14 @@ function PhotoBrowser() {
           ) : tab === "timeline" ? (
             <Timeline footer={dock} />
           ) : (
-            <PhotoFrame key={tab} footer={dock} stickBottom={newestLast && tab === "favorites"}>
+            <PhotoFrame key={tab} footer={picking ? undefined : dock} stickBottom={newestLast && tab === "favorites"}>
               <div className="pt-1">
                 {tab === "albums" ? (
                   <Albums />
                 ) : tab === "folders" ? (
                   <FoldersRoot />
                 ) : tab === "people" ? (
-                  <People />
+                  <People onSelecting={setPicking} />
                 ) : (
                   <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} phone reversed={newestLast} />
                 )}
