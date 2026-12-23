@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { Camera, ChevronLeft, ChevronRight, Download, ExternalLink, Heart, Info, MapPin, SlidersHorizontal, Users, X } from "lucide-react";
+import { Camera, ChevronLeft, ChevronRight, CirclePlay, Download, ExternalLink, Heart, Info, MapPin, SlidersHorizontal, Users, X } from "lucide-react";
 import { api, useMe } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
@@ -9,9 +9,12 @@ import { download } from "@/lib/download";
 import { original, thumb, useAssetInfo, useIsMine, usePhotoUsers, videoUrl, type Asset, type AssetInfo } from "@/lib/photos";
 import { ImageEditor } from "@/components/editor";
 import { isEditorOpen, photoSources, savePhoto } from "@/lib/editSave";
+import { LivePhoto } from "./LivePhoto";
 import { usePhotoSelection } from "./Selection";
 import { EditDetailsButton, EditDetailsDialog } from "./EditDetails";
 import { dateText } from "@/lib/intl";
+import { Slideshow, enterFullscreen } from "./Slideshow";
+import { StackStrip } from "./StackStrip";
 import { Spinner, cn } from "@/components/ui";
 import { Zoomable, zoomBlocksSwipe } from "@/components/Zoomable";
 
@@ -32,7 +35,11 @@ export function PhotoViewer({
   const { t, locale } = useT();
   const { services } = useMe();
   const qc = useQueryClient();
-  const asset = assets[index];
+  const top = assets[index];
+  // A photo picked from the stack below; it belongs to the photo it was opened from.
+  const [picked, setPicked] = useState<{ of: string; asset: Asset } | null>(null);
+  const asset = picked && picked.of === top?.id ? picked.asset : top;
+  const [slideshow, setSlideshow] = useState(false);
   const [chrome, setChrome] = useState(true);
   const [showInfo, setShowInfo] = useState(false);
   const [fav, setFav] = useState<Record<string, boolean>>({});
@@ -109,6 +116,11 @@ export function PhotoViewer({
           <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
         </button>
       )}
+      {assets.length > 1 && (
+        <button onClick={() => (enterFullscreen(), setSlideshow(true))} className={btn} aria-label={t("slideshow.title")} title={t("slideshow.title")}>
+          <CirclePlay className="size-5" />
+        </button>
+      )}
       <button onClick={() => download({ url: original(asset.id) })} className={btn} aria-label={t("files.download")}>
         <Download className="size-5" />
       </button>
@@ -177,7 +189,7 @@ export function PhotoViewer({
           {asset.type === "VIDEO" ? (
             <video key={asset.id} src={videoUrl(asset.id)} poster={thumb(asset.id, "preview")} controls autoPlay playsInline className="max-h-full max-w-full" onClick={(e) => e.stopPropagation()} />
           ) : (
-            <Photo key={asset.id} id={asset.id} onTap={() => setChrome((c) => !c)} />
+            <Photo key={asset.id} id={asset.id} live={asset.live} chrome={chrome} onTap={() => setChrome((c) => !c)} />
           )}
           {index > 0 && (
             <button
@@ -198,6 +210,8 @@ export function PhotoViewer({
             </button>
           )}
         </div>
+
+        {top.stack && <StackStrip id={top.stack.id} current={asset.id} hidden={!chrome} onPick={(a) => setPicked({ of: top.id, asset: a })} />}
 
         {/* Bottom tool bar (phones). Floats over photos, takes its own row under videos so it never covers their controls. */}
         <div
@@ -246,6 +260,16 @@ export function PhotoViewer({
           ) : null}
         </aside>
       )}
+      {slideshow && (
+        <Slideshow
+          assets={assets}
+          start={index}
+          onClose={(i) => {
+            setSlideshow(false);
+            onIndex(i);
+          }}
+        />
+      )}
       {notice && (
         <div className="pointer-events-none absolute inset-x-0 bottom-[calc(max(0.5rem,env(safe-area-inset-bottom))+4rem)] z-30 md:bottom-[max(1.5rem,env(safe-area-inset-bottom))] flex justify-center">
           <div className="rounded-full bg-white/15 px-4 py-2 text-[13.5px] font-medium backdrop-blur">{notice}</div>
@@ -288,15 +312,17 @@ export function PhotoViewer({
   );
 }
 
-function Photo({ id, onTap }: { id: string; onTap: () => void }) {
+function Photo({ id, live, chrome, onTap }: { id: string; live?: string; chrome: boolean; onTap: () => void }) {
+  const picture = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
   const [sharp, setSharp] = useState(false);
   const [sharpOk, setSharpOk] = useState(false);
-  return (
+  const zoomable = (video?: React.ReactNode) => (
     <Zoomable onTap={onTap} onZoomChange={(s) => s > 1.6 && setSharp(true)}>
       {/* Small thumbnail first (usually cached from the grid), sharp preview on top. */}
       <img src={thumb(id)} alt="" className={cn("absolute max-h-full max-w-full object-contain blur-sm", loaded && "hidden")} draggable={false} />
       <img
+        ref={picture}
         src={thumb(id, "preview")}
         alt=""
         onLoad={() => setLoaded(true)}
@@ -313,7 +339,14 @@ function Photo({ id, onTap }: { id: string; onTap: () => void }) {
           draggable={false}
         />
       )}
+      {video}
     </Zoomable>
+  );
+  if (!live) return zoomable();
+  return (
+    <LivePhoto video={live} picture={picture} chrome={chrome}>
+      {zoomable}
+    </LivePhoto>
   );
 }
 

@@ -240,6 +240,20 @@ export async function assetInfo(ctx: Ctx, id: string) {
   };
 }
 
+// ---- Stacks ---------------------------------------------------------------------------
+
+/** All photos of a stack, the top one first, then in the order they were taken. */
+export async function stack(ctx: Ctx, id: string) {
+  const s = await callJson<{ id: string; primaryAssetId: string; assets: RawAsset[] }>(S, ctx.target, `/api/stacks/${encodeURIComponent(id)}`, { headers: headers(ctx.creds) });
+  const top = (a: Asset) => (a.id === s.primaryAssetId ? 0 : 1);
+  return { id: s.id, top: s.primaryAssetId, assets: s.assets.map(toAsset).sort((a, b) => top(a) - top(b) || a.createdAt.localeCompare(b.createdAt)) };
+}
+
+/** Chooses the photo that stands for the stack in the timeline. */
+export async function setStackTop(ctx: Ctx, id: string, assetId: string) {
+  await call(S, ctx.target, `/api/stacks/${encodeURIComponent(id)}`, { method: "PUT", headers: json(ctx), body: JSON.stringify({ primaryAssetId: assetId }) });
+}
+
 export async function setFavorite(ctx: Ctx, ids: string[], favorite: boolean) {
   await call(S, ctx.target, "/api/assets", {
     method: "PUT",
