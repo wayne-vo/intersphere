@@ -221,6 +221,16 @@ export const photoRoutes = new Hono<AppEnv>()
   .get("/assets/:id/original", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/original`, "private, no-cache", true))
   .get("/assets/:id/video", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/video/playback`, "private, max-age=3600"))
 
+  .get("/map", async (c) => {
+    const ctx = ctxFor(c);
+    const [points, styles] = await Promise.all([immich.mapPoints(ctx), immich.mapStyles(ctx)]);
+    return c.json({ points, styles });
+  })
+  .post("/map/assets", async (c) => {
+    const body = z.object({ ids: z.array(uuid).min(1).max(100) }).parse(await c.req.json());
+    return c.json(await immich.assetsById(ctxFor(c), body.ids));
+  })
+
   .get("/stacks/:id", async (c) => c.json(await immich.stack(ctxFor(c), uuid.parse(c.req.param("id")))))
   .put("/stacks/:id", async (c) => {
     const body = z.object({ top: uuid }).parse(await c.req.json());
