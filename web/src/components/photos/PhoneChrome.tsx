@@ -185,8 +185,8 @@ export function TextTabs<T extends string>({ value, options, onChange }: { value
   );
 }
 
-/** Section switch floating above the tab bar. Hidden while photos are being selected (that bar sits there). */
-export function PhotoDock({ current }: { current: PhotoSection }) {
+/** Section switch floating above the tab bar (`current` is left out on pages outside the sections, e.g. the trash). Hidden while photos are being selected (that bar sits there). */
+export function PhotoDock({ current }: { current?: PhotoSection }) {
   const { t } = useT();
   const navigate = useNavigate();
   const sel = usePhotoSelection();

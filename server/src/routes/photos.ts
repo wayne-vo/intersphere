@@ -11,14 +11,14 @@ import { db, now } from "../db.js";
 import { getServices } from "../settings.js";
 import { expiry, shareSchema } from "./share.js";
 
-function ctxFor(c: Context<AppEnv>): immich.Ctx {
+export function ctxFor(c: Context<AppEnv>): immich.Ctx {
   const r = resolve(c.get("user").id, "immich");
   return { target: r.target, creds: r.creds };
 }
 
 
-const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
-const pageQ = (c: Context) => z.coerce.number().int().min(1).max(1000).default(1).parse(c.req.query("page"));
+export const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
+export const pageQ = (c: Context) => z.coerce.number().int().min(1).max(1000).default(1).parse(c.req.query("page"));
 
 async function relay(c: Context<AppEnv>, path: string, cache: string, attachment = false) {
   const ctx = ctxFor(c);
