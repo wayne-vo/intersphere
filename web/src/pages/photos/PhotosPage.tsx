@@ -2,7 +2,7 @@ import { dateText } from "@/lib/intl";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownToLine, ArrowUpToLine, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowUpToLine, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
 import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -187,6 +187,12 @@ function PhotoBrowser() {
   );
 }
 
+/** Places outside the timeline (pages/photos/Cleanup.tsx). */
+const CLEANUP_LINKS = [
+  { to: "/photos/archive", label: "photos.archive", icon: Archive },
+  { to: "/photos/trash", label: "photos.trash", icon: Trash2 },
+] as const;
+
 /** "…" on phones: upload, order, tile size, document photos – things that do not need a permanent button. */
 export function PhotoOptionsSheet({
   open,
@@ -242,6 +248,16 @@ export function PhotoOptionsSheet({
             </Link>
           )}
         </div>
+        {!albumId && (
+          <div className="grid grid-cols-2 gap-2">
+            {CLEANUP_LINKS.map(({ to, label, icon: Icon }) => (
+              <Link key={to} to={to} onClick={onClose} className="flex h-11 min-w-0 items-center justify-center gap-2 rounded-xl border border-line bg-surface px-2 text-[14.5px] font-semibold">
+                <Icon className="size-4 shrink-0" />
+                <span className="truncate">{t(label)}</span>
+              </Link>
+            ))}
+          </div>
+        )}
       </div>
     </Modal>
   );
@@ -563,12 +579,14 @@ export function PagedGrid({
   empty,
   phone = false,
   reversed = false,
+  viewerTools,
 }: {
   queryKey: readonly unknown[];
   path: string;
   empty: string;
   phone?: boolean;
   reversed?: boolean;
+  viewerTools?: (asset: Asset) => React.ReactNode;
 }) {
   const { t } = useT();
   const q = usePaged(queryKey, path);
@@ -579,6 +597,10 @@ export function PagedGrid({
     const all = q.data?.pages.flatMap((p) => p.items) ?? [];
     return reversed ? all.reverse() : all;
   }, [q.data, reversed]);
+  // Photos can leave the list while the viewer is open (restored from the trash): stay inside it.
+  useEffect(() => {
+    if (viewer !== null && viewer >= items.length) setViewer(items.length ? items.length - 1 : null);
+  }, [viewer, items.length]);
 
   useEffect(() => {
     const el = sentinel.current;
@@ -627,7 +649,7 @@ export function PagedGrid({
         <PhotoGrid assets={items} onOpen={setViewer} />
       </GridZoom>
       {!reversed && more}
-      {viewer !== null && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
+      {viewer !== null && <PhotoViewer assets={items} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} tools={viewerTools} />}
     </>
   );
 }
