@@ -33,6 +33,8 @@ export interface Reviews {
 }
 
 const HIGHLIGHTS = 30;
+/** A long film with quick cuts needs more photos than the page shows as highlights. */
+const FILM = 70;
 /** The people looked at (Immich lists those with the most photos first) and what makes a review worthwhile. */
 const MAX_PEOPLE = 24;
 const MIN_PERSON_PHOTOS = 20;
@@ -138,6 +140,8 @@ export async function withCurrentPeople(ctx: immich.Ctx, r: Reviews): Promise<Re
 export interface ReviewPhotos {
   /** Ids of the best photos, in order of time. */
   highlights: string[];
+  /** Ids of the photos a film is made from, in order of time. */
+  film: string[];
   assets: immich.Asset[];
 }
 
@@ -150,8 +154,8 @@ export async function tripPhotos(ctx: immich.Ctx, trip: TripReview): Promise<Rev
   const months = (await immich.buckets(ctx)).filter((m) => m.bucket.slice(0, 7) >= from && m.bucket.slice(0, 7) <= to);
   const all = during(trip, (await inParallel(months, 4, (m) => immich.bucket(ctx, m.bucket, withPlaces))).flat());
   if (!all.length) throw new ServiceError("not_found", "immich");
-  const best = highlights(all, HIGHLIGHTS, dayOf).map((a) => a.id);
-  return { highlights: best, assets: newestFirst(all).map(({ geo: _, ...a }) => a) };
+  const best = (n: number) => highlights(all, n, dayOf).map((a) => a.id);
+  return { highlights: best(HIGHLIGHTS), film: best(FILM), assets: newestFirst(all).map(({ geo: _, ...a }) => a) };
 }
 
 export async function personPhotos(ctx: immich.Ctx, personId: string): Promise<ReviewPhotos> {
@@ -161,5 +165,6 @@ export async function personPhotos(ctx: immich.Ctx, personId: string): Promise<R
     all.push(...res.items);
     page = res.nextPage;
   }
-  return { highlights: highlights(all, HIGHLIGHTS, yearOf).map((a) => a.id), assets: newestFirst(all) };
+  const best = (n: number) => highlights(all, n, yearOf).map((a) => a.id);
+  return { highlights: best(HIGHLIGHTS), film: best(FILM), assets: newestFirst(all) };
 }

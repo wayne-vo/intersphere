@@ -56,7 +56,7 @@ export function useReviewPhotos(kind: ReviewKind, id: string, enabled: boolean) 
   return useQuery({
     enabled,
     queryKey: ["photos", "review", kind, id],
-    queryFn: () => api<{ highlights: string[]; assets: Asset[]; trip?: TripReview; pending?: boolean }>(`/photos/reviews/${kind}/${id}`),
+    queryFn: () => api<{ highlights: string[]; film: string[]; assets: Asset[]; trip?: TripReview; pending?: boolean }>(`/photos/reviews/${kind}/${id}`),
     staleTime: 5 * 60_000,
     retry: (n, err) => n < 2 && !(err instanceof ApiError && err.code === "not_found"),
     refetchInterval: (q) => (q.state.data?.pending ? 3000 : false),
