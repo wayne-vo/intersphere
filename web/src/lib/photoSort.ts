@@ -2,6 +2,7 @@ import { dateText } from "./intl";
 import { useSyncExternalStore } from "react";
 import { api } from "./api";
 import type { Asset } from "./photos";
+import { findBlurry } from "./sharpness";
 
 /**
  * Sorting out photos (pages/photos/SortPage.tsx): decisions are applied right away – "trash" moves the
@@ -96,11 +97,12 @@ export interface Pile {
 }
 
 export const RANDOM_SIZE = 30;
+const BLURRY_SIZE = 30;
 
 type Bucket = { bucket: string; count: number };
 
-/** Loads what the address asks for: ?month= | ?album= | ?folder=[&sub=1] | ?pile=random | ?pile=memories; &all=1 includes kept photos. */
-export async function loadPile(params: URLSearchParams): Promise<Pile> {
+/** Loads what the address asks for: ?month= | ?album= | ?folder=[&sub=1] | ?pile=random | memories | screenshots | blurry; &all=1 includes kept photos. */
+export async function loadPile(params: URLSearchParams, onProgress: (checked: number, total: number) => void = () => undefined): Promise<Pile> {
   // Decisions still on their way would bring photos back that were just sorted.
   await saveDecisions();
   const month = params.get("month");
@@ -127,11 +129,15 @@ export async function loadPile(params: URLSearchParams): Promise<Pile> {
     name = info.name;
   } else if (params.get("pile") === "memories") {
     assets = (await api<{ year: number; assets: Asset[] }[]>("/photos/memories")).flatMap((m) => m.assets);
+  } else if (params.get("pile") === "screenshots" || params.get("pile") === "blurry") {
+    assets = await api<Asset[]>(`/photos/cleanup/${params.get("pile")}`);
   } else {
     assets = await randomMonths();
   }
   const kept = params.get("all") ? new Set<string>() : await keptAmong(assets);
   const open = assets.filter((a) => !kept.has(a.id));
+  // Kept photos are left out before measuring, so every pile brings new ones.
+  if (params.get("pile") === "blurry") return { assets: await findBlurry(open, BLURRY_SIZE, onProgress), kept: kept.size };
   return { assets: params.get("pile") === "random" ? shuffle(open).slice(0, RANDOM_SIZE) : open, kept: kept.size, name };
 }
 

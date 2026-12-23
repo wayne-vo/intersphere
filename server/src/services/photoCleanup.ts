@@ -138,3 +138,70 @@ export async function resolveDuplicates(ctx: Ctx, groups: Resolution[]): Promise
   if (keep.length) await call(S, ctx.target, "/api/assets", { method: "PUT", headers: json(ctx), body: JSON.stringify({ ids: keep, duplicateId: null }) });
   return [];
 }
+
+// ---- Suggestions for sorting out ---------------------------------------------------------------
+
+type Found = Parameters<typeof immich.toAsset>[0] & { originalFileName?: string };
+type FoundPage = { assets?: { items?: Found[]; nextPage?: string | null } };
+
+async function searchPage(ctx: Ctx, kind: "metadata" | "smart", filter: Record<string, unknown>): Promise<{ items: Found[]; more: boolean }> {
+  const res = await callJson<FoundPage>(S, ctx.target, `/api/search/${kind}`, {
+    method: "POST",
+    headers: json(ctx),
+    body: JSON.stringify({ type: "IMAGE", visibility: "timeline", withExif: true, ...filter }),
+    timeoutMs: 60_000,
+  });
+  return { items: res.assets?.items ?? [], more: !!res.assets?.nextPage };
+}
+
+const SCREENSHOT_NAME = /screen[\s_-]?shot|bildschirm(foto|aufnahme)|capture d.écran|captura de pantalla/i;
+
+/**
+ * Immich does not know screenshots. They are pictures without a camera that are called so, are PNGs shaped
+ * like a screen, or have the long shape of today's phone screens (which survives sending and re-saving).
+ */
+function isScreenshot(a: Found) {
+  const name = a.originalFileName ?? "";
+  if (SCREENSHOT_NAME.test(name)) return true;
+  const w = a.width ?? a.exifInfo?.exifImageWidth ?? 0;
+  const h = a.height ?? a.exifInfo?.exifImageHeight ?? 0;
+  if (!w || !h) return false;
+  if (/\.png$/i.test(name) && Math.min(w, h) >= 640) {
+    const long = Math.max(w, h) / Math.min(w, h);
+    // Phones from 16:9 on; 4:3 only in the exact sizes of iPads.
+    return (long >= 1.77 && long <= 2.25) || [1488, 1536, 1620, 1640, 1668, 2048, 2064].includes(Math.min(w, h));
+  }
+  return h / w >= 2.12 && h / w <= 2.24;
+}
+
+export async function screenshots(ctx: Ctx): Promise<Asset[]> {
+  const out: Found[] = [];
+  const PARALLEL = 3;
+  try {
+    for (let page = 1, more = true; more && page < 60; page += PARALLEL) {
+      const pages = await Promise.all(Array.from({ length: PARALLEL }, (_, i) => searchPage(ctx, "metadata", { make: null, order: "desc", size: 1000, page: page + i })));
+      for (const p of pages) out.push(...p.items.filter(isScreenshot));
+      more = pages[PARALLEL - 1].more;
+    }
+  } catch (err) {
+    // Older versions cannot search for "no camera": by name only.
+    if (!(err instanceof ServiceError) || err.status !== 400) throw err;
+    for (const originalFileName of ["screenshot", "bildschirmfoto"]) out.push(...(await searchPage(ctx, "metadata", { originalFileName, order: "desc", size: 1000, page: 1 })).items);
+  }
+  return [...new Map(out.map((a) => [a.id, immich.toAsset(a)])).values()].sort((x, y) => y.createdAt.localeCompare(x.createdAt));
+}
+
+const BLURRY_QUERIES = ["a blurry out of focus photo", "a shaky photo with motion blur"];
+
+/** Photos that look blurry to Immich's image search, most likely first. Only a guess: the browser measures them. */
+export async function blurryCandidates(ctx: Ctx): Promise<Asset[]> {
+  const lists = await Promise.all(BLURRY_QUERIES.map((query) => searchPage(ctx, "smart", { query, page: 1, size: 500 })));
+  const rank = new Map<string, { asset: Asset; at: number }>();
+  for (const { items } of lists)
+    items.forEach((a, at) => {
+      const seen = rank.get(a.id);
+      if (!seen) rank.set(a.id, { asset: immich.toAsset(a), at });
+      else seen.at = Math.min(seen.at, at);
+    });
+  return [...rank.values()].sort((x, y) => x.at - y.at).map((x) => x.asset);
+}

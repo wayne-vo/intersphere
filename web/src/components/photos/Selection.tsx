@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, CheckCircle2, Download, FolderInput, FolderMinus, Heart, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
+import { Archive, CalendarClock, CheckCircle2, Download, FolderInput, FolderMinus, Heart, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
+import { EditDetailsDialog } from "./EditDetails";
 import { AddToFolderDialog } from "./FolderPicker";
 import { api } from "@/lib/api";
 import { download } from "@/lib/download";
@@ -125,7 +126,7 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
   const qc = useQueryClient();
   const ids = [...sel.selected];
   const n = ids.length;
-  const [dialog, setDialog] = useState<"album" | "folder" | "share" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"album" | "folder" | "details" | "share" | "delete" | null>(null);
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["photos"] });
     sel.clear();
@@ -139,6 +140,7 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
   const actions: SelectionAction[] = custom?.(ids, done) ?? [
     { key: "album", label: t("photos.addToAlbum"), icon: <ImagePlus />, onClick: () => setDialog("album") },
     { key: "folder", label: t("photos.toFolder"), icon: <FolderInput />, onClick: () => setDialog("folder") },
+    { key: "details", label: t("photos.edit.action"), icon: <CalendarClock />, onClick: () => setDialog("details") },
     { key: "share", label: t("share.link"), icon: <Link2 />, onClick: () => setDialog("share") },
     { key: "download", label: t("files.download"), icon: <Download />, onClick: () => download(ids.map((id) => ({ url: original(id) }))) },
     { key: "fav", label: t("files.favorite"), icon: <Heart />, onClick: () => fav.mutate(), busy: fav.isPending },
@@ -180,6 +182,7 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
       </div>
       {dialog === "folder" && <AddToFolderDialog ids={ids} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "album" && <AlbumPickerDialog ids={ids} folderId={folderId} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "details" && <EditDetailsDialog ids={ids} onClose={() => setDialog(null)} onDone={sel.clear} />}
       {dialog === "share" && (
         <ShareLinkDialog
           title={t("share.link")}
