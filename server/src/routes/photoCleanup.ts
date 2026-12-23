@@ -7,7 +7,7 @@ import { ctxFor, pageQ, uuid } from "./photos.js";
 
 const idList = z.object({ ids: z.array(uuid).min(1).max(5000) });
 
-/** /api/photos/cleanup – trash, archive and duplicates. */
+/** /api/photos/cleanup – trash, archive, duplicates and suggestions for sorting out. */
 export const cleanupRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
@@ -41,6 +41,10 @@ export const cleanupRoutes = new Hono<AppEnv>()
     await cleanup.setVisibility(ctxFor(c), body.ids, body.archived ? "archive" : "timeline");
     return c.json({ ok: true });
   })
+
+  // Piles for "Aussortieren".
+  .get("/screenshots", async (c) => c.json(await cleanup.screenshots(ctxFor(c))))
+  .get("/blurry", async (c) => c.json(await cleanup.blurryCandidates(ctxFor(c))))
 
   .get("/duplicates", async (c) => c.json(await cleanup.duplicates(ctxFor(c))))
   /** Every photo of a group is named, either to keep or for the trash. At least one stays. */
