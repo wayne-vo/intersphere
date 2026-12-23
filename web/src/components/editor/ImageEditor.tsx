@@ -9,11 +9,13 @@ import {
   Contrast,
   Crop,
   Droplet,
+  Eraser,
   Eye,
   FlipHorizontal2,
   Focus,
   Grid3x3,
   Highlighter,
+  Image as ImageIcon,
   Lightbulb,
   Moon,
   MousePointer2,
@@ -32,12 +34,18 @@ import {
   Triangle,
   Type,
   Undo2,
+  UserRound,
   WandSparkles,
 } from "lucide-react";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { download, needsShareSheet, shareFiles } from "@/lib/download";
 import { Spinner, cn } from "@/components/ui";
 import { useIsDesktop } from "@/components/files/FileCollection";
+import { Cancelled, enhance } from "@/lib/ai/enhance";
+import { erase, isLoop, type Stroke } from "@/lib/ai/erase";
+import { releaseModel } from "@/lib/ai/runtime";
+import { subjectAlpha } from "@/lib/ai/subject";
+import { SourceComposer, hasSourceEdit, sourceSize, type Background, type Patch } from "@/lib/sourceEdit";
 import { editedName, editedType, editorOpened, type SaveOption } from "@/lib/editSave";
 import {
   ADJUST_GROUPS,
@@ -63,6 +71,7 @@ import {
   moveObj,
   objBounds,
   outSize,
+  pixelBudget,
   renderFinal,
   rotateLeft,
   scaleAdjust,
@@ -80,10 +89,12 @@ import {
   type Rect,
 } from "@/lib/imageEdit";
 
-type Mode = "adjust" | "filters" | "crop" | "markup";
+type Mode = "adjust" | "filters" | "crop" | "markup" | "ai";
+type AiTool = "erase" | "bg" | "enhance";
 type Tool = "pen" | "marker" | "arrow" | "rect" | "ellipse" | "text" | "pixel" | "select";
 
 const COLORS = ["#ffffff", "#111111", "#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#007aff", "#af52de"];
+const BACKDROPS = ["#ffffff", "#e9e6e1", "#8e8e93", "#111111", "#bfe3f5", "#cfe8cf", "#f7d9d0", "#ffd60a", "#34c759", "#007aff"];
 const TOOLS: { id: Tool; icon: ReactNode }[] = [
   { id: "pen", icon: <Pen /> },
   { id: "marker", icon: <Highlighter /> },
@@ -121,6 +132,7 @@ const RATIOS: { id: string; r: number | "orig" | null }[] = [
 ];
 let nextId = 1;
 
+const scaledPatch = (p: Patch, by: number): Patch => ({ ...p, x: p.x * by, y: p.y * by, w: p.w * by, h: p.h * by });
 
 interface Loaded {
   src: HTMLCanvasElement;
@@ -184,6 +196,7 @@ export default function ImageEditor({
   const { t } = useT();
   const desktop = useIsDesktop();
   const adjuster = useMemo(() => new Adjuster(), []);
+  const composer = useMemo(() => new SourceComposer(), []);
   const [pic, setPic] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [st, setSt] = useState<EditState>(EMPTY_EDIT);
@@ -198,6 +211,12 @@ export default function ImageEditor({
   const [drag, setDrag] = useState<Pt | null>(null);
   const [ratio, setRatio] = useState<string>("free");
   const [textIn, setTextIn] = useState<{ disp: Pt; screen: Pt; value: string; editId?: number } | null>(null);
+  const [aiTool, setAiTool] = useState<AiTool>("erase");
+  const [brush, setBrush] = useState(6);
+  const [stroke, setStroke] = useState<Stroke | null>(null);
+  /** Running AI work: `load` while the model is fetched, then `done` (both 0…1, null = unknown). */
+  const [busy, setBusy] = useState<{ text: MessageKey; load: number | null; done: number | null; cancel?: () => void } | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
   const [compare, setCompare] = useState(false);
   const [focusKey, setFocusKey] = useState<AdjustKey>("exposure");
   const [autoPicked, setAutoPicked] = useState(false);
@@ -208,7 +227,10 @@ export default function ImageEditor({
   const stage = useRef<HTMLDivElement>(null);
   const view = useRef<HTMLCanvasElement>(null);
   const geoC = useRef<HTMLCanvasElement>(canvasOf(1, 1));
-  const geoKey = useRef("");
+  const geoKey = useRef<unknown[]>([]);
+  const originalC = useRef<HTMLCanvasElement | null>(null);
+  const alive = useRef(true);
+  const imageInput = useRef<HTMLInputElement>(null);
   const geoVersion = useRef(0);
   const ptr = useRef<{ start: Pt; id?: number } | null>(null);
 
@@ -268,6 +290,17 @@ export default function ImageEditor({
     };
   }, []);
 
+  // Free the models (up to several hundred MB while running) and pictures when the editor closes.
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      composer.free();
+      void releaseModel("lama");
+      void releaseModel("realesrgan");
+    };
+  }, [composer]);
+
   // Free the GPU context when the editor closes.
   useEffect(() => () => void adjuster.gl?.getExtension("WEBGL_lose_context")?.loseContext(), [adjuster]);
 
@@ -282,8 +315,10 @@ export default function ImageEditor({
   }, [pic]);
 
   // ---- Layout of the picture on screen ----
-  const srcW = pic?.src.width ?? 1;
-  const srcH = pic?.src.height ?? 1;
+  const { w: srcW, h: srcH } = pic ? sourceSize(pic.src, st.src) : { w: 1, h: 1 };
+  /** The picture with its source edits, at least as fine as `scale`; draw it with `srcSize`. */
+  const composed = (scale: number) => composer.render(pic!.src, stRef.current.src, scale);
+  const srcSize = { w: srcW, h: srcH };
   const cropping = mode === "crop";
   const withCrop = !cropping;
   const out = outSize(srcW, srcH, st.geo, withCrop);
@@ -304,13 +339,15 @@ export default function ImageEditor({
   useEffect(() => {
     const c = view.current;
     if (!c || !pic || !box.w) return;
-    const key = `${JSON.stringify(st.geo)}|${withCrop}|${pv}`;
-    if (key !== geoKey.current) {
-      drawGeometry(geoC.current, pic.src, st.geo, withCrop, pv);
+    const key = [st.src, st.geo, withCrop, pv, pic];
+    if (key.some((v, i) => v !== geoKey.current[i])) {
+      drawGeometry(geoC.current, composer.render(pic.src, st.src, pv), st.geo, withCrop, pv, srcSize);
       geoKey.current = key;
       geoVersion.current++;
+      originalC.current = null;
     }
-    const g = geoC.current;
+    if (compare && hasSourceEdit(st.src)) originalC.current ??= drawGeometry(canvasOf(1, 1), pic.src, st.geo, withCrop, pv, srcSize);
+    const g = (compare && originalC.current) || geoC.current;
     const adjusted = compare || isNeutral(st.look) ? g : adjuster.render(g, st.look, String(geoVersion.current), { scale: pv });
     if (c.width !== g.width) c.width = g.width;
     if (c.height !== g.height) c.height = g.height;
@@ -321,6 +358,22 @@ export default function ImageEditor({
     const objs = st.objs.map((o) => (drag && o.id === sel ? moveObj(o, drag, M, Minv) : o));
     for (const o of objs) if (o.id !== textIn?.editId) drawObj(ctx, mapObj(o, M, k), adjusted, c.width, c.height);
     if (draft) drawObj(ctx, mapObj(draft, M, k), adjusted, c.width, c.height);
+    if (stroke) {
+      const own = canvasOf(c.width, c.height);
+      const x = own.getContext("2d")!;
+      x.setTransform(M);
+      x.lineCap = x.lineJoin = "round";
+      x.lineWidth = stroke.w;
+      x.strokeStyle = x.fillStyle = "#ff2d78";
+      x.beginPath();
+      stroke.pts.forEach((p, i) => (i ? x.lineTo(p.x, p.y) : x.moveTo(p.x, p.y)));
+      if (stroke.pts.length === 1) x.lineTo(stroke.pts[0].x + 0.1, stroke.pts[0].y);
+      x.stroke();
+      if (isLoop(stroke)) x.fill();
+      ctx.globalAlpha = 0.55;
+      ctx.drawImage(own, 0, 0);
+      ctx.globalAlpha = 1;
+    }
     const s = objs.find((o) => o.id === sel);
     if (s && mode === "markup" && tool === "select") {
       const r = objBounds(mapObj(s, M, k), ctx);
@@ -367,10 +420,16 @@ export default function ImageEditor({
   };
 
   const down = (e: React.PointerEvent) => {
-    if (!pic) return;
-    if (mode === "adjust" || mode === "filters") {
+    if (!pic || busy) return;
+    if (mode === "ai" && aiTool === "erase") {
+      (e.target as Element).setPointerCapture(e.pointerId);
+      setAiError(null);
+      setStroke({ pts: [toSrc(toDisp(e))], w: (brush * unit * 6) / k });
+      return;
+    }
+    if (mode === "adjust" || mode === "filters" || mode === "ai") {
       // Hold on the picture to compare with the original.
-      if (!isNeutral(st.look)) setCompare(true);
+      if (!isNeutral(st.look) || hasSourceEdit(st.src)) setCompare(true);
       return;
     }
     if (mode !== "markup") return;
@@ -407,6 +466,15 @@ export default function ImageEditor({
     else setDraft({ id: nextId++, t: tool, a: sp, b: sp, color, w });
   };
   const moveP = (e: React.PointerEvent) => {
+    if (stroke && !busy) {
+      const p = toDisp(e);
+      setStroke((s) => {
+        if (!s) return s;
+        const last = transformPt(M, s.pts[s.pts.length - 1]);
+        return Math.hypot(p.x - last.x, p.y - last.y) < unit * 0.8 ? s : { ...s, pts: [...s.pts, toSrc(p)] };
+      });
+      return;
+    }
     const s = ptr.current;
     if (!s || mode !== "markup") return;
     const p = toDisp(e);
@@ -433,6 +501,10 @@ export default function ImageEditor({
   };
   const up = () => {
     setCompare(false);
+    if (stroke && !busy) {
+      void runErase(stroke);
+      return;
+    }
     const s = ptr.current;
     ptr.current = null;
     if (!s || mode !== "markup") return;
@@ -463,6 +535,88 @@ export default function ImageEditor({
     if (sel == null) return;
     commit({ ...st, objs: st.objs.filter((o) => o.id !== sel) });
     setSel(null);
+  };
+
+  // ---- AI tools (all on this device) ----
+  const aiRun = async (text: MessageKey, work: (h: { load: (p: number) => void; done: (p: number) => void }) => Promise<EditState | null>, cancel?: () => void) => {
+    setAiError(null);
+    setBusy({ text, load: null, done: null, cancel });
+    // Let the message appear before the pictures are prepared.
+    await new Promise((r) => setTimeout(r, 30));
+    try {
+      const next = await work({
+        load: (p) => alive.current && setBusy((b) => b && { ...b, load: p }),
+        done: (p) => alive.current && setBusy((b) => b && { ...b, done: p }),
+      });
+      if (alive.current && next) commit(next);
+    } catch (err) {
+      if (err instanceof Cancelled || !alive.current) return;
+      console.warn("editor ai:", err);
+      setAiError(err instanceof Error && err.message === "no_subject" ? t("editor.ai.noSubject") : t("editor.ai.failed"));
+    } finally {
+      composer.dropFull();
+      if (alive.current) {
+        setBusy(null);
+        setStroke(null);
+      }
+    }
+  };
+  const findSubject = async (s: EditState["src"], load: (p: number) => void) => subjectAlpha(composer.base(pic!.src, s), load);
+  const runErase = (stroke: Stroke) =>
+    aiRun("editor.ai.erasing", async ({ load }) => {
+      const cur = stRef.current;
+      const patch = await erase(composer.base(pic!.src, cur.src), stroke, load);
+      if (!patch) return null;
+      const src = { ...cur.src, patches: [...cur.src.patches, patch] };
+      // What was erased may have been part of the subject.
+      if (src.bg) src.bg = { ...src.bg, mask: await findSubject(src, load) };
+      return { ...cur, src };
+    });
+  const setBg = (change: Partial<Background> & { mode: Background["mode"] }) => {
+    const cur = stRef.current;
+    const old = cur.src.bg;
+    if (old) return commit({ ...cur, src: { ...cur.src, bg: { ...old, ...change } } });
+    void aiRun("editor.ai.subject", async ({ load }) => ({
+      ...cur,
+      src: { ...cur.src, bg: { amount: 45, color: BACKDROPS[0], image: null, ...change, mask: await findSubject(cur.src, load) } },
+    }));
+  };
+  const pickBgImage = async (file: File | undefined) => {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    try {
+      const { src } = await loadPicture([url], file.type);
+      setBg({ mode: "image", image: src });
+    } catch {
+      setAiError(t("editor.loadFailed"));
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+  const runEnhance = (factor: 1 | 2 | 4) => {
+    const stop = new AbortController();
+    void aiRun(
+      "editor.ai.enhancing",
+      async ({ load, done }) => {
+        const cur = stRef.current;
+        // Choosing another size starts again from the picture before, not from the result.
+        const plain = cur.src.enhanced && !cur.src.patches.length ? cur.src.enhanced.plain : composer.base(pic!.src, cur.src);
+        const canvas = await enhance(plain, factor, { onLoad: load, onProgress: done, signal: stop.signal });
+        return resized(cur, canvas.width / sourceSize(pic!.src, cur.src).w, { ...cur.src, patches: [], enhanced: { canvas, plain, factor, amount: cur.src.enhanced?.amount ?? 80 } });
+      },
+      () => stop.abort(),
+    );
+  };
+  /** Crop and mark-up move along when the picture gets another size. */
+  const resized = (s: EditState, by: number, src: EditState["src"]): EditState => {
+    const c = s.geo.crop;
+    const m = new DOMMatrix().scale(by);
+    return {
+      ...s,
+      src,
+      geo: { ...s.geo, crop: c && { x: c.x * by, y: c.y * by, w: c.w * by, h: c.h * by } },
+      objs: by === 1 ? s.objs : s.objs.map((o) => mapObj(o, m, by)),
+    };
   };
 
   // ---- Crop ----
@@ -539,6 +693,7 @@ export default function ImageEditor({
   };
 
   const chooseMode = (m: Mode) => {
+    if (busy) return;
     if (textIn) closeText();
     setSel(null);
     setMode(m);
@@ -565,12 +720,16 @@ export default function ImageEditor({
     if (done) commit(next);
     else live(next);
   };
+  const autoSource = () => {
+    const s = Math.min(1, 400 / Math.max(srcW, srcH));
+    return drawGeometry(canvasOf(1, 1), composed(s), st.geo, true, s, srcSize);
+  };
   const toggleAuto = () => {
     if (!pic) return;
     if (autoOn) {
       setAuto(null);
       commit({ ...st, look: { ...st.look, adjust: NO_ADJUST } });
-    } else applyAuto(autoAdjust(drawGeometry(canvasOf(1, 1), pic.src, st.geo, true, Math.min(1, 400 / Math.max(srcW, srcH)))), 100, true);
+    } else applyAuto(autoAdjust(autoSource()), 100, true);
   };
   const autoFocus = autoOn && autoPicked;
   const autoSlider = autoOn && (
@@ -590,7 +749,7 @@ export default function ImageEditor({
   const thumbs = useMemo(() => {
     if (mode !== "filters" || !pic) return null;
     const thumbScale = Math.min(1, 160 / Math.max(out.w, out.h));
-    const small = drawGeometry(canvasOf(1, 1), pic.src, st.geo, true, thumbScale);
+    const small = drawGeometry(canvasOf(1, 1), composed(thumbScale), st.geo, true, thumbScale, srcSize);
     const a = new Adjuster();
     const res = Object.fromEntries(
       FILTER_IDS.map((f) => [f, a.ok ? a.render(small, { adjust: st.look.adjust, filter: f, filterAmount: 100 }, f, { scale: thumbScale }).toDataURL("image/jpeg", 0.8) : small.toDataURL()]),
@@ -598,7 +757,7 @@ export default function ImageEditor({
     a.gl?.getExtension("WEBGL_lose_context")?.loseContext();
     return res;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, pic, st.geo, st.look.adjust]);
+  }, [mode, pic, st.src, st.geo, st.look.adjust]);
 
   // ---- Finish ----
   const changed = !isUnchanged(st);
@@ -606,7 +765,7 @@ export default function ImageEditor({
     if (!pic) throw new Error("not loaded");
     const exporter = new Adjuster();
     try {
-      const canvas = renderFinal(pic.src, stRef.current, exporter);
+      const canvas = renderFinal(pic.src, stRef.current, exporter, composer);
       const type = editedType(pic.mime);
       let blob = await canvasToBlob(canvas, type);
       if (type === "image/jpeg" && pic.bytes) {
@@ -615,6 +774,7 @@ export default function ImageEditor({
       }
       return new File([blob], editedName(name, type), { type, lastModified: Date.now() });
     } finally {
+      composer.dropFull();
       exporter.gl?.getExtension("WEBGL_lose_context")?.loseContext();
     }
   };
@@ -651,6 +811,7 @@ export default function ImageEditor({
       if (textIn || (e.target as HTMLElement)?.tagName === "INPUT") return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
+        if (busy) return;
         if (e.shiftKey) redo();
         else undo();
       } else if ((e.key === "Backspace" || e.key === "Delete") && sel != null) delSel();
@@ -663,11 +824,12 @@ export default function ImageEditor({
     return () => window.removeEventListener("keydown", key);
   });
 
-  const scaledDown = pic && (pic.natural.w > srcW + 1 || pic.natural.h > srcH + 1);
+  const scaledDown = pic && (pic.natural.w > pic.src.width + 1 && !st.src.enhanced);
   const finalSize = pic ? outSize(srcW, srcH, st.geo, true) : null;
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   const selObj = st.objs.find((o) => o.id === sel);
   const MODES: { id: Mode; icon: ReactNode; label: string }[] = [
+    { id: "ai", icon: <Sparkles />, label: t("editor.ai") },
     { id: "adjust", icon: <SlidersHorizontal />, label: t("editor.adjust") },
     { id: "filters", icon: <Blend />, label: t("editor.filters") },
     { id: "crop", icon: <Crop />, label: t("editor.crop") },
@@ -884,7 +1046,137 @@ export default function ImageEditor({
     </div>
   );
 
-  const panel = mode === "adjust" ? adjustPanel : mode === "filters" ? filterPanel : mode === "crop" ? cropPanel : markupPanel;
+  const { bg, enhanced } = st.src;
+  const plainSize = enhanced && !st.src.patches.length ? { w: enhanced.plain.width, h: enhanced.plain.height } : srcSize;
+  const fits = (f: number) => plainSize.w * plainSize.h * f * f <= pixelBudget() && Math.max(plainSize.w, plainSize.h) * f <= 16384;
+  const AI_TOOLS: { id: AiTool; icon: ReactNode; label: string }[] = [
+    { id: "erase", icon: <Eraser />, label: t("editor.ai.erase") },
+    { id: "bg", icon: <UserRound />, label: t("editor.ai.bg") },
+    { id: "enhance", icon: <Focus />, label: t("editor.ai.enhance") },
+  ];
+  const chip = (on: boolean) => cn("flex h-9 items-center justify-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium disabled:opacity-35 [&>svg]:size-4", on ? "bg-white text-black" : "bg-white/10 text-white/85");
+  const aiPanel = (
+    <div className={cn("space-y-4", busy && "pointer-events-none opacity-50")}>
+      <div className="grid grid-cols-3 gap-1.5">
+        {AI_TOOLS.map((x) => (
+          <button
+            key={x.id}
+            onClick={() => (setAiTool(x.id), setAiError(null))}
+            className={cn("flex min-w-0 flex-col items-center gap-1 rounded-xl px-1 py-2 text-[11px] [&>svg]:size-5", aiTool === x.id ? "bg-white/15 text-white" : "text-white/65 hover:bg-white/5")}
+          >
+            {x.icon}
+            <span className="w-full truncate text-center">{x.label}</span>
+          </button>
+        ))}
+      </div>
+      {aiTool === "erase" && (
+        <div className="space-y-2 px-1">
+          <div className="flex items-center gap-3">
+            <span className="text-[13px] text-white/70">{t("editor.ai.brush")}</span>
+            <input type="range" min={1} max={16} value={brush} onChange={(e) => setBrush(Number(e.target.value))} aria-label={t("editor.ai.brush")} className="ed-range min-w-0 flex-1" />
+          </div>
+          <p className="text-[12.5px] text-white/60">{t("editor.ai.eraseHint")}</p>
+        </div>
+      )}
+      {aiTool === "bg" && (
+        <div className="space-y-3 px-1">
+          <div className="grid grid-cols-4 gap-1.5">
+            <button className={chip(!bg)} onClick={() => bg && commit({ ...st, src: { ...st.src, bg: null } })}>
+              {t("editor.original")}
+            </button>
+            <button className={chip(bg?.mode === "blur")} onClick={() => setBg({ mode: "blur" })}>
+              {t("editor.ai.blur")}
+            </button>
+            <button className={chip(bg?.mode === "color")} onClick={() => setBg({ mode: "color" })}>
+              {t("editor.ai.color")}
+            </button>
+            <button className={chip(bg?.mode === "image")} onClick={() => imageInput.current?.click()}>
+              <ImageIcon /> {t("editor.ai.image")}
+            </button>
+          </div>
+          <input
+            ref={imageInput}
+            type="file"
+            accept="image/*"
+            hidden
+            onChange={(e) => {
+              void pickBgImage(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+          {bg?.mode === "blur" && (
+            <div className="flex items-center gap-3">
+              <span className="text-[13px] text-white/70">{t("editor.strength")}</span>
+              <div className="flex-1">
+                <EditSlider
+                  value={bg.amount}
+                  min={0}
+                  max={100}
+                  label={t("editor.strength")}
+                  onChange={(amount) => live({ ...stRef.current, src: { ...stRef.current.src, bg: { ...bg, amount } } })}
+                  onCommit={() => commit()}
+                  onReset={() => setBg({ mode: "blur", amount: 45 })}
+                />
+              </div>
+              <span className="w-8 text-right text-[12px] tabular-nums text-white/60">{bg.amount}</span>
+            </div>
+          )}
+          {bg?.mode === "color" && (
+            <div className="flex flex-wrap items-center gap-2">
+              {BACKDROPS.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => setBg({ mode: "color", color: c })}
+                  aria-label={c}
+                  className={cn("size-7 rounded-full border-2", bg.color === c ? "border-white ring-2 ring-white/40" : "border-white/25")}
+                  style={{ background: c }}
+                />
+              ))}
+            </div>
+          )}
+          {!bg && <p className="text-[12.5px] text-white/60">{t("editor.ai.bgHint")}</p>}
+        </div>
+      )}
+      {aiTool === "enhance" && (
+        <div className="space-y-3 px-1">
+          <div className="grid grid-cols-4 gap-1.5">
+            <button className={chip(!enhanced)} onClick={() => enhanced && commit(resized(st, 1 / enhanced.factor, { ...st.src, enhanced: null, patches: st.src.patches.map((p) => scaledPatch(p, 1 / enhanced.factor)) }))}>
+              {t("editor.original")}
+            </button>
+            {([1, 2, 4] as const).map((f) => (
+              <button key={f} className={chip(enhanced?.factor === f)} disabled={!fits(f)} onClick={() => enhanced?.factor !== f && runEnhance(f)}>
+                {f === 1 ? t("editor.ai.sharpen") : `${f}×`}
+              </button>
+            ))}
+          </div>
+          {enhanced && (
+            <div className="flex items-center gap-3">
+              <span className="text-[13px] text-white/70">{t("editor.strength")}</span>
+              <div className="flex-1">
+                <EditSlider
+                  value={enhanced.amount}
+                  min={0}
+                  max={100}
+                  label={t("editor.strength")}
+                  onChange={(amount) => live({ ...stRef.current, src: { ...stRef.current.src, enhanced: { ...enhanced, amount } } })}
+                  onCommit={() => commit()}
+                  onReset={() => commit({ ...stRef.current, src: { ...stRef.current.src, enhanced: { ...enhanced, amount: 80 } } })}
+                />
+              </div>
+              <span className="w-8 text-right text-[12px] tabular-nums text-white/60">{enhanced.amount}</span>
+            </div>
+          )}
+          <p className="text-[12.5px] text-white/60">
+            {enhanced ? `${srcW} × ${srcH} px` : t("editor.ai.enhanceHint")}
+            {!enhanced && !fits(4) && ` ${t("editor.ai.tooBig")}`}
+          </p>
+        </div>
+      )}
+      {aiError && <p className="px-1 text-[12.5px] text-[#ff6369]">{aiError}</p>}
+    </div>
+  );
+
+  const panel = mode === "ai" ? aiPanel : mode === "adjust" ? adjustPanel : mode === "filters" ? filterPanel : mode === "crop" ? cropPanel : markupPanel;
   const tabs = (
     <div className={cn("flex", desktop ? "gap-1 rounded-xl bg-white/5 p-1" : "justify-around")}>
       {MODES.map((m) => (
@@ -920,10 +1212,10 @@ export default function ImageEditor({
           {t("common.cancel")}
         </button>
         <div className="flex flex-1 items-center justify-center gap-1">
-          <IconBtn label={t("editor.undo")} onClick={undo} disabled={!past.length}>
+          <IconBtn label={t("editor.undo")} onClick={undo} disabled={!past.length || !!busy}>
             <Undo2 />
           </IconBtn>
-          <IconBtn label={t("editor.redo")} onClick={redo} disabled={!future.length}>
+          <IconBtn label={t("editor.redo")} onClick={redo} disabled={!future.length || !!busy}>
             <Redo2 />
           </IconBtn>
           <IconBtn
@@ -939,7 +1231,7 @@ export default function ImageEditor({
         </div>
         <button
           onClick={() => (changed ? setSaveMenu(true) : onClose())}
-          disabled={!pic}
+          disabled={!pic || !!busy}
           className="rounded-full bg-[#ffcc00] px-4 py-1.5 text-[15px] font-semibold text-black disabled:opacity-50"
         >
           {t("editor.done")}
@@ -956,7 +1248,7 @@ export default function ImageEditor({
             <div className="relative" style={{ width: out.w * cssScale, height: out.h * cssScale }}>
               <canvas
                 ref={view}
-                className={cn("absolute inset-0 size-full touch-none", mode === "markup" && (tool === "text" ? "cursor-text" : tool === "select" ? "cursor-default" : "cursor-crosshair"))}
+                className={cn("absolute inset-0 size-full touch-none", mode === "ai" && aiTool === "erase" && "cursor-crosshair", mode === "markup" && (tool === "text" ? "cursor-text" : tool === "select" ? "cursor-default" : "cursor-crosshair"))}
                 onPointerDown={down}
                 onPointerMove={moveP}
                 onPointerUp={up}
@@ -1000,6 +1292,19 @@ export default function ImageEditor({
                     ))}
                   </div>
                 </>
+              )}
+            </div>
+          )}
+          {busy && (
+            <div className="absolute bottom-4 z-10 flex max-w-[calc(100%-2rem)] items-center gap-3 rounded-full bg-black/75 py-2 pr-4 pl-3 text-[13px]" role="status">
+              <Spinner className="size-4 shrink-0 text-white" />
+              <span className="min-w-0 truncate">
+                {busy.done === null && busy.load !== null && busy.load < 1 ? `${t("editor.ai.loading")} ${Math.round(busy.load * 100)} %` : `${t(busy.text)}${busy.done !== null ? ` ${Math.round(busy.done * 100)} %` : ""}`}
+              </span>
+              {busy.cancel && (
+                <button onClick={busy.cancel} className="shrink-0 font-semibold text-[#ffcc00]">
+                  {t("common.cancel")}
+                </button>
               )}
             </div>
           )}
