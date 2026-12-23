@@ -1,6 +1,6 @@
 import { useSyncExternalStore, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import { CheckCircle2, ChevronLeft, Clock, Folder, Heart, Images, Map as MapIcon, PanelRightOpen, Sparkles, UserRound, X } from "lucide-react";
+import { CheckCircle2, ChevronLeft, Clapperboard, Clock, Folder, Heart, Images, Map as MapIcon, PanelRightOpen, Sparkles, UserRound, X } from "lucide-react";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { cn } from "@/components/ui";
 import { serviceColor } from "@/components/ServiceIcon";
@@ -14,16 +14,17 @@ import { usePhotoSelection } from "./Selection";
  * - the photos fill the rest of the screen in their own scroll frame (the app's glow stays visible
  *   around it – nothing here paints a background of its own);
  * - a solid dock floats at the bottom of the frame to switch between the sections, also from
- *   sub-pages (icons on phones, icons with labels from `md`).
+ *   sub-pages (icons on phones; labels as soon as the frame is wide enough, with icons when there is room for both).
  * No translucent gradients or blur over pictures.
  */
 
-export type PhotoSection = "timeline" | "albums" | "folders" | "people" | "map" | "favorites";
+export type PhotoSection = "timeline" | "albums" | "folders" | "people" | "reviews" | "map" | "favorites";
 export const SECTIONS: { key: PhotoSection; label: MessageKey; icon: typeof Clock }[] = [
   { key: "timeline", label: "photos.timeline", icon: Clock },
   { key: "albums", label: "photos.albums", icon: Images },
   { key: "folders", label: "photos.folders", icon: Folder },
   { key: "people", label: "photos.people", icon: UserRound },
+  { key: "reviews", label: "reviews.title", icon: Clapperboard },
   { key: "map", label: "photos.map", icon: MapIcon },
   { key: "favorites", label: "photos.favorites", icon: Heart },
 ];
@@ -193,7 +194,7 @@ export function PhotoDock({ current }: { current?: PhotoSection }) {
   const sel = usePhotoSelection();
   if (sel?.active) return null;
   return (
-    <nav className="flex items-center gap-1 rounded-full border border-line bg-surface p-1 shadow-float">
+    <nav className="flex max-w-full min-w-0 items-center gap-0.5 rounded-full border border-line bg-surface p-1 shadow-float">
       {SECTIONS.map(({ key, label, icon: Icon }) => {
         const on = key === current;
         return (
@@ -204,11 +205,11 @@ export function PhotoDock({ current }: { current?: PhotoSection }) {
             aria-current={on ? "page" : undefined}
             className={cn(
               "flex h-10 items-center justify-center gap-1.5 rounded-full transition",
-              on ? "bg-fg px-3.5 text-bg" : "w-9 text-muted hover:text-fg active:text-fg min-[400px]:w-10 md:w-auto md:px-3.5",
+              on ? "bg-fg px-3.5 text-bg" : "w-9 text-muted hover:text-fg active:text-fg min-[400px]:w-10 @min-[570px]:w-auto @min-[570px]:px-2 @min-[790px]:px-3.5",
             )}
           >
-            <Icon className="size-[19px] shrink-0" strokeWidth={2.1} />
-            <span className={cn("text-[13.5px] font-semibold whitespace-nowrap", !on && "hidden md:inline")}>{t(label)}</span>
+            <Icon className={cn("size-[19px] shrink-0", !on && "@min-[570px]:hidden @min-[790px]:block")} strokeWidth={2.1} />
+            <span className={cn("text-[13.5px] font-semibold whitespace-nowrap", !on && "hidden @min-[570px]:inline")}>{t(label)}</span>
           </button>
         );
       })}
