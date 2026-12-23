@@ -1,3 +1,4 @@
+import { useCallback } from "react";
 import { useInfiniteQuery, useQuery, type QueryClient } from "@tanstack/react-query";
 import { thumbHashToDataURL } from "thumbhash";
 import { api, useStatus } from "./api";
@@ -12,6 +13,12 @@ export interface Asset {
   favorite: boolean;
   /** Base64 ThumbHash from Immich: a blurred preview shown until the real thumbnail is there. */
   thumbhash?: string | null;
+  /** Immich user the photo belongs to; partner photos and shared albums contain other people's (`useIsMine`). */
+  owner?: string;
+  /** Id of the video part of a Live Photo. */
+  live?: string;
+  /** Top photo of a stack; `count` includes it. */
+  stack?: { id: string; count: number };
 }
 
 export interface AssetInfo extends Asset {
@@ -39,6 +46,13 @@ export interface Album {
   start: string | null;
   end: string | null;
   shared: boolean;
+  owner?: { id: string; name: string } | null;
+}
+
+export interface AlbumMember {
+  id: string;
+  name: string;
+  role: "owner" | "editor" | "viewer";
 }
 
 export interface Person {
@@ -54,8 +68,9 @@ export const personThumb = (id: string) => `/api/photos/people/${id}/thumb`;
 export const bucketKey = (b: string) => ["photos", "bucket", b] as const;
 export const bucketsKey = ["photos", "buckets"] as const;
 
-const fetchBuckets = () => api<{ bucket: string; count: number }[]>("/photos/buckets");
-const fetchBucket = (b: string) => api<Asset[]>(`/photos/bucket?b=${encodeURIComponent(b)}`);
+// The timeline includes partner photos (if switched on). Sorting out uses `useOwnBuckets`: only the user's own.
+const fetchBuckets = () => api<{ bucket: string; count: number }[]>("/photos/buckets?partners=1");
+const fetchBucket = (b: string) => api<Asset[]>(`/photos/bucket?partners=1&b=${encodeURIComponent(b)}`);
 
 // ---- Device cache ---------------------------------------------------------------------
 // The month list and the newest months are kept in localStorage (per user), so the photo
@@ -84,6 +99,17 @@ function writeCache(userId: string | undefined, update: (c: DeviceCache) => void
     localStorage.setItem(cacheKey(userId), JSON.stringify(c));
   } catch {
     /* storage full or unavailable – the cache is only a speed-up */
+  }
+}
+
+/** Takes the previews of these photos out of the service worker's cache (they went into the locked folder). */
+export async function dropThumbs(ids: string[]) {
+  if (!("caches" in window)) return;
+  const gone = new Set(ids);
+  for (const name of await caches.keys()) {
+    if (!name.startsWith("intersphere-thumbs-")) continue;
+    const cache = await caches.open(name);
+    for (const req of await cache.keys()) if (gone.has(/\/assets\/([^/]+)\/thumb/.exec(req.url)?.[1] ?? "")) await cache.delete(req);
   }
 }
 
@@ -128,6 +154,35 @@ export function useBucket(b: string, enabled: boolean) {
     enabled,
     staleTime: 5 * 60_000,
   });
+}
+
+export function useOwnBuckets() {
+  return useQuery({ queryKey: [...bucketsKey, "own"], queryFn: () => api<{ bucket: string; count: number }[]>("/photos/buckets"), staleTime: 60_000 });
+}
+
+export function useOwnBucket(b: string) {
+  return useQuery({ enabled: !!b, queryKey: [...bucketKey(b), "own"], queryFn: () => api<Asset[]>(`/photos/bucket?b=${encodeURIComponent(b)}`), staleTime: 5 * 60_000 });
+}
+
+/** The user's Immich id, the other people on the server, and who shares their whole library with whom. */
+export interface PhotoUsers {
+  me: string;
+  users: { id: string; name: string }[];
+  /** Partners whose photos the user may see; `inTimeline`: they are mixed into the timeline. */
+  from: { id: string; name: string; inTimeline: boolean }[];
+  /** Partners who may see the user's photos. */
+  to: { id: string; name: string }[];
+}
+export const photoUsersKey = ["photos", "users"] as const;
+
+export function usePhotoUsers(enabled = true) {
+  return useQuery({ enabled, queryKey: photoUsersKey, queryFn: () => api<PhotoUsers>("/photos/users"), staleTime: 10 * 60_000 });
+}
+
+/** Whether a photo belongs to the user – someone else's cannot be deleted, edited, marked or filed. */
+export function useIsMine() {
+  const me = usePhotoUsers().data?.me;
+  return useCallback((owner: string | undefined) => !owner || !me || owner === me, [me]);
 }
 
 /**
@@ -212,12 +267,22 @@ export function useAlbum(id: string, enabled = true) {
   return useQuery({
     enabled: enabled && !!id,
     queryKey: ["photos", "album", id],
-    queryFn: () => api<{ id: string; name: string; description: string; count: number; assets: Asset[] }>(`/photos/albums/${id}`),
+    queryFn: () => api<{ id: string; name: string; description: string; count: number; members: AlbumMember[]; assets: Asset[] }>(`/photos/albums/${id}`),
   });
 }
 
 export function usePeople() {
   return useQuery({ queryKey: ["photos", "people"], queryFn: () => api<Person[]>("/photos/people"), staleTime: 5 * 60_000 });
+}
+
+/** Everyone including hidden people, for looking after them. `like`: most similar faces first. */
+export function useAllPeople(like?: string, enabled = true) {
+  return useQuery({
+    enabled,
+    queryKey: ["photos", "people", "all", like ?? null],
+    queryFn: () => api<(Person & { hidden: boolean })[]>(`/photos/people/all${like ? `?like=${like}` : ""}`),
+    staleTime: 60_000,
+  });
 }
 
 type Paged = { items: Asset[]; nextPage: number | null };
@@ -235,6 +300,26 @@ export function usePaged(key: readonly unknown[], path: string, enabled = true) 
 
 export function useAssetInfo(id: string | null) {
   return useQuery({ queryKey: ["photos", "asset", id], queryFn: () => api<AssetInfo>(`/photos/assets/${id}`), enabled: !!id, staleTime: 5 * 60_000 });
+}
+
+/** [id, latitude, longitude] of every photo with a place, newest first, and the map styles set in Immich. */
+export interface PhotoMapData {
+  points: [string, number, number][];
+  styles: { light: string; dark: string };
+}
+
+export function usePhotoMap() {
+  return useQuery({ queryKey: ["photos", "map"], queryFn: () => api<PhotoMapData>("/photos/map"), staleTime: 5 * 60_000 });
+}
+
+/** The photos of a stack, the top one first. */
+export function useStack(id: string | undefined) {
+  return useQuery({
+    enabled: !!id,
+    queryKey: ["photos", "stack", id],
+    queryFn: () => api<{ id: string; top: string; assets: Asset[] }>(`/photos/stacks/${id}`),
+    staleTime: 5 * 60_000,
+  });
 }
 
 export function formatDuration(seconds: unknown) {

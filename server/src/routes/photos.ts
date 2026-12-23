@@ -5,6 +5,7 @@ import { resolve } from "../services/connections.js";
 import { call, ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
 import { fileIntoAlbumFolder, forgetPlacement, moveAssets, noteFiled, notePlacedAlbum, setPendingFolder } from "../services/photoPlacement.js";
+import { openCtx } from "../services/photoLocked.js";
 import * as files from "../services/files.js";
 import * as paperless from "../services/paperless.js";
 import { db, now } from "../db.js";
@@ -20,12 +21,34 @@ export function ctxFor(c: Context<AppEnv>): immich.Ctx {
 export const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
 export const pageQ = (c: Context) => z.coerce.number().int().min(1).max(1000).default(1).parse(c.req.query("page"));
 
+/** Immich refuses photos of the locked folder to the API key with one of these. */
+const REFUSED = [400, 401, 403, 404];
+
+/** An answer about one photo: also about one of the locked folder, if that is open on this device. */
+async function withLocked(c: Context<AppEnv>, get: (ctx: immich.Ctx) => Promise<object>) {
+  try {
+    return c.json(await get(ctxFor(c)));
+  } catch (err) {
+    const open = err instanceof ServiceError && REFUSED.includes(err.status ?? 0) ? openCtx(c.get("user").id, c.get("sessionHash")) : null;
+    if (!open) throw err;
+    c.header("cache-control", "no-store");
+    return c.json(await get(open));
+  }
+}
+
 async function relay(c: Context<AppEnv>, path: string, cache: string, attachment = false) {
   const ctx = ctxFor(c);
-  const h: Record<string, string> = { ...immich.headers(ctx.creds), accept: "*/*" };
   const range = c.req.header("range");
-  if (range) h.range = range;
-  const res = await call("immich", ctx.target, path, { headers: h, raw: true, stream: true, timeoutMs: 60000 });
+  const ask = ({ target, creds }: immich.Ctx) =>
+    call("immich", target, path, { headers: { ...immich.headers(creds), accept: "*/*", ...(range ? { range } : {}) }, raw: true, stream: true, timeoutMs: 60000 });
+  let res = await ask(ctx);
+  const open = REFUSED.includes(res.status) ? openCtx(c.get("user").id, c.get("sessionHash")) : null;
+  if (open) {
+    await res.body?.cancel();
+    res = await ask(open);
+    // Nothing of the locked folder stays on the device.
+    cache = "no-store";
+  }
   if (res.status === 404) throw new ServiceError("not_found", "immich");
   if (res.status >= 400) throw new ServiceError("bad_response", "immich", `HTTP ${res.status}`, res.status);
   const out = new Headers();
@@ -43,11 +66,36 @@ async function relay(c: Context<AppEnv>, path: string, cache: string, attachment
 export const photoRoutes = new Hono<AppEnv>()
   .use(requireUser)
 
-  .get("/buckets", async (c) => c.json(await immich.buckets(ctxFor(c))))
+  .get("/buckets", async (c) => c.json(await immich.buckets(ctxFor(c), c.req.query("partners") === "1" ? immich.WITH_PARTNERS : undefined)))
   .get("/memories", async (c) => c.json(await immich.memories(ctxFor(c))))
   .get("/bucket", async (c) => {
     const b = z.string().min(4).max(40).parse(c.req.query("b"));
-    return c.json(await immich.bucket(ctxFor(c), b));
+    return c.json(await immich.bucket(ctxFor(c), b, c.req.query("partners") === "1" ? immich.WITH_PARTNERS : undefined));
+  })
+
+  // ---- Other people on the same Immich: partners (whole library) and shared albums.
+  .get("/users", async (c) => c.json(await immich.peopleOnServer(ctxFor(c))))
+  .put("/partners/:id", async (c) => {
+    const body = z.object({ inTimeline: z.boolean() }).parse(await c.req.json());
+    await immich.setPartnerInTimeline(ctxFor(c), uuid.parse(c.req.param("id")), body.inTimeline);
+    return c.json({ ok: true });
+  })
+  /** Lets someone on the same Immich see all of the user's photos – or stops it. */
+  .put("/partners/:id/access", async (c) => {
+    const body = z.object({ allowed: z.boolean() }).parse(await c.req.json());
+    await immich.setPartnerAccess(ctxFor(c), uuid.parse(c.req.param("id")), body.allowed);
+    return c.json({ ok: true });
+  })
+  .put("/albums/:id/members/:userId", async (c) => {
+    const body = z.object({ role: z.enum(["editor", "viewer"]) }).parse(await c.req.json());
+    await immich.setAlbumMember(ctxFor(c), uuid.parse(c.req.param("id")), uuid.parse(c.req.param("userId")), body.role);
+    return c.json({ ok: true });
+  })
+  .delete("/albums/:id/members/:userId", async (c) => {
+    const who = z.union([z.literal("me"), uuid]).parse(c.req.param("userId"));
+    await immich.removeAlbumMember(ctxFor(c), uuid.parse(c.req.param("id")), who);
+    forgetPlacement(c.get("user").id);
+    return c.json({ ok: true });
   })
 
   .get("/albums", async (c) => c.json(await immich.albums(ctxFor(c))))
@@ -70,7 +118,7 @@ export const photoRoutes = new Hono<AppEnv>()
       else setPendingFolder(uid, album.id, body.folderId);
     }
     if (body.folderId) noteFiled(uid, [album.id], body.folderId);
-    notePlacedAlbum(uid, { id: album.id, name: body.name, cover: body.assetIds[0] ?? null, count: body.assetIds.length, start: null, end: null, shared: false, updatedAt: new Date().toISOString() }, body.folderId ?? null, body.assetIds);
+    notePlacedAlbum(uid, { id: album.id, name: body.name, cover: body.assetIds[0] ?? null, count: body.assetIds.length, start: null, end: null, shared: false, updatedAt: new Date().toISOString(), owner: null }, body.folderId ?? null, body.assetIds);
     forgetPlacement(uid);
     return c.json(album, 201);
   })
@@ -186,7 +234,8 @@ export const photoRoutes = new Hono<AppEnv>()
     return c.json(await paperless.upload({ target: pl.target, creds: pl.creds }, file, { tags: body.tag ? [body.tag] : undefined }));
   })
 
-  .get("/assets/:id", async (c) => c.json(await immich.assetInfo(ctxFor(c), uuid.parse(c.req.param("id")))))
+  .get("/assets/:id", (c) => withLocked(c, (ctx) => immich.assetInfo(ctx, uuid.parse(c.req.param("id")))))
+  .get("/assets/:id/text", (c) => withLocked(c, async (ctx) => ({ lines: await immich.photoText(ctx, uuid.parse(c.req.param("id"))) })))
   .get("/assets/:id/thumb", (c) => {
     const asked = c.req.query("size");
     const size = asked === "preview" || asked === "fullsize" ? asked : "thumbnail";
@@ -194,6 +243,23 @@ export const photoRoutes = new Hono<AppEnv>()
   })
   .get("/assets/:id/original", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/original`, "private, no-cache", true))
   .get("/assets/:id/video", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/video/playback`, "private, max-age=3600"))
+
+  .get("/map", async (c) => {
+    const ctx = ctxFor(c);
+    const [points, styles] = await Promise.all([immich.mapPoints(ctx), immich.mapStyles(ctx)]);
+    return c.json({ points, styles });
+  })
+  .post("/map/assets", async (c) => {
+    const body = z.object({ ids: z.array(uuid).min(1).max(100) }).parse(await c.req.json());
+    return c.json(await immich.assetsById(ctxFor(c), body.ids));
+  })
+
+  .get("/stacks/:id", async (c) => c.json(await immich.stack(ctxFor(c), uuid.parse(c.req.param("id")))))
+  .put("/stacks/:id", async (c) => {
+    const body = z.object({ top: uuid }).parse(await c.req.json());
+    await immich.setStackTop(ctxFor(c), uuid.parse(c.req.param("id")), body.top);
+    return c.json({ ok: true });
+  })
 
   .put("/favorite", async (c) => {
     const body = z.object({ ids: z.array(uuid).min(1).max(500), favorite: z.boolean() }).parse(await c.req.json());

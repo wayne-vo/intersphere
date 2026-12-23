@@ -32,9 +32,11 @@ const SortPage = lazy(() => import("@/pages/photos/SortPage").then((m) => ({ def
 const TrashPage = lazy(() => import("@/pages/photos/Cleanup").then((m) => ({ default: m.TrashPage })));
 const DuplicatesPage = lazy(() => import("@/pages/photos/Duplicates").then((m) => ({ default: m.DuplicatesPage })));
 const ArchivePage = lazy(() => import("@/pages/photos/Cleanup").then((m) => ({ default: m.ArchivePage })));
+const LockedPage = lazy(() => import("@/pages/photos/Locked").then((m) => ({ default: m.LockedPage })));
 const AlbumPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.AlbumPage })));
 const FolderPage = lazy(() => import("@/pages/photos/Folders").then((m) => ({ default: m.FolderPage })));
-const PersonPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PersonPage })));
+const SimilarPage = lazy(() => import("@/pages/photos/SimilarPage").then((m) => ({ default: m.SimilarPage })));
+const PersonPage = lazy(() => import("@/pages/photos/People").then((m) => ({ default: m.PersonPage })));
 const ServicesPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.ServicesPage })));
 const UsersPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.UsersPage })));
 
@@ -95,10 +97,12 @@ export function App() {
           <Route path="photos/documents" element={<DocumentPhotosPage />} />
           <Route path="photos/trash" element={<TrashPage />} />
           <Route path="photos/duplicates" element={<DuplicatesPage />} />
+          <Route path="photos/locked" element={<LockedPage />} />
           <Route path="photos/archive" element={<ArchivePage />} />
           <Route path="photos/albums/:id" element={<AlbumPage />} />
           <Route path="photos/folders/:id" element={<FolderPage />} />
           <Route path="photos/people/:id" element={<PersonPage />} />
+          <Route path="photos/similar/:id" element={<SimilarPage />} />
           <Route path="settings" element={<SettingsLayout />}>
             <Route index element={<SettingsIndex />} />
             <Route path="profile" element={<ProfilePage />} />

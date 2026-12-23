@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Check, Heart, Minus, Play, Plus, RectangleHorizontal, Square } from "lucide-react";
+import { Check, GalleryVerticalEnd, Heart, Minus, Play, Plus, RectangleHorizontal, Square } from "lucide-react";
+import { LiveIcon } from "./LivePhoto";
 import { usePhotoSelection } from "./Selection";
 import { formatDuration, placeholderUrl, thumb, type Asset } from "@/lib/photos";
 import { setPhotoGrid, useGridCols, usePhotoGrid } from "@/lib/photoGrid";
@@ -94,7 +95,7 @@ export function Tile({
     }
     if (sel && (sel.active || e.metaKey || e.ctrlKey || e.shiftKey)) {
       e.preventDefault();
-      sel.toggle(asset.id);
+      sel.toggle(asset.id, asset.owner);
       return;
     }
     onClick();
@@ -106,7 +107,7 @@ export function Tile({
           press.current.timer = window.setTimeout(() => {
             press.current.fired = true;
             navigator.vibrate?.(10);
-            sel.toggle(asset.id);
+            sel.toggle(asset.id, asset.owner);
           }, 450);
         },
         onTouchMove: () => window.clearTimeout(press.current.timer),
@@ -152,10 +153,21 @@ export function Tile({
           )}
         />
       )}
-      {asset.type === "VIDEO" && (
-        <span className="absolute top-1 right-1 flex items-center gap-0.5 rounded-full bg-black/45 px-1.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur">
-          <Play className="size-2.5 fill-white" />
-          {formatDuration(asset.duration)}
+      {(asset.type === "VIDEO" || asset.live || asset.stack) && (
+        <span className="absolute top-1 right-1 flex items-center gap-1 rounded-full bg-black/45 px-1.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur">
+          {asset.type === "VIDEO" && (
+            <span className="flex items-center gap-0.5">
+              <Play className="size-2.5 fill-white" />
+              {formatDuration(asset.duration)}
+            </span>
+          )}
+          {asset.live && <LiveIcon className="size-3" />}
+          {asset.stack && (
+            <span className="flex items-center gap-0.5">
+              <GalleryVerticalEnd className="size-3" />
+              {asset.stack.count}
+            </span>
+          )}
         </span>
       )}
       {asset.favorite && <Heart className="absolute bottom-1.5 left-1.5 size-3.5 fill-white text-white drop-shadow" />}
@@ -166,7 +178,7 @@ export function Tile({
           aria-label="select"
           onClick={(e) => {
             e.stopPropagation();
-            sel.toggle(asset.id);
+            sel.toggle(asset.id, asset.owner);
           }}
           className={cn(
             "absolute top-1.5 left-1.5 flex size-6 items-center justify-center rounded-full border-2 transition",

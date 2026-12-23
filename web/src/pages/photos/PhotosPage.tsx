@@ -1,31 +1,38 @@
 import { dateText } from "@/lib/intl";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowDownToLine, ArrowUpToLine, Copy, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowUpToLine, CirclePlay, Copy, Folder, FolderInput, Layers, Search, Link2, Lock, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload, Users } from "lucide-react";
 import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
-import { bucketKey, foldersKey, personThumb, placeholderUrl, thumb, useAlbum, useAlbumPlacement, useAlbums, useBucket, useBuckets, usePaged, usePeople, type Asset } from "@/lib/photos";
+import { bucketKey, foldersKey, placeholderUrl, thumb, useAlbum, useAlbumPlacement, useAlbums, useBucket, useBuckets, useIsMine, usePaged, type AlbumMember, type Asset } from "@/lib/photos";
+import { AlbumPeopleDialog, AlbumPeopleLine, PartnerSettings } from "@/components/photos/Sharing";
 import { AlbumFolderField, FolderList } from "@/components/photos/FolderPicker";
 import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
+import { Slideshow, enterFullscreen } from "@/components/photos/Slideshow";
 import { VirtualTimeline, monthId, useScrollArea } from "@/components/photos/Timeline";
 import { PhotoFrame, usePhotoFrame } from "@/components/photos/Frame";
-import { BarButton, BarPanelButton, BarSelectButton, PhotoDock, PhotoSearchField, PhotoTopBar, ROUND_PIN, SECTIONS, TextTabs, useLiveMonth } from "@/components/photos/PhoneChrome";
+import { BarButton, BarPanelButton, BarSelectButton, PhotoDock, PhotoSearchField, PhotoTopBar, ROUND_PIN, SECTIONS, TextTabs, useLiveMonth, type PhotoSection } from "@/components/photos/PhoneChrome";
 import { usePref, usePrefs } from "@/lib/prefs";
 import { useIsDesktop } from "@/components/files/FileCollection";
 import { PinButton } from "@/components/PinButton";
 import { ComingSoonPage } from "@/pages/ComingSoon";
 import { FoldersRoot } from "./Folders";
+import { People } from "./People";
+import { TextMatches, textSearchKey, textSearchPath, useTextMatches } from "@/components/photos/TextMatches";
 import { SearchMatches, useSearchMatches } from "@/components/photos/SearchMatches";
 
-type Tab = "timeline" | "albums" | "folders" | "people" | "favorites";
+type Tab = PhotoSection;
+
+/** Loaded on first use: the map library is large. */
+const PhotoMap = lazy(() => import("@/components/photos/PhotoMap").then((m) => ({ default: m.PhotoMap })));
 
 export function useImmichConnected() {
   const { data, isLoading } = useConnections();
@@ -73,6 +80,7 @@ function PhotoBrowser() {
   const tab = (params.get("tab") as Tab | null) ?? "timeline";
   const [searching, setSearching] = useState(!!q);
   const [sheet, setSheet] = useState(false);
+  const [picking, setPicking] = useState(false);
   const { view } = usePhotoGrid();
   const month = useLiveMonth();
   const buckets = useBuckets();
@@ -164,15 +172,21 @@ function PhotoBrowser() {
             </PhotoFrame>
           ) : tab === "timeline" ? (
             <Timeline footer={dock} />
+          ) : tab === "map" ? (
+            <PhotoFrame key="map" footer={dock}>
+              <Suspense fallback={<Spinner className="mx-4" />}>
+                <PhotoMap />
+              </Suspense>
+            </PhotoFrame>
           ) : (
-            <PhotoFrame key={tab} footer={dock} stickBottom={newestLast && tab === "favorites"}>
+            <PhotoFrame key={tab} footer={picking ? undefined : dock} stickBottom={newestLast && tab === "favorites"}>
               <div className="pt-1">
                 {tab === "albums" ? (
                   <Albums />
                 ) : tab === "folders" ? (
                   <FoldersRoot />
                 ) : tab === "people" ? (
-                  <People />
+                  <People onSelecting={setPicking} />
                 ) : (
                   <PagedGrid queryKey={["photos", "favorites"]} path="/photos/favorites" empty={t("photos.noFavorites")} phone reversed={newestLast} />
                 )}
@@ -181,7 +195,7 @@ function PhotoBrowser() {
           )}
         </WithPhotoPanel>
       </PhotoDropZone>
-      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid={timelineGrid || tab === "favorites" || !!q} />
+      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid={timelineGrid || tab === "favorites" || !!q} partners={tab === "timeline" && !q} />
     </PhotoSelectionProvider>
   );
 }
@@ -190,6 +204,7 @@ function PhotoBrowser() {
 const CLEANUP_LINKS = [
   { to: "/photos/duplicates", label: "photos.duplicates", icon: Copy },
   { to: "/photos/archive", label: "photos.archive", icon: Archive },
+  { to: "/photos/locked", label: "photos.lockedShort", icon: Lock },
   { to: "/photos/trash", label: "photos.trash", icon: Trash2 },
 ] as const;
 
@@ -199,12 +214,18 @@ export function PhotoOptionsSheet({
   onClose,
   grid,
   albumId,
+  partners = false,
+  onSlideshow,
   sortHref = "/photos/sort",
 }: {
   open: boolean;
   onClose: () => void;
   grid: boolean;
   albumId?: string;
+  /** The timeline: offers whose photos appear in it. */
+  partners?: boolean;
+  /** Offers "Diashow" for the photos of this page. */
+  onSlideshow?: () => void;
   /** Where "Aussortieren" leads: the overview, or straight to this album's/folder's photos. */
   sortHref?: string;
 }) {
@@ -235,8 +256,15 @@ export function PhotoOptionsSheet({
             <GridSizeControl />
           </div>
         )}
+        {partners && <PartnerSettings />}
         <div className="grid gap-2 pt-3">
           <PhotoUploadButton albumId={albumId} wide onPicked={onClose} />
+          {onSlideshow && (
+            <button onClick={() => (onClose(), onSlideshow())} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[14.5px] font-semibold">
+              <CirclePlay className="size-4" />
+              {t("slideshow.title")}
+            </button>
+          )}
           <Link to={sortHref} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[14.5px] font-semibold">
             <Layers className="size-4" />
             {t("sort.title")}
@@ -337,16 +365,46 @@ function PhotoDropZone({ children, className, albumId }: { children: React.React
 }
 
 /**
- * Search results: folders and albums by name first (tap opens them), then the photos Immich's
- * smart search finds. Lists of folders and albums always start at the top.
+ * Search results: folders and albums by name first (tap opens them), then photos with the text in the
+ * picture (`&in=text` shows only those), then the photos Immich's smart search finds. Lists of folders and albums always start at the top.
  */
 function SearchResults({ q }: { q: string }) {
   const { t } = useT();
+  const [params, setParams] = useSearchParams();
+  const onlyText = params.get("in") === "text";
   const matches = useSearchMatches(q);
+  const inText = !!useTextMatches(q).data?.pages[0]?.items.length;
+  const show = (mode: "all" | "text") => {
+    const next = new URLSearchParams(params);
+    if (mode === "text") next.set("in", "text");
+    else next.delete("in");
+    setParams(next, { replace: true });
+  };
+  const tabs = (inText || onlyText) && (
+    <div className="mb-3 px-3 sm:px-0">
+      <TextTabs<"all" | "text">
+        value={onlyText ? "text" : "all"}
+        onChange={show}
+        options={[
+          { value: "all", label: t("find.everything") },
+          { value: "text", label: t("find.text") },
+        ]}
+      />
+    </div>
+  );
+  if (onlyText)
+    return (
+      <div className="pt-1">
+        {tabs}
+        <PagedGrid queryKey={textSearchKey(q)} path={textSearchPath(q)} empty={t("find.noText")} phone />
+      </div>
+    );
   return (
     <div className="pt-1">
+      {tabs}
       <SearchMatches text={q} />
-      {matches.any && <h2 className="mb-2 px-4 font-display text-[18px] font-extrabold tracking-tight sm:px-0">{t("photos.searchPhotos")}</h2>}
+      <TextMatches q={q} />
+      {(matches.any || inText) && <h2 className="mb-2 px-4 font-display text-[18px] font-extrabold tracking-tight sm:px-0">{t("photos.searchPhotos")}</h2>}
       <PagedGrid queryKey={["photos", "search", q]} path={`/photos/search?q=${encodeURIComponent(q)}`} empty={matches.any ? t("photos.noPhotoResults") : t("photos.noResults")} phone />
     </div>
   );
@@ -654,7 +712,7 @@ export function PagedGrid({
   );
 }
 
-function Empty({ text }: { text: string }) {
+export function Empty({ text }: { text: string }) {
   return (
     <div className="px-4 sm:px-0">
       <Card className="px-6 py-14 text-center text-[14.5px] text-muted">{text}</Card>
@@ -670,6 +728,7 @@ function Albums() {
   const albums = useAlbums();
   const placed = useAlbumPlacement().data?.albums;
   const list = albums.data ?? [];
+  const isMine = useIsMine();
   if (albums.isLoading) return <Spinner className="mx-4" />;
   if (albums.isError) return <Notice tone="danger">{errorMessage(t, albums.error)}</Notice>;
   return (
@@ -685,6 +744,12 @@ function Albums() {
             {t("photos.items", { n: formatNumber(a.count, locale) })}
             {a.end && ` · ${dateText(new Date(a.end), locale, { month: "short", year: "numeric" })}`}
           </div>
+          {a.owner && !isMine(a.owner.id) && (
+            <div className="flex items-center gap-1 truncate text-[12px] text-subtle">
+              <Users className="size-3 shrink-0" />
+              <span className="truncate">{t("photos.from", { name: a.owner.name })}</span>
+            </div>
+          )}
           {placed?.[a.id] && (
             <div className="flex items-center gap-1 truncate text-[12px] text-subtle">
               <Folder className="size-3 shrink-0" />
@@ -702,6 +767,7 @@ export function AlbumPage() {
   const id = useParams().id!;
   const navigate = useNavigate();
   const album = useAlbum(id);
+  const [show, setShow] = useState(false);
   const [viewer, setViewer] = useState<number | null>(null);
   const { isLoading, connected } = useImmichConnected();
   const desktop = useIsDesktop();
@@ -736,13 +802,14 @@ export function AlbumPage() {
               <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
                 <MoreHorizontal />
               </BarButton>
-              {album.data && <AlbumMenu id={id} name={album.data.name} round />}
+              {album.data && <AlbumMenu id={id} name={album.data.name} members={album.data.members} round />}
             </>
           }
         />
         <WithPhotoPanel>
           <PhotoFrame stickBottom={newestLast} footer={<PhotoDock current="albums" />}>
             <AlbumFolderLine id={id} />
+            {album.data && <AlbumPeopleLine id={id} members={album.data.members} />}
             {album.data?.description && <p className="mb-3 px-4 text-[14px] text-muted sm:px-0">{album.data.description}</p>}
             {album.isError ? (
               <Notice tone="danger">{errorMessage(t, album.error)}</Notice>
@@ -756,7 +823,8 @@ export function AlbumPage() {
           </PhotoFrame>
         </WithPhotoPanel>
       </PhotoDropZone>
-      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid albumId={id} sortHref={`/photos/sort?album=${id}`} />
+      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid albumId={id} sortHref={`/photos/sort?album=${id}`} onSlideshow={assets.length > 1 ? () => (enterFullscreen(), setShow(true)) : undefined} />
+      {show && <Slideshow assets={assets} start={0} onClose={() => setShow(false)} />}
       {viewer !== null && album.data && <PhotoViewer assets={assets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
     </PhotoSelectionProvider>
   );
@@ -840,11 +908,12 @@ export function NewAlbumTile({ folderId = null, row = false }: { folderId?: stri
 }
 
 /** Rename, share and delete an album. */
-function AlbumMenu({ id, name, round }: { id: string; name: string; round?: boolean }) {
+function AlbumMenu({ id, name, members, round }: { id: string; name: string; members: AlbumMember[]; round?: boolean }) {
   const { t } = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [dialog, setDialog] = useState<"menu" | "rename" | "share" | "delete" | "folder" | null>(null);
+  const [dialog, setDialog] = useState<"menu" | "rename" | "share" | "people" | "delete" | "folder" | null>(null);
+  const mine = useIsMine()(members.find((m) => m.role === "owner")?.id);
   const [value, setValue] = useState(name);
   const placed = useAlbumPlacement(dialog === "folder").data?.albums[id];
   const toFolder = useMutation({
@@ -890,14 +959,20 @@ function AlbumMenu({ id, name, round }: { id: string; name: string; round?: bool
             <FolderInput className="text-muted" />
             {t("photos.albumToFolder")}
           </button>
+          <button className={cn(row, "border-t border-line")} onClick={() => setDialog("people")}>
+            <Users className="text-muted" />
+            {t(mine ? "photos.shareWithPeople" : "photos.sharedAlbum")}
+          </button>
           <button className={cn(row, "border-t border-line")} onClick={() => setDialog("share")}>
             <Link2 className="text-muted" />
             {t("share.link")}
           </button>
-          <button className={cn(row, "border-t border-line text-danger")} onClick={() => setDialog("delete")}>
-            <Trash2 />
-            {t("photos.deleteAlbum")}
-          </button>
+          {mine && (
+            <button className={cn(row, "border-t border-line text-danger")} onClick={() => setDialog("delete")}>
+              <Trash2 />
+              {t("photos.deleteAlbum")}
+            </button>
+          )}
         </div>
       </Modal>
       <Modal open={dialog === "rename"} onClose={() => setDialog(null)} title={t("files.rename")}>
@@ -936,6 +1011,7 @@ function AlbumMenu({ id, name, round }: { id: string; name: string; round?: bool
           </Button>
         </div>
       </Modal>
+      {dialog === "people" && <AlbumPeopleDialog id={id} members={members} onClose={() => setDialog(null)} />}
       {dialog === "share" && (
         <ShareLinkDialog
           title={t("share.link")}
@@ -948,80 +1024,8 @@ function AlbumMenu({ id, name, round }: { id: string; name: string; round?: bool
   );
 }
 
-// ---- People -----------------------------------------------------------------------------
-
-function People() {
-  const { t } = useT();
-  const people = usePeople();
-  if (people.isLoading) return <Spinner className="mx-4" />;
-  if (people.isError) return <Notice tone="danger">{errorMessage(t, people.error)}</Notice>;
-  const named = people.data?.filter((p) => p.name) ?? [];
-  const unnamed = people.data?.filter((p) => !p.name) ?? [];
-  if (!people.data?.length) return <Empty text={t("photos.noPeople")} />;
-  const list = [...named, ...unnamed];
-  return (
-    <div className="grid grid-cols-3 gap-x-3 gap-y-5 px-4 sm:grid-cols-5 sm:px-0 lg:grid-cols-7 xl:grid-cols-8 2xl:grid-cols-10 min-[1900px]:grid-cols-12">
-      {list.map((p) => (
-        <Link key={p.id} to={`/photos/people/${p.id}`} className="group flex min-w-0 flex-col items-center text-center">
-          <div className="aspect-square w-full max-w-[120px] overflow-hidden rounded-full bg-surface-2 shadow-card ring-2 ring-transparent transition group-hover:ring-[var(--svc-immich)]">
-            <img src={personThumb(p.id)} alt="" loading="lazy" className="size-full object-cover" />
-          </div>
-          <div className="mt-2 w-full truncate text-[13.5px] font-semibold">{p.name || t("photos.unnamed")}</div>
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-export function PersonPage() {
-  const { t } = useT();
-  const id = useParams().id!;
-  const people = usePeople();
-  const name = people.data?.find((p) => p.id === id)?.name;
-  const { isLoading, connected } = useImmichConnected();
-  const desktop = useIsDesktop();
-  const [newestLast] = usePref(NEWEST_LAST_PREF, false);
-  const [sheet, setSheet] = useState(false);
-  const back = useBack("/photos?tab=people");
-  if (isLoading) return <Spinner />;
-  if (!connected) return <ComingSoonPage service="immich" />;
-  return (
-    <PhotoSelectionProvider inspector={desktop}>
-      <div className="-mx-4 sm:mx-0">
-        <PhotoTopBar
-          back={{ label: t("photos.people"), onClick: back }}
-          title={
-            <span className="flex min-w-0 items-center gap-2.5 md:gap-3.5">
-              <img src={personThumb(id)} alt="" className="size-8 shrink-0 rounded-full object-cover md:size-12 md:shadow-card" />
-              <span className="truncate">{name || t("photos.unnamed")}</span>
-            </span>
-          }
-          actions={
-            <>
-              {desktop && <PinButton spec={{ kind: "person", target: id, label: name || t("photos.unnamed") }} className={ROUND_PIN} />}
-              {desktop && <BarPanelButton />}
-              <BarSelectButton />
-              <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
-                <MoreHorizontal />
-              </BarButton>
-            </>
-          }
-        />
-        <WithPhotoPanel>
-          <PhotoFrame stickBottom={newestLast} footer={<PhotoDock current="people" />}>
-            <PagedGrid queryKey={["photos", "person", id]} path={`/photos/people/${id}/assets`} empty={t("photos.empty")} phone reversed={newestLast} />
-          </PhotoFrame>
-        </WithPhotoPanel>
-      </div>
-      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid />
-    </PhotoSelectionProvider>
-  );
-}
-
 /** Back to where the user came from, or to `to` when the page was opened directly. */
 export function useBack(to: string) {
   const navigate = useNavigate();
   return () => (window.history.length > 1 ? navigate(-1) : navigate(to));
 }
-
-

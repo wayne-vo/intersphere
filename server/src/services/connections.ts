@@ -13,6 +13,10 @@ export interface PaperlessCreds {
 }
 export interface ImmichCreds {
   apiKey: string;
+  /** Signed-in session, only for the locked folder (services/photoLocked.ts). */
+  session?: string;
+  /** Never stored: act as this opened session instead of with the API key. */
+  elevated?: string;
 }
 export type CredsFor<S extends ServiceName> = S extends "nextcloud"
   ? NextcloudCreds
@@ -25,6 +29,11 @@ export function saveConnection<S extends ServiceName>(userId: string, service: S
     `INSERT INTO connections (user_id, service, account, data_enc, created_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(user_id, service) DO UPDATE SET account = excluded.account, data_enc = excluded.data_enc, created_at = excluded.created_at`,
   ).run(userId, service, account, encrypt(creds), now());
+}
+
+/** Changes the stored credentials of an existing connection. */
+export function updateCreds<S extends ServiceName>(userId: string, service: S, creds: CredsFor<S>) {
+  db.prepare("UPDATE connections SET data_enc = ? WHERE user_id = ? AND service = ?").run(encrypt(creds), userId, service);
 }
 
 export function deleteConnection(userId: string, service: ServiceName) {

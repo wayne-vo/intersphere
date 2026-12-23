@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, CalendarClock, CheckCircle2, Download, FolderInput, FolderMinus, Heart, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
+import { Archive, CalendarClock, CheckCircle2, Download, FolderInput, FolderMinus, Heart, ImagePlus, Link2, Lock, Plus, Trash2, X } from "lucide-react";
 import { EditDetailsDialog } from "./EditDetails";
 import { AddToFolderDialog } from "./FolderPicker";
 import { api } from "@/lib/api";
 import { download } from "@/lib/download";
 import { errorMessage, useT } from "@/lib/i18n";
-import { original, thumb, useAlbums } from "@/lib/photos";
+import { dropThumbs, original, thumb, useAlbums, useIsMine } from "@/lib/photos";
 import { AlbumFolderField } from "@/components/photos/FolderPicker";
 import { Button, Input, Modal, Notice, Spinner, cn } from "@/components/ui";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
@@ -20,7 +20,9 @@ import { PanelToggle, PhotoInspector, usePhotoPanel } from "./Inspector";
 interface Ctx {
   active: boolean;
   selected: Set<string>;
-  toggle: (id: string) => void;
+  /** `owner`: the photo's Immich user, so actions for one's own photos can leave out the others. */
+  toggle: (id: string, owner?: string) => void;
+  owners: ReadonlyMap<string, string>;
   start: () => void;
   clear: () => void;
   /** The photo viewed last: shown in the info panel when nothing is selected. */
@@ -29,7 +31,7 @@ interface Ctx {
   panel: { available: boolean; shown: boolean; setOpen: (v: boolean) => void };
 }
 
-export type SelectionAction = { key: string; label: string; icon: ReactNode; onClick: () => void; danger?: boolean; hidden?: boolean; busy?: boolean };
+export type SelectionAction = { key: string; label: string; icon: ReactNode; onClick: () => void; danger?: boolean; hidden?: boolean; busy?: boolean; /** Nothing selected that it applies to. */ off?: boolean };
 
 const SelectionContext = createContext<Ctx | null>(null);
 export const usePhotoSelection = () => useContext(SelectionContext);
@@ -57,7 +59,9 @@ export function PhotoSelectionProvider({
     setActive(false);
     setSelected(new Set());
   }, []);
-  const toggle = useCallback((id: string) => {
+  const [owners] = useState(() => new Map<string, string>());
+  const toggle = useCallback((id: string, owner?: string) => {
+    if (owner) owners.set(id, owner);
     setActive(true);
     setSelected((prev) => {
       const next = new Set(prev);
@@ -65,10 +69,10 @@ export function PhotoSelectionProvider({
       else next.add(id);
       return next;
     });
-  }, []);
+  }, [owners]);
   const ctx = useMemo<Ctx>(
-    () => ({ active, selected, toggle, start: () => setActive(true), clear, focus, setFocus, panel }),
-    [active, selected, toggle, clear, focus, panel],
+    () => ({ active, selected, toggle, owners, start: () => setActive(true), clear, focus, setFocus, panel }),
+    [active, selected, toggle, owners, clear, focus, panel],
   );
 
   useEffect(() => {
@@ -84,7 +88,7 @@ export function PhotoSelectionProvider({
       {children}
       {active && <SelectionBar albumId={albumId} folderId={folderId} custom={actions} />}
       {/* Room so the bar never covers the last photos. */}
-      {active && <div className="h-36" aria-hidden />}
+      {active && <div className="h-48 sm:h-36" aria-hidden />}
     </SelectionContext.Provider>
   );
 }
@@ -126,28 +130,33 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
   const qc = useQueryClient();
   const ids = [...sel.selected];
   const n = ids.length;
-  const [dialog, setDialog] = useState<"album" | "folder" | "details" | "share" | "delete" | null>(null);
+  // Immich refuses to change someone else's photos: these actions take only the user's own, with their number.
+  const isMine = useIsMine();
+  const mine = ids.filter((id) => isMine(sel.owners.get(id)));
+  const own = (label: string) => (mine.length < n ? `${label} (${mine.length})` : label);
+  const [dialog, setDialog] = useState<"album" | "folder" | "details" | "share" | "lock" | "delete" | null>(null);
   const done = () => {
     void qc.invalidateQueries({ queryKey: ["photos"] });
     sel.clear();
   };
-  const fav = useMutation({ mutationFn: () => api("/photos/favorite", { method: "PUT", body: { ids, favorite: true } }), onSuccess: done });
+  const fav = useMutation({ mutationFn: () => api("/photos/favorite", { method: "PUT", body: { ids: mine, favorite: true } }), onSuccess: done });
   const remove = useMutation({ mutationFn: () => api(`/photos/albums/${albumId}/remove`, { body: { ids } }), onSuccess: done });
   const unfolder = useMutation({ mutationFn: () => api(`/photos/folders/${folderId}/remove`, { body: { ids } }), onSuccess: done });
 
-  const archive = useMutation({ mutationFn: () => api("/photos/cleanup/archive", { method: "PUT", body: { ids, archived: true } }), onSuccess: done });
+  const archive = useMutation({ mutationFn: () => api("/photos/cleanup/archive", { method: "PUT", body: { ids: mine, archived: true } }), onSuccess: done });
 
   const actions: SelectionAction[] = custom?.(ids, done) ?? [
     { key: "album", label: t("photos.addToAlbum"), icon: <ImagePlus />, onClick: () => setDialog("album") },
-    { key: "folder", label: t("photos.toFolder"), icon: <FolderInput />, onClick: () => setDialog("folder") },
-    { key: "details", label: t("photos.edit.action"), icon: <CalendarClock />, onClick: () => setDialog("details") },
+    { key: "folder", label: own(t("photos.toFolder")), icon: <FolderInput />, off: !mine.length, onClick: () => setDialog("folder") },
+    { key: "details", label: own(t("photos.edit.action")), icon: <CalendarClock />, off: !mine.length, onClick: () => setDialog("details") },
     { key: "share", label: t("share.link"), icon: <Link2 />, onClick: () => setDialog("share") },
     { key: "download", label: t("files.download"), icon: <Download />, onClick: () => download(ids.map((id) => ({ url: original(id) }))) },
-    { key: "fav", label: t("files.favorite"), icon: <Heart />, onClick: () => fav.mutate(), busy: fav.isPending },
-    { key: "archive", label: t("photos.archiveAction"), icon: <Archive />, onClick: () => archive.mutate(), busy: archive.isPending },
+    { key: "fav", label: own(t("files.favorite")), icon: <Heart />, off: !mine.length, onClick: () => fav.mutate(), busy: fav.isPending },
+    { key: "archive", label: own(t("photos.archiveAction")), icon: <Archive />, off: !mine.length, onClick: () => archive.mutate(), busy: archive.isPending },
+    { key: "lock", label: own(t("photos.lockAction")), icon: <Lock />, off: !mine.length, onClick: () => setDialog("lock") },
     { key: "remove", label: t("photos.removeFromAlbum"), icon: <FolderMinus />, onClick: () => remove.mutate(), hidden: !albumId, busy: remove.isPending },
     { key: "unfolder", label: t("photos.removeFromFolder"), icon: <FolderMinus />, onClick: () => unfolder.mutate(), hidden: !folderId, busy: unfolder.isPending },
-    { key: "delete", label: t("common.delete"), icon: <Trash2 />, onClick: () => setDialog("delete"), danger: true },
+    { key: "delete", label: own(t("common.delete")), icon: <Trash2 />, off: !mine.length, onClick: () => setDialog("delete"), danger: true },
   ];
 
   return (
@@ -167,7 +176,7 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
             .map((a) => (
               <button
                 key={a.key}
-                disabled={n === 0 || a.busy}
+                disabled={n === 0 || a.busy || a.off}
                 onClick={a.onClick}
                 className={cn(
                   "flex min-w-0 flex-col items-center gap-1 rounded-2xl px-1 py-2 sm:min-w-[4.6rem] sm:shrink-0 sm:px-2 text-[11.5px] font-medium hover:bg-surface-2 disabled:opacity-40 [&>svg]:size-5",
@@ -180,9 +189,9 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
             ))}
         </div>
       </div>
-      {dialog === "folder" && <AddToFolderDialog ids={ids} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "folder" && <AddToFolderDialog ids={mine} onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "album" && <AlbumPickerDialog ids={ids} folderId={folderId} onClose={() => setDialog(null)} onDone={done} />}
-      {dialog === "details" && <EditDetailsDialog ids={ids} onClose={() => setDialog(null)} onDone={sel.clear} />}
+      {dialog === "details" && <EditDetailsDialog ids={mine} onClose={() => setDialog(null)} onDone={sel.clear} />}
       {dialog === "share" && (
         <ShareLinkDialog
           title={t("share.link")}
@@ -191,8 +200,35 @@ function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderI
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === "delete" && <DeleteDialog ids={ids} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "lock" && <LockDialog ids={mine} onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "delete" && <DeleteDialog ids={mine} onClose={() => setDialog(null)} onDone={done} />}
     </>
+  );
+}
+
+function LockDialog({ ids, onClose, onDone }: { ids: string[]; onClose: () => void; onDone: () => void }) {
+  const { t } = useT();
+  const lock = useMutation({
+    mutationFn: () => api("/photos/cleanup/locked/add", { body: { ids } }),
+    onSuccess: () => {
+      void dropThumbs(ids);
+      onDone();
+      onClose();
+    },
+  });
+  return (
+    <Modal open onClose={onClose} title={t("photos.locked")}>
+      <p className="mb-5 text-[14.5px] text-muted">{t("photos.lockConfirm", { n: ids.length })}</p>
+      {lock.error && <Notice tone="danger">{errorMessage(t, lock.error)}</Notice>}
+      <div className="flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose}>
+          {t("common.cancel")}
+        </Button>
+        <Button variant="primary" loading={lock.isPending} onClick={() => lock.mutate()}>
+          {t("photos.lockAction")}
+        </Button>
+      </div>
+    </Modal>
   );
 }
 
