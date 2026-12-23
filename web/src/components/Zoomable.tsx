@@ -7,7 +7,11 @@ import { cn } from "@/components/ui";
  *
  * Touch:  two fingers pinch, one finger pans while zoomed, double tap zooms in/out.
  * Mouse:  wheel or trackpad pinch zooms at the pointer, drag pans while zoomed, double click toggles.
+ *
+ * Children marked with `data-zoom-skip` (text to select, buttons in the picture) keep their taps, clicks, mouse drags
+ * and long presses; pinching and – with a finger – panning work on them, too.
  */
+const skipped = (e: Event) => e.target instanceof Element && !!e.target.closest("[data-zoom-skip]");
 
 /** True while a zoom gesture runs or a picture is zoomed in – viewers then skip their swipe navigation. */
 let swipeBlocked = false;
@@ -83,6 +87,8 @@ export function Zoomable({
     let tap: { x: number; y: number; t: number; moved: boolean } | null = null;
     let lastTap: { x: number; y: number; t: number } | null = null;
     let tapTimer = 0;
+    /** Start of a touch on a skipped child: held still for a moment it selects text instead of panning. */
+    let held = 0;
     let lastTouch = 0;
 
     const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
@@ -104,7 +110,8 @@ export function Zoomable({
         content.style.transition = "";
       } else {
         const t = e.touches[0];
-        tap = { x: t.clientX, y: t.clientY, t: Date.now(), moved: false };
+        tap = skipped(e) ? null : { x: t.clientX, y: t.clientY, t: Date.now(), moved: false };
+        held = skipped(e) ? Date.now() : 0;
         if (view.current.s > 1) {
           swipeBlocked = true;
           startPan(t);
@@ -120,7 +127,10 @@ export function Zoomable({
         const s = Math.min(max, Math.max(0.85, (pinch.s0 * dist(e.touches)) / pinch.d0));
         const next = { s, x: m.x - pinch.cx * s, y: m.y - pinch.cy * s };
         apply(s >= 1 ? clamp(s, next.x, next.y) : next);
+      } else if (pan && held && Date.now() - held > 350) {
+        pan = null;
       } else if (pan && e.touches.length === 1) {
+        held = 0;
         e.preventDefault();
         const t = e.touches[0];
         apply(clamp(view.current.s, pan.x0 + t.clientX - pan.px, pan.y0 + t.clientY - pan.py));
@@ -180,7 +190,7 @@ export function Zoomable({
     let drag: { px: number; py: number; x0: number; y0: number; moved: boolean } | null = null;
     const onPointerDown = (e: PointerEvent) => {
       dragged = false;
-      if (e.pointerType !== "mouse" || e.button !== 0 || view.current.s <= 1) return;
+      if (e.pointerType !== "mouse" || e.button !== 0 || view.current.s <= 1 || skipped(e)) return;
       drag = { px: e.clientX, py: e.clientY, x0: view.current.x, y0: view.current.y, moved: false };
       el.setPointerCapture(e.pointerId);
     };
@@ -195,11 +205,13 @@ export function Zoomable({
     };
     // Clicks are handled here: touch taps above (with the double-tap delay), mouse clicks unless they ended a drag.
     const onClickCapture = (e: MouseEvent) => {
+      if (skipped(e)) return;
       e.stopPropagation();
       if (Date.now() - lastTouch < 800 || dragged) return;
       onTapRef.current?.();
     };
     const onDblClick = (e: MouseEvent) => {
+      if (skipped(e)) return;
       const p = local(e.clientX, e.clientY);
       if (view.current.s > 1) apply({ s: 1, x: 0, y: 0 }, true);
       else zoomAt(DOUBLE_TAP_ZOOM, p.x, p.y, true);

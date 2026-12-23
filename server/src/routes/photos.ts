@@ -24,6 +24,18 @@ export const pageQ = (c: Context) => z.coerce.number().int().min(1).max(1000).de
 /** Immich refuses photos of the locked folder to the API key with one of these. */
 const REFUSED = [400, 401, 403, 404];
 
+/** An answer about one photo: also about one of the locked folder, if that is open on this device. */
+async function withLocked(c: Context<AppEnv>, get: (ctx: immich.Ctx) => Promise<object>) {
+  try {
+    return c.json(await get(ctxFor(c)));
+  } catch (err) {
+    const open = err instanceof ServiceError && REFUSED.includes(err.status ?? 0) ? openCtx(c.get("user").id, c.get("sessionHash")) : null;
+    if (!open) throw err;
+    c.header("cache-control", "no-store");
+    return c.json(await get(open));
+  }
+}
+
 async function relay(c: Context<AppEnv>, path: string, cache: string, attachment = false) {
   const ctx = ctxFor(c);
   const range = c.req.header("range");
@@ -222,17 +234,8 @@ export const photoRoutes = new Hono<AppEnv>()
     return c.json(await paperless.upload({ target: pl.target, creds: pl.creds }, file, { tags: body.tag ? [body.tag] : undefined }));
   })
 
-  .get("/assets/:id", async (c) => {
-    const id = uuid.parse(c.req.param("id"));
-    try {
-      return c.json(await immich.assetInfo(ctxFor(c), id));
-    } catch (err) {
-      const open = err instanceof ServiceError && REFUSED.includes(err.status ?? 0) ? openCtx(c.get("user").id, c.get("sessionHash")) : null;
-      if (!open) throw err;
-      c.header("cache-control", "no-store");
-      return c.json(await immich.assetInfo(open, id));
-    }
-  })
+  .get("/assets/:id", (c) => withLocked(c, (ctx) => immich.assetInfo(ctx, uuid.parse(c.req.param("id")))))
+  .get("/assets/:id/text", (c) => withLocked(c, async (ctx) => ({ lines: await immich.photoText(ctx, uuid.parse(c.req.param("id"))) })))
   .get("/assets/:id/thumb", (c) => {
     const asked = c.req.query("size");
     const size = asked === "preview" || asked === "fullsize" ? asked : "thumbnail";
