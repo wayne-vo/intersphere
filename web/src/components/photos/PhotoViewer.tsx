@@ -6,7 +6,7 @@ import { api, useMe } from "@/lib/api";
 import { formatBytes } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
 import { download } from "@/lib/download";
-import { original, thumb, useAssetInfo, videoUrl, type Asset, type AssetInfo } from "@/lib/photos";
+import { original, thumb, useAssetInfo, useIsMine, usePhotoUsers, videoUrl, type Asset, type AssetInfo } from "@/lib/photos";
 import { ImageEditor } from "@/components/editor";
 import { isEditorOpen, photoSources, savePhoto } from "@/lib/editSave";
 import { usePhotoSelection } from "./Selection";
@@ -40,6 +40,8 @@ export function PhotoViewer({
   const [openingEditor, setOpeningEditor] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [details, setDetails] = useState<string | null>(null);
+  const isMine = useIsMine();
+  const people = usePhotoUsers().data;
   const touch = useRef<{ x: number; y: number } | null>(null);
   const info = useAssetInfo(showInfo ? asset?.id : null);
   // The info panel next to the grid shows the photo viewed last.
@@ -75,6 +77,8 @@ export function PhotoViewer({
   }, [assets, index]);
 
   if (!asset) return null;
+  const mine = isMine(asset.owner);
+  const ownerName = mine ? null : people?.users.find((u) => u.id === asset.owner)?.name;
   const isFav = fav[asset.id] ?? asset.favorite;
 
   async function toggleFav() {
@@ -95,12 +99,12 @@ export function PhotoViewer({
   const tools = (
     <>
       {ownTools?.(asset)}
-      {!ownTools && asset.type === "IMAGE" && (
+      {!ownTools && asset.type === "IMAGE" && mine && (
         <button onClick={() => void openEditor()} disabled={openingEditor} className={btn} aria-label={t("editor.edit")} title={t("editor.edit")}>
           {openingEditor ? <Spinner className="size-5" /> : <SlidersHorizontal className="size-5" />}
         </button>
       )}
-      {!ownTools && (
+      {!ownTools && mine && (
         <button onClick={toggleFav} className={btn} aria-label={t("files.favorite")}>
           <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
         </button>
@@ -156,7 +160,10 @@ export function PhotoViewer({
           </button>
           <div className="min-w-0 flex-1">
             <div className="truncate text-[15px] font-semibold">{dateText(date, locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}</div>
-            <div className="truncate text-[12px] text-white/60">{dateText(date, locale, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })}</div>
+            <div className="truncate text-[12px] text-white/60">
+              {dateText(date, locale, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" })}
+              {ownerName && ` · ${t("photos.from", { name: ownerName })}`}
+            </div>
           </div>
           {assets.length > 1 && (
             <div className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[12px] font-medium tabular-nums text-white/85">
@@ -229,7 +236,7 @@ export function PhotoViewer({
               )}
               {info.data.place && <InfoRow icon={<MapPin className="size-4" />} title={info.data.place} />}
               {info.data.people.length > 0 && <InfoRow icon={<Users className="size-4" />} title={info.data.people.map((p) => p.name).join(", ")} />}
-              <EditDetailsButton dark onClick={() => setDetails(asset.id)} />
+              {mine && <EditDetailsButton dark onClick={() => setDetails(asset.id)} />}
               {services.immich.url && (
                 <a href={`${services.immich.url}/photos/${asset.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13.5px] font-semibold text-[var(--svc-immich)]">
                   <ExternalLink className="size-4" /> {t("soon.openIn", { service: "Immich" })}

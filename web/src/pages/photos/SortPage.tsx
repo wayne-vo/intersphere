@@ -6,7 +6,7 @@ import { CalendarHeart, Check, CheckCircle2, Focus, Heart, Layers, RotateCcw, Sm
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT, type MessageKey } from "@/lib/i18n";
-import { formatDuration, placeholderUrl, thumb, useAssetInfo, useBucket, useBuckets, useMemories, videoUrl, type Asset } from "@/lib/photos";
+import { formatDuration, placeholderUrl, thumb, useAssetInfo, useOwnBucket, useOwnBuckets, useMemories, videoUrl, type Asset } from "@/lib/photos";
 import { RANDOM_SIZE, clearRefused, decide, loadPile, monthName, openIn, saveDecisions, useSortState, type Decision } from "@/lib/photoSort";
 import { Button, Card, Notice, Spinner, cn } from "@/components/ui";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
@@ -87,7 +87,7 @@ function Overview() {
   const { t, locale } = useT();
   const navigate = useNavigate();
   const close = useClose();
-  const buckets = useBuckets();
+  const buckets = useOwnBuckets();
   const progress = useProgress();
   const memories = useMemories();
   const months = useMemo(() => (buckets.data ?? []).map((b) => ({ ...b, open: openIn(b, progress.data ?? {}) })), [buckets.data, progress.data]);
@@ -164,7 +164,7 @@ function Overview() {
 /** The newest month with open photos, its first pictures as a fanned pile. */
 function Hero({ bucket, open, onStart }: { bucket: string; open: number; onStart: () => void }) {
   const { t, locale } = useT();
-  const photos = useBucket(bucket, true).data?.filter((a) => a.type === "IMAGE").slice(0, 3) ?? [];
+  const photos = useOwnBucket(bucket).data?.filter((a) => a.type === "IMAGE").slice(0, 3) ?? [];
   const fan = ["rotate-[-3deg]", "translate-x-5 rotate-[7deg]", "-translate-x-5 rotate-[-12deg]"];
   return (
     <button onClick={onStart} className="group flex w-full items-center gap-4 overflow-hidden rounded-[28px] border border-line bg-surface p-5 text-left shadow-card sm:p-7">
@@ -706,7 +706,7 @@ function Summary({
   const [listed] = useState(() => assets.filter((a) => decisions.get(a.id) === "trash"));
   const gone = assets.filter((a) => decisions.get(a.id) === "trash" && !refused.has(a.id)).length;
   const month = params.get("month");
-  const buckets = useBuckets();
+  const buckets = useOwnBuckets();
   const progress = useProgress();
   const next = useMemo(() => {
     if (!month || !buckets.data || !progress.data) return undefined;
