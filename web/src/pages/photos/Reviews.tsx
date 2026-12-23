@@ -25,46 +25,31 @@ const FilmPlayer = lazy(() => import("@/components/film/FilmPlayer").then((m) =>
 
 const cards = "grid grid-cols-2 gap-x-3 gap-y-5 px-4 sm:grid-cols-3 sm:px-0 lg:grid-cols-4 xl:grid-cols-5 min-[1900px]:grid-cols-7";
 
-/** "Rückblicke": the trips and people found in the photos. */
-export function ReviewsPage() {
+/** Section "Rückblicke" of the photos: the trips and people found in them. */
+export function ReviewsRoot() {
   const { t } = useT();
-  const { isLoading, connected } = useImmichConnected();
-  const back = useBack("/photos");
-  const res = useReviews(connected);
-  if (isLoading) return <Spinner />;
-  if (!connected) return <ComingSoonPage service="immich" />;
+  const res = useReviews();
+  if (res.isLoading) return <Spinner className="mx-4" />;
+  if (res.isError) return <Notice tone="danger">{errorMessage(t, res.error)}</Notice>;
   const { trips = [], people = [], pending } = res.data ?? {};
+  if (pending) return <Waiting />;
+  if (!trips.length && !people.length) return <Empty text={t("reviews.empty")} />;
   return (
-    <div className="-mx-4 sm:mx-0">
-      <PhotoTopBar back={{ label: t("nav.photos"), onClick: back }} title={t("reviews.title")} />
-      <PhotoFrame footer={<PhotoDock />}>
-        {res.isLoading ? (
-          <Spinner className="mx-4" />
-        ) : res.isError ? (
-          <Notice tone="danger">{errorMessage(t, res.error)}</Notice>
-        ) : pending ? (
-          <Waiting />
-        ) : !trips.length && !people.length ? (
-          <Empty text={t("reviews.empty")} />
-        ) : (
-          <div className="space-y-8 pt-1">
-            {trips.length > 0 && (
-              <Group title={t("reviews.trips")}>
-                {trips.map((trip) => (
-                  <TripCard key={trip.id} trip={trip} />
-                ))}
-              </Group>
-            )}
-            {people.length > 0 && (
-              <Group title={t("reviews.people")}>
-                {people.map((p) => (
-                  <PersonCard key={p.id} person={p} />
-                ))}
-              </Group>
-            )}
-          </div>
-        )}
-      </PhotoFrame>
+    <div className="space-y-8">
+      {trips.length > 0 && (
+        <Group title={t("reviews.trips")}>
+          {trips.map((trip) => (
+            <TripCard key={trip.id} trip={trip} />
+          ))}
+        </Group>
+      )}
+      {people.length > 0 && (
+        <Group title={t("reviews.people")}>
+          {people.map((p) => (
+            <PersonCard key={p.id} person={p} />
+          ))}
+        </Group>
+      )}
     </div>
   );
 }
@@ -98,7 +83,7 @@ function Review({ kind, id }: { kind: ReviewKind; id: string }) {
   const { t, locale } = useT();
   const desktop = useIsDesktop();
   const { isLoading, connected } = useImmichConnected();
-  const back = useBack("/photos/reviews");
+  const back = useBack("/photos?tab=reviews");
   const res = useReviewPhotos(kind, id, connected);
   const people = useAllPeople(undefined, connected && kind === "people");
   const [view, setView] = useState<"best" | "all">("best");
@@ -188,7 +173,7 @@ function Review({ kind, id }: { kind: ReviewKind; id: string }) {
           }
         />
         <WithPhotoPanel>
-          <PhotoFrame key={view} footer={<PhotoDock />}>
+          <PhotoFrame key={view} footer={<PhotoDock current="reviews" />}>
             {trip && trip.people.length > 0 && <With people={trip.people} />}
             {res.isLoading ? (
               <GridSkeleton count={24} />

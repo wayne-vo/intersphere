@@ -105,7 +105,7 @@ export function PhotoFrame({ children, stickBottom = false, footer }: { children
         <div style={footer ? { paddingBottom: FOOTER_SPACE } : undefined}>{frame && <Ctx.Provider value={frame}>{children}</Ctx.Provider>}</div>
       </div>
       <div ref={setOverlay} className="pointer-events-none absolute inset-0" />
-      {footer && <div className="absolute inset-x-2 bottom-2 z-30 flex justify-center">{footer}</div>}
+      {footer && <div className="@container absolute inset-x-2 bottom-2 z-30 flex justify-center">{footer}</div>}
     </div>
   );
 }

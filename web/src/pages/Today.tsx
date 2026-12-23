@@ -13,7 +13,7 @@ import { folderRoute, useFavorites, useFolder, useRecent, type FileEntry } from 
 import { formatBytes, formatNumber, greetingKey } from "@/lib/format";
 import { useT, type MessageKey } from "@/lib/i18n";
 import { thumbUrl, useDocuments, emptyFilter } from "@/lib/paperless";
-import { thumb, useBucket, useBuckets, useMemories } from "@/lib/photos";
+import { thumb, useBucket, useBuckets } from "@/lib/photos";
 import { ServiceIcon, serviceColor } from "@/components/ServiceIcon";
 import { Button, Card, Input, Modal, Section, Spinner, cn } from "@/components/ui";
 import { TodayReviews } from "@/components/photos/ReviewCards";
@@ -57,7 +57,6 @@ export function TodayPage() {
     areas: () => (nc || pl) && <Areas nc={nc} pl={pl} />,
     inbox: () => pl && <InboxSection />,
     newdocs: () => pl && <NewDocuments />,
-    memories: () => im && <Memories />,
     reviews: () => im && <TodayReviews />,
     photos: () => im && <PhotoStrip />,
     services: () => (
@@ -311,46 +310,9 @@ function NewDocuments() {
   );
 }
 
-// ---- On this day (Immich memories) --------------------------------------------------------
-
-function Memories() {
-  const { t } = useT();
-  const mem = useMemories();
-  const groups = (mem.data ?? []).filter((m) => m.assets.some((a) => a.type === "IMAGE"));
-  if (groups.length === 0) return null;
-  const thisYear = new Date().getFullYear();
-  return (
-    <Section title={t("today.memories")}>
-      <div className="space-y-4">
-        {groups.slice(0, 4).map((g) => (
-          <div key={g.year}>
-            <div className="mb-2 px-1 text-[13px] font-semibold text-muted">
-              {t(thisYear - g.year === 1 ? "today.yearAgo" : "today.yearsAgo", { n: thisYear - g.year })} · {g.year}
-            </div>
-            <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
-              {g.assets
-                .filter((a) => a.type === "IMAGE")
-                .slice(0, 14)
-                .map((a, i) => (
-                  <Link
-                    key={a.id}
-                    to="/photos"
-                    className={cn("shrink-0 overflow-hidden rounded-2xl bg-surface-2 shadow-card", i === 0 ? "h-28 w-44 sm:h-36 sm:w-56" : "size-28 sm:size-36")}
-                  >
-                    <img src={thumb(a.id, i === 0 ? "preview" : "thumbnail")} alt="" loading="lazy" className="size-full object-cover transition duration-300 hover:scale-[1.04]" />
-                  </Link>
-                ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </Section>
-  );
-}
-
 // ---- Customize ---------------------------------------------------------------------------
 
-const TODAY_SECTIONS = ["quick", "recent", "favorites", "areas", "inbox", "newdocs", "memories", "reviews", "photos", "services"] as const;
+const TODAY_SECTIONS = ["quick", "recent", "favorites", "areas", "inbox", "newdocs", "reviews", "photos", "services"] as const;
 type SectionId = (typeof TODAY_SECTIONS)[number];
 interface TodayLayout {
   order: readonly string[];
@@ -363,7 +325,6 @@ const sectionLabels: Record<SectionId, MessageKey> = {
   areas: "today.areas",
   inbox: "today.inboxTitle",
   newdocs: "today.newDocs",
-  memories: "today.memories",
   reviews: "reviews.title",
   photos: "today.photos",
   services: "today.services",

@@ -145,9 +145,9 @@ export const tripDates = (trip: TripReview, locale: string) => rangeText(new Dat
 
 /**
  * A few reviews for the start page, different ones every day: trips that were around this time of the year
- * come first, the rest follows in turn, and one person is always among them.
+ * come first, the rest follows in turn, and up to two people are always among them.
  */
-export function reviewsOfTheDay(r: Reviews, today = new Date()): { trips: TripReview[]; person: PersonReview | null } {
+export function reviewsOfTheDay(r: Reviews, today = new Date()): { trips: TripReview[]; people: PersonReview[] } {
   const day = Math.floor((today.getTime() - today.getTimezoneOffset() * 60_000) / 86_400_000);
   const dayOfYear = (d: Date) => (Date.UTC(2000, d.getUTCMonth(), d.getUTCDate()) - Date.UTC(2000, 0, 1)) / 86_400_000;
   const now = dayOfYear(new Date(day * 86_400_000));
@@ -159,7 +159,7 @@ export function reviewsOfTheDay(r: Reviews, today = new Date()): { trips: TripRe
   const others = past.filter((trip) => !near.includes(trip));
   const from = others.length ? (day * 3) % others.length : 0;
   return {
-    trips: [...near, ...others.slice(from), ...others.slice(0, from)].slice(0, 3),
-    person: r.people.length ? r.people[day % r.people.length] : null,
+    trips: [...near, ...others.slice(from), ...others.slice(0, from)].slice(0, 6),
+    people: [...r.people.slice(day % (r.people.length || 1)), ...r.people.slice(0, day % (r.people.length || 1))].slice(0, 2),
   };
 }

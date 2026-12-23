@@ -32,7 +32,7 @@ Intersphere does not store your data. It talks to the services you already run, 
 ## Features
 
 ### Today and search
-- **Today**: customisable sections (quick actions, “continue where you left off”, favourites, areas, the Paperless inbox, new documents, on this day, latest photos, services); hide folders from “continue where you left off”.
+- **Today**: customisable sections (quick actions, “continue where you left off”, favourites, areas, the Paperless inbox, new documents, recap films, latest photos, services); hide folders from “continue where you left off”.
 - **Search everything** (⌘K): Nextcloud files, Paperless full text and Immich smart search in one place.
 - **Areas** (“Bereiche”): one place per topic that combines a Nextcloud folder, a Paperless tag and an Immich album. “File into” sends a file to Paperless with the area’s tag; the Paperless inbox shows what still needs a look.
 - **Upload anywhere**: the + button asks where things should go – files, documents (optionally with an area) or photos (optionally into an album).
@@ -55,7 +55,8 @@ Intersphere does not store your data. It talks to the services you already run, 
 - **Timeline** in years, months, days or all photos, smooth even with tens of thousands of photos; tile size and aspect ratio; optionally **newest at the bottom** like on a phone.
 - **Folders** from Immich tags (“Holidays/Sölden”), shown like a directory: sub-folders, then the **albums** that lie in it, then the photos without an album. An album lies in the folder whose tag its photos carry, so every app on the same Immich sees the same structure. Create albums right inside a folder, move albums and photos between folders (a photo lies in one folder).
 - Albums, people, favourites, smart search, multi-select (add to album, move to folder, share link, download, favourite, delete), uploads from the iPhone/iPad photo library or by drag & drop, an info panel with EXIF and map.
-- Recaps of trips and people, also as a film with music: cuts on the beat, slow camera moves, three moods, your own songs from Nextcloud, and saved as an MP4 right on your device.
+- “On this day” above the timeline: one card per year.
+- Recaps of trips and people as a section of their own, also as a film with music: cuts on the beat, slow camera moves, three moods, your own songs from Nextcloud, and saved as an MP4 right on your device.
 - **Image editor** for photos and pictures in your files: adjust, filters, crop/straighten, mark-up; saves as a new photo or replaces the original.
 - **Text in photos**: select and copy it, tap phone numbers, addresses and dates, and **translate** it from 22 languages into German or English on your own server (text recognition by Immich 2.2 or newer).
 - **QR codes and barcodes**: open the link, join the Wi-Fi or save the contact straight from the photo.
