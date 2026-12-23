@@ -13,7 +13,20 @@ import { usePhotoSelection } from "./Selection";
 import { Spinner, cn } from "@/components/ui";
 import { Zoomable, zoomBlocksSwipe } from "@/components/Zoomable";
 
-export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+/** `tools` replaces editing and favourite where they make no sense (trash): only these, download and info are offered. */
+export function PhotoViewer({
+  assets,
+  index,
+  onIndex,
+  onClose,
+  tools: ownTools,
+}: {
+  assets: Asset[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+  tools?: (asset: Asset) => React.ReactNode;
+}) {
   const { t, locale } = useT();
   const { services } = useMe();
   const qc = useQueryClient();
@@ -75,14 +88,17 @@ export function PhotoViewer({ assets, index, onIndex, onClose }: { assets: Asset
 
   const tools = (
     <>
-      {asset.type === "IMAGE" && (
+      {ownTools?.(asset)}
+      {!ownTools && asset.type === "IMAGE" && (
         <button onClick={() => void openEditor()} disabled={openingEditor} className={btn} aria-label={t("editor.edit")} title={t("editor.edit")}>
           {openingEditor ? <Spinner className="size-5" /> : <SlidersHorizontal className="size-5" />}
         </button>
       )}
-      <button onClick={toggleFav} className={btn} aria-label={t("files.favorite")}>
-        <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
-      </button>
+      {!ownTools && (
+        <button onClick={toggleFav} className={btn} aria-label={t("files.favorite")}>
+          <Heart className={cn("size-5", isFav && "fill-rose-500 text-rose-500")} />
+        </button>
+      )}
       <button onClick={() => download({ url: original(asset.id) })} className={btn} aria-label={t("files.download")}>
         <Download className="size-5" />
       </button>

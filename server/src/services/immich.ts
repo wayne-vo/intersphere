@@ -84,6 +84,7 @@ interface RawAsset {
   isFavorite?: boolean;
   exifInfo?: { exifImageWidth?: number | null; exifImageHeight?: number | null; orientation?: string | null } | null;
   thumbhash?: string | null;
+  visibility?: string;
   width?: number | null;
   height?: number | null;
 }
@@ -108,12 +109,16 @@ export function toAsset(a: RawAsset): Asset {
   };
 }
 
+/** Which photos a month list covers: the timeline, or e.g. `{ isTrashed: "true" }` for the trash. */
+export type BucketView = Record<string, string>;
+const TIMELINE: BucketView = { visibility: "timeline", withPartners: "false", withStacked: "true" };
+
 /** Months with photos, newest first. */
-export async function buckets(ctx: Ctx) {
+export async function buckets(ctx: Ctx, view: BucketView = TIMELINE) {
   const res = await callJson<{ timeBucket: string; count: number }[]>(
     S,
     ctx.target,
-    "/api/timeline/buckets?size=MONTH&visibility=timeline&withPartners=false&withStacked=true",
+    `/api/timeline/buckets?${new URLSearchParams({ size: "MONTH", ...view })}`,
     { headers: headers(ctx.creds) },
   );
   return res.map((b) => ({ bucket: b.timeBucket, count: b.count }));
@@ -128,8 +133,8 @@ function localTime(utc: string, offsetHours: number | undefined) {
 /**
  * Assets of one month. Immich ≥ 1.134 answers with column arrays, older versions with objects.
  */
-export async function bucket(ctx: Ctx, timeBucket: string): Promise<Asset[]> {
-  const p = new URLSearchParams({ timeBucket, size: "MONTH", visibility: "timeline", withPartners: "false", withStacked: "true" });
+export async function bucket(ctx: Ctx, timeBucket: string, view: BucketView = TIMELINE): Promise<Asset[]> {
+  const p = new URLSearchParams({ timeBucket, size: "MONTH", ...view });
   const res = await callJson<unknown>(S, ctx.target, `/api/timeline/bucket?${p}`, { headers: headers(ctx.creds) });
   if (Array.isArray(res)) return (res as RawAsset[]).map(toAsset);
   const c = res as {
@@ -247,8 +252,9 @@ export async function album(ctx: Ctx, id: string) {
   if (!raw) {
     raw = [];
     for (let page = 1; page <= 20; page++) {
-      const res = await searchMetadata(ctx, { albumIds: [id] }, page, 250);
-      raw.push(...res.assets.items);
+      // Archived photos stay in their albums, like in Immich. Hidden ones are the video halves of live photos.
+      const res = await searchMetadata(ctx, { albumIds: [id], visibility: undefined }, page, 250);
+      raw.push(...res.assets.items.filter((x) => x.visibility !== "hidden"));
       if (!res.assets.nextPage) break;
     }
   }

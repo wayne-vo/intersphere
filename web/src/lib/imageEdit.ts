@@ -466,24 +466,41 @@ export class Adjuster {
 
 const toLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 
-/** "Auto": sensible starting values from the picture's histogram. */
+/**
+ * "Auto": light, contrast, colour and white balance from the picture itself. Careful on purpose: dark or bright
+ * moods stay recognisable, highlights are not pushed out of range, and warm evening light is only softened.
+ */
 export function autoAdjust(source: HTMLCanvasElement): Adjust {
-  const s = Math.min(1, 160 / Math.max(source.width, source.height));
+  const s = Math.min(1, 256 / Math.max(source.width, source.height));
   const c = canvasOf(source.width * s, source.height * s);
   const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(source, 0, 0, c.width, c.height);
   const d = ctx.getImageData(0, 0, c.width, c.height).data;
   const hist = new Array<number>(256).fill(0);
   let n = 0;
   let satSum = 0;
+  // Nearly grey mid-tones (linear light): what should be neutral shows the colour of the light.
+  const grey = [0, 0, 0];
+  let greyN = 0;
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] < 128) continue;
-    const r = d[i];
-    const g = d[i + 1];
-    const b = d[i + 2];
-    hist[Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)]++;
-    satSum += (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+    const r = d[i] / 255;
+    const g = d[i + 1] / 255;
+    const b = d[i + 2] / 255;
+    const y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    const hi = Math.max(r, g, b);
+    const lo = Math.min(r, g, b);
+    hist[Math.round(y * 255)]++;
+    satSum += hi - lo;
     n++;
+    if (hi < 0.96 && y > 0.15 && (hi - lo) / hi < 0.3) {
+      const w = 1 - (hi - lo) / hi / 0.3;
+      grey[0] += toLinear(r) * w;
+      grey[1] += toLinear(g) * w;
+      grey[2] += toLinear(b) * w;
+      greyN += w;
+    }
   }
   if (!n) return NO_ADJUST;
   const pct = (q: number) => {
@@ -494,19 +511,50 @@ export function autoAdjust(source: HTMLCanvasElement): Adjust {
   const p1 = pct(0.01);
   const p10 = pct(0.1);
   const p50 = pct(0.5);
+  const p98 = pct(0.98);
   const p99 = pct(0.99);
   const clamp = (v: number, lo: number, hi: number) => Math.round(Math.max(lo, Math.min(hi, v)));
+
+  // Exposure in EV towards a mid-grey median, part of the way and never far past white (slider 100 = 2 EV).
+  const wanted = Math.log2(toLinear(0.45) / toLinear(Math.max(p50, 0.03))) * 0.6;
+  const room = Math.log2(1 / toLinear(Math.max(p98, 0.05))) + 0.35;
+  // Bright pictures (snow, white walls) are meant to be bright: hardly darken them.
+  const ev = wanted < 0 ? wanted * 0.35 : Math.min(wanted, Math.max(room, 0));
+
+  // White balance: slider values whose gains (see the shader) make the grey mid-tones neutral.
+  let warmth = 0;
+  let tint = 0;
+  const trust = Math.min(1, greyN / n / 0.12);
+  if (trust > 0.15) {
+    const [r, g, b] = grey;
+    const q = b / r;
+    const w = Math.max(-1, Math.min(1, (q - 1) / (0.22 + 0.28 * q)));
+    const tn = (1 - Math.sqrt(r * (1 + 0.22 * w) * b * (1 - 0.28 * w)) / g) / 0.16;
+    // Taking warmth away costs more mood than adding it.
+    warmth = w * 100 * (w < 0 ? 0.35 : 0.5) * trust;
+    tint = tn * 100 * 0.45 * trust;
+  }
+  const range = p99 - p1;
+  const sat = satSum / n;
   return {
     ...NO_ADJUST,
-    // Exposure in EV towards a mid-grey median (slider 100 = 2 EV), only part of the way.
-    exposure: clamp(Math.log2(toLinear(0.45) / toLinear(Math.max(p50, 0.02))) * 50 * 0.75, -45, 60),
-    brilliance: 15,
-    highlights: p99 > 0.96 ? -25 : -8,
-    shadows: p10 < 0.12 ? 22 : 8,
-    contrast: clamp((0.88 - (p99 - p1)) * 60, -10, 25),
-    blackpoint: clamp(p1 * 120, 0, 18),
-    vibrance: satSum / n < 0.25 ? 22 : 10,
+    exposure: clamp(ev * 50, -12, 60),
+    brilliance: 12,
+    highlights: p99 > 0.96 || ev > room - 0.35 ? -30 : -8,
+    shadows: clamp((0.2 - p10) * 130, 0, 24),
+    contrast: clamp((0.88 - range) * 60, -5, 28),
+    blackpoint: clamp(p1 * 130, 0, 28),
+    // Little colour gets more, a picture that already glows stays as it is.
+    vibrance: clamp((0.38 - sat) * 80, 0, 24),
+    warmth: clamp(warmth, -25, 35),
+    tint: clamp(tint, -20, 20),
+    definition: 6,
   };
+}
+
+/** The automatic values at a strength of 0…100 %. */
+export function scaleAdjust(a: Adjust, amount: number): Adjust {
+  return Object.fromEntries(ADJUST_KEYS.map((k) => [k, Math.round((a[k] * amount) / 100)])) as Adjust;
 }
 
 // ---- Mark-up ---------------------------------------------------------------------------

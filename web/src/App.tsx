@@ -29,6 +29,9 @@ const ConnectionsPage = lazy(() => import("@/pages/settings/Connections").then((
 const PhotosPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PhotosPage })));
 const DocumentPhotosPage = lazy(() => import("@/pages/photos/DocumentPhotos").then((m) => ({ default: m.DocumentPhotosPage })));
 const SortPage = lazy(() => import("@/pages/photos/SortPage").then((m) => ({ default: m.SortPage })));
+const TrashPage = lazy(() => import("@/pages/photos/Cleanup").then((m) => ({ default: m.TrashPage })));
+const DuplicatesPage = lazy(() => import("@/pages/photos/Duplicates").then((m) => ({ default: m.DuplicatesPage })));
+const ArchivePage = lazy(() => import("@/pages/photos/Cleanup").then((m) => ({ default: m.ArchivePage })));
 const AlbumPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.AlbumPage })));
 const FolderPage = lazy(() => import("@/pages/photos/Folders").then((m) => ({ default: m.FolderPage })));
 const PersonPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.PersonPage })));
@@ -90,6 +93,9 @@ export function App() {
           <Route path="documents/:id" element={<DocumentDetailPage />} />
           <Route path="photos" element={<PhotosPage />} />
           <Route path="photos/documents" element={<DocumentPhotosPage />} />
+          <Route path="photos/trash" element={<TrashPage />} />
+          <Route path="photos/duplicates" element={<DuplicatesPage />} />
+          <Route path="photos/archive" element={<ArchivePage />} />
           <Route path="photos/albums/:id" element={<AlbumPage />} />
           <Route path="photos/folders/:id" element={<FolderPage />} />
           <Route path="photos/people/:id" element={<PersonPage />} />
