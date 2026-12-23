@@ -1,8 +1,10 @@
 # Base image as an argument: CI pulls it from Docker's official ECR Public mirror (Docker Hub pulls failed on the runners).
 ARG NODE_IMAGE=node:24-alpine
 
+# Everything with npm runs on the builder's own platform: the results are plain JavaScript and the same for every
+# platform, and npm under emulation (arm64 on an amd64 runner) is slow; one image build never got past it.
 # ---- Build ---------------------------------------------------------------------
-FROM ${NODE_IMAGE} AS build
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
@@ -10,6 +12,14 @@ COPY web/package.json web/
 RUN npm ci
 COPY . .
 RUN npm run build
+
+# ---- Server packages (no install scripts: they would only compile ssh2's optional extras for one platform) -------
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS packages
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY server/package.json server/
+COPY web/package.json web/
+RUN npm ci --omit=dev --ignore-scripts --workspace server --include-workspace-root=false
 
 # ---- Runtime -------------------------------------------------------------------
 FROM ${NODE_IMAGE}
@@ -22,10 +32,7 @@ ENV NODE_ENV=production \
 WORKDIR /app
 # smbclient for SMB drives (SMB2/3 with signing and encryption).
 RUN apk add --no-cache samba-client
-COPY package.json package-lock.json ./
-COPY server/package.json server/
-COPY web/package.json web/
-RUN npm ci --omit=dev --workspace server --include-workspace-root=false && npm cache clean --force
+COPY --from=packages /app ./
 COPY --from=build /app/server/dist server/dist
 COPY --from=build /app/web/dist web/dist
 COPY server/templates server/templates
