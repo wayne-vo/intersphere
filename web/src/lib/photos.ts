@@ -291,6 +291,16 @@ export function useAssetInfo(id: string | null) {
   return useQuery({ queryKey: ["photos", "asset", id], queryFn: () => api<AssetInfo>(`/photos/assets/${id}`), enabled: !!id, staleTime: 5 * 60_000 });
 }
 
+/** [id, latitude, longitude] of every photo with a place, newest first, and the map styles set in Immich. */
+export interface PhotoMapData {
+  points: [string, number, number][];
+  styles: { light: string; dark: string };
+}
+
+export function usePhotoMap() {
+  return useQuery({ queryKey: ["photos", "map"], queryFn: () => api<PhotoMapData>("/photos/map"), staleTime: 5 * 60_000 });
+}
+
 /** The photos of a stack, the top one first. */
 export function useStack(id: string | undefined) {
   return useQuery({
