@@ -2,14 +2,15 @@ import { dateText } from "@/lib/intl";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowDownToLine, ArrowUpToLine, Copy, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowUpToLine, Copy, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload, Users } from "lucide-react";
 import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
 import { api, useConnections } from "@/lib/api";
 import { formatNumber } from "@/lib/format";
 import { errorMessage, useT } from "@/lib/i18n";
-import { bucketKey, foldersKey, placeholderUrl, thumb, useAlbum, useAlbumPlacement, useAlbums, useBucket, useBuckets, usePaged, type Asset } from "@/lib/photos";
+import { bucketKey, foldersKey, placeholderUrl, thumb, useAlbum, useAlbumPlacement, useAlbums, useBucket, useBuckets, useIsMine, usePaged, type AlbumMember, type Asset } from "@/lib/photos";
+import { AlbumPeopleDialog, AlbumPeopleLine, PartnerSettings } from "@/components/photos/Sharing";
 import { AlbumFolderField, FolderList } from "@/components/photos/FolderPicker";
 import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
@@ -184,7 +185,7 @@ function PhotoBrowser() {
           )}
         </WithPhotoPanel>
       </PhotoDropZone>
-      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid={timelineGrid || tab === "favorites" || !!q} />
+      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid={timelineGrid || tab === "favorites" || !!q} partners={tab === "timeline" && !q} />
     </PhotoSelectionProvider>
   );
 }
@@ -202,12 +203,15 @@ export function PhotoOptionsSheet({
   onClose,
   grid,
   albumId,
+  partners = false,
   sortHref = "/photos/sort",
 }: {
   open: boolean;
   onClose: () => void;
   grid: boolean;
   albumId?: string;
+  /** The timeline: offers whose photos appear in it. */
+  partners?: boolean;
   /** Where "Aussortieren" leads: the overview, or straight to this album's/folder's photos. */
   sortHref?: string;
 }) {
@@ -238,6 +242,7 @@ export function PhotoOptionsSheet({
             <GridSizeControl />
           </div>
         )}
+        {partners && <PartnerSettings />}
         <div className="grid gap-2 pt-3">
           <PhotoUploadButton albumId={albumId} wide onPicked={onClose} />
           <Link to={sortHref} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[14.5px] font-semibold">
@@ -703,6 +708,7 @@ function Albums() {
   const albums = useAlbums();
   const placed = useAlbumPlacement().data?.albums;
   const list = albums.data ?? [];
+  const isMine = useIsMine();
   if (albums.isLoading) return <Spinner className="mx-4" />;
   if (albums.isError) return <Notice tone="danger">{errorMessage(t, albums.error)}</Notice>;
   return (
@@ -718,6 +724,12 @@ function Albums() {
             {t("photos.items", { n: formatNumber(a.count, locale) })}
             {a.end && ` · ${dateText(new Date(a.end), locale, { month: "short", year: "numeric" })}`}
           </div>
+          {a.owner && !isMine(a.owner.id) && (
+            <div className="flex items-center gap-1 truncate text-[12px] text-subtle">
+              <Users className="size-3 shrink-0" />
+              <span className="truncate">{t("photos.from", { name: a.owner.name })}</span>
+            </div>
+          )}
           {placed?.[a.id] && (
             <div className="flex items-center gap-1 truncate text-[12px] text-subtle">
               <Folder className="size-3 shrink-0" />
@@ -769,13 +781,14 @@ export function AlbumPage() {
               <BarButton label={t("photos.options")} onClick={() => setSheet(true)}>
                 <MoreHorizontal />
               </BarButton>
-              {album.data && <AlbumMenu id={id} name={album.data.name} round />}
+              {album.data && <AlbumMenu id={id} name={album.data.name} members={album.data.members} round />}
             </>
           }
         />
         <WithPhotoPanel>
           <PhotoFrame stickBottom={newestLast} footer={<PhotoDock current="albums" />}>
             <AlbumFolderLine id={id} />
+            {album.data && <AlbumPeopleLine id={id} members={album.data.members} />}
             {album.data?.description && <p className="mb-3 px-4 text-[14px] text-muted sm:px-0">{album.data.description}</p>}
             {album.isError ? (
               <Notice tone="danger">{errorMessage(t, album.error)}</Notice>
@@ -873,11 +886,12 @@ export function NewAlbumTile({ folderId = null, row = false }: { folderId?: stri
 }
 
 /** Rename, share and delete an album. */
-function AlbumMenu({ id, name, round }: { id: string; name: string; round?: boolean }) {
+function AlbumMenu({ id, name, members, round }: { id: string; name: string; members: AlbumMember[]; round?: boolean }) {
   const { t } = useT();
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const [dialog, setDialog] = useState<"menu" | "rename" | "share" | "delete" | "folder" | null>(null);
+  const [dialog, setDialog] = useState<"menu" | "rename" | "share" | "people" | "delete" | "folder" | null>(null);
+  const mine = useIsMine()(members.find((m) => m.role === "owner")?.id);
   const [value, setValue] = useState(name);
   const placed = useAlbumPlacement(dialog === "folder").data?.albums[id];
   const toFolder = useMutation({
@@ -923,14 +937,20 @@ function AlbumMenu({ id, name, round }: { id: string; name: string; round?: bool
             <FolderInput className="text-muted" />
             {t("photos.albumToFolder")}
           </button>
+          <button className={cn(row, "border-t border-line")} onClick={() => setDialog("people")}>
+            <Users className="text-muted" />
+            {t(mine ? "photos.shareWithPeople" : "photos.sharedAlbum")}
+          </button>
           <button className={cn(row, "border-t border-line")} onClick={() => setDialog("share")}>
             <Link2 className="text-muted" />
             {t("share.link")}
           </button>
-          <button className={cn(row, "border-t border-line text-danger")} onClick={() => setDialog("delete")}>
-            <Trash2 />
-            {t("photos.deleteAlbum")}
-          </button>
+          {mine && (
+            <button className={cn(row, "border-t border-line text-danger")} onClick={() => setDialog("delete")}>
+              <Trash2 />
+              {t("photos.deleteAlbum")}
+            </button>
+          )}
         </div>
       </Modal>
       <Modal open={dialog === "rename"} onClose={() => setDialog(null)} title={t("files.rename")}>
@@ -969,6 +989,7 @@ function AlbumMenu({ id, name, round }: { id: string; name: string; round?: bool
           </Button>
         </div>
       </Modal>
+      {dialog === "people" && <AlbumPeopleDialog id={id} members={members} onClose={() => setDialog(null)} />}
       {dialog === "share" && (
         <ShareLinkDialog
           title={t("share.link")}

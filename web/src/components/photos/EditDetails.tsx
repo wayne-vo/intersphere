@@ -194,8 +194,8 @@ function PlaceField({ value, current, onChange }: { value: Place | null; current
   );
 }
 
-/** What to do with a photo from its details: change them, or find similar photos. `dark`: on the viewer's black panel. */
-export function DetailsActions({ id, onEdit, dark }: { id: string; onEdit: () => void; dark?: boolean }) {
+/** What to do with a photo from its details: change them (`onEdit`, own photos only), or find similar photos. `dark`: on the viewer's black panel. */
+export function DetailsActions({ id, onEdit, dark }: { id: string; onEdit?: () => void; dark?: boolean }) {
   const { t } = useT();
   const look = cn(
     "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] font-semibold transition",
@@ -203,10 +203,12 @@ export function DetailsActions({ id, onEdit, dark }: { id: string; onEdit: () =>
   );
   return (
     <div className="flex flex-wrap gap-2">
-      <button type="button" onClick={onEdit} className={look}>
-        <PencilLine className="size-3.5" />
-        {t("photos.edit.button")}
-      </button>
+      {onEdit && (
+        <button type="button" onClick={onEdit} className={look}>
+          <PencilLine className="size-3.5" />
+          {t("photos.edit.button")}
+        </button>
+      )}
       <Link to={`/photos/similar/${id}`} className={look}>
         <Images className="size-3.5" />
         {t("find.similar")}

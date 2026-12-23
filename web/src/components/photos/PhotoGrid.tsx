@@ -94,7 +94,7 @@ export function Tile({
     }
     if (sel && (sel.active || e.metaKey || e.ctrlKey || e.shiftKey)) {
       e.preventDefault();
-      sel.toggle(asset.id);
+      sel.toggle(asset.id, asset.owner);
       return;
     }
     onClick();
@@ -106,7 +106,7 @@ export function Tile({
           press.current.timer = window.setTimeout(() => {
             press.current.fired = true;
             navigator.vibrate?.(10);
-            sel.toggle(asset.id);
+            sel.toggle(asset.id, asset.owner);
           }, 450);
         },
         onTouchMove: () => window.clearTimeout(press.current.timer),
@@ -166,7 +166,7 @@ export function Tile({
           aria-label="select"
           onClick={(e) => {
             e.stopPropagation();
-            sel.toggle(asset.id);
+            sel.toggle(asset.id, asset.owner);
           }}
           className={cn(
             "absolute top-1.5 left-1.5 flex size-6 items-center justify-center rounded-full border-2 transition",

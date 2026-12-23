@@ -7,7 +7,7 @@ import { download } from "@/lib/download";
 import { dateText } from "@/lib/intl";
 import { formatBytes } from "@/lib/format";
 import { useT } from "@/lib/i18n";
-import { original, thumb, useAssetInfo, type AssetInfo } from "@/lib/photos";
+import { original, thumb, useAssetInfo, useIsMine, type AssetInfo } from "@/lib/photos";
 import { setPhotoPanel } from "@/lib/photoGrid";
 import { useMedia } from "@/components/files/Inspector";
 import { DetailsActions, EditDetailsDialog } from "./EditDetails";
@@ -130,6 +130,7 @@ function One({ id }: { id: string }) {
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["photos"] }),
   });
   const d = info.data;
+  const mine = useIsMine()(d?.owner);
   return (
     <div className="space-y-5 p-5">
       <div className="relative flex max-h-[300px] items-center justify-center overflow-hidden rounded-2xl border border-line bg-surface-2">
@@ -152,9 +153,11 @@ function One({ id }: { id: string }) {
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <Button size="sm" icon={<Heart className={cn("size-3.5", d.favorite && "fill-rose-500 text-rose-500")} />} loading={fav.isPending} onClick={() => fav.mutate(!d.favorite)}>
-              {t(d.favorite ? "photos.unfavorite" : "files.favorite")}
-            </Button>
+            {mine && (
+              <Button size="sm" icon={<Heart className={cn("size-3.5", d.favorite && "fill-rose-500 text-rose-500")} />} loading={fav.isPending} onClick={() => fav.mutate(!d.favorite)}>
+                {t(d.favorite ? "photos.unfavorite" : "files.favorite")}
+              </Button>
+            )}
             <Button size="sm" icon={<Download className="size-3.5" />} onClick={() => download({ url: original(id), name: d.fileName })}>
               {t("files.download")}
             </Button>
@@ -171,7 +174,7 @@ function One({ id }: { id: string }) {
             )}
             {d.place && <Fact icon={<MapPin />} title={d.place} />}
           </dl>
-          <DetailsActions id={id} onEdit={() => setEditing(true)} />
+          <DetailsActions id={id} onEdit={mine ? () => setEditing(true) : undefined} />
           {editing && <EditDetailsDialog ids={[id]} onClose={() => setEditing(false)} />}
           {d.lat != null && d.lon != null && <MapBox lat={d.lat} lon={d.lon} />}
           {d.albums.length > 0 && (
