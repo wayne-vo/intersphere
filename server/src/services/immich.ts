@@ -5,8 +5,8 @@ import type { ImmichCreds } from "./connections.js";
 
 const S = "immich";
 
-export function headers(creds: ImmichCreds) {
-  return { "x-api-key": creds.apiKey, accept: "application/json" };
+export function headers(creds: ImmichCreds): Record<string, string> {
+  return { ...(creds.elevated ? { authorization: `Bearer ${creds.elevated}` } : { "x-api-key": creds.apiKey }), accept: "application/json" };
 }
 
 export interface Ctx {

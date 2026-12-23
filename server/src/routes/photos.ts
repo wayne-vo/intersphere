@@ -5,6 +5,7 @@ import { resolve } from "../services/connections.js";
 import { call, ServiceError } from "../services/http.js";
 import * as immich from "../services/immich.js";
 import { fileIntoAlbumFolder, forgetPlacement, moveAssets, noteFiled, notePlacedAlbum, setPendingFolder } from "../services/photoPlacement.js";
+import { openCtx } from "../services/photoLocked.js";
 import * as files from "../services/files.js";
 import * as paperless from "../services/paperless.js";
 import { db, now } from "../db.js";
@@ -20,12 +21,22 @@ export function ctxFor(c: Context<AppEnv>): immich.Ctx {
 export const uuid = z.string().regex(/^[0-9a-f-]{36}$/i);
 export const pageQ = (c: Context) => z.coerce.number().int().min(1).max(1000).default(1).parse(c.req.query("page"));
 
+/** Immich refuses photos of the locked folder to the API key with one of these. */
+const REFUSED = [400, 401, 403, 404];
+
 async function relay(c: Context<AppEnv>, path: string, cache: string, attachment = false) {
   const ctx = ctxFor(c);
-  const h: Record<string, string> = { ...immich.headers(ctx.creds), accept: "*/*" };
   const range = c.req.header("range");
-  if (range) h.range = range;
-  const res = await call("immich", ctx.target, path, { headers: h, raw: true, stream: true, timeoutMs: 60000 });
+  const ask = ({ target, creds }: immich.Ctx) =>
+    call("immich", target, path, { headers: { ...immich.headers(creds), accept: "*/*", ...(range ? { range } : {}) }, raw: true, stream: true, timeoutMs: 60000 });
+  let res = await ask(ctx);
+  const open = REFUSED.includes(res.status) ? openCtx(c.get("user").id, c.get("sessionHash")) : null;
+  if (open) {
+    await res.body?.cancel();
+    res = await ask(open);
+    // Nothing of the locked folder stays on the device.
+    cache = "no-store";
+  }
   if (res.status === 404) throw new ServiceError("not_found", "immich");
   if (res.status >= 400) throw new ServiceError("bad_response", "immich", `HTTP ${res.status}`, res.status);
   const out = new Headers();
@@ -186,7 +197,17 @@ export const photoRoutes = new Hono<AppEnv>()
     return c.json(await paperless.upload({ target: pl.target, creds: pl.creds }, file, { tags: body.tag ? [body.tag] : undefined }));
   })
 
-  .get("/assets/:id", async (c) => c.json(await immich.assetInfo(ctxFor(c), uuid.parse(c.req.param("id")))))
+  .get("/assets/:id", async (c) => {
+    const id = uuid.parse(c.req.param("id"));
+    try {
+      return c.json(await immich.assetInfo(ctxFor(c), id));
+    } catch (err) {
+      const open = err instanceof ServiceError && REFUSED.includes(err.status ?? 0) ? openCtx(c.get("user").id, c.get("sessionHash")) : null;
+      if (!open) throw err;
+      c.header("cache-control", "no-store");
+      return c.json(await immich.assetInfo(open, id));
+    }
+  })
   .get("/assets/:id/thumb", (c) => {
     const asked = c.req.query("size");
     const size = asked === "preview" || asked === "fullsize" ? asked : "thumbnail";
