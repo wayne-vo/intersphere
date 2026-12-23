@@ -2,7 +2,7 @@ import { dateText } from "@/lib/intl";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowDownToLine, ArrowUpToLine, Copy, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload, Users } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowUpToLine, CirclePlay, Copy, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload, Users } from "lucide-react";
 import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -16,6 +16,7 @@ import { setPhotoGrid, usePhotoGrid, type TimelineView } from "@/lib/photoGrid";
 import { Button, Card, Input, Modal, Notice, Segmented, Spinner, cn } from "@/components/ui";
 import { GridSizeControl, GridSkeleton, GridZoom, PhotoGrid } from "@/components/photos/PhotoGrid";
 import { PhotoViewer } from "@/components/photos/PhotoViewer";
+import { Slideshow, enterFullscreen } from "@/components/photos/Slideshow";
 import { VirtualTimeline, monthId, useScrollArea } from "@/components/photos/Timeline";
 import { PhotoFrame, usePhotoFrame } from "@/components/photos/Frame";
 import { BarButton, BarPanelButton, BarSelectButton, PhotoDock, PhotoSearchField, PhotoTopBar, ROUND_PIN, SECTIONS, TextTabs, useLiveMonth } from "@/components/photos/PhoneChrome";
@@ -203,6 +204,7 @@ export function PhotoOptionsSheet({
   grid,
   albumId,
   partners = false,
+  onSlideshow,
   sortHref = "/photos/sort",
 }: {
   open: boolean;
@@ -211,6 +213,8 @@ export function PhotoOptionsSheet({
   albumId?: string;
   /** The timeline: offers whose photos appear in it. */
   partners?: boolean;
+  /** Offers "Diashow" for the photos of this page. */
+  onSlideshow?: () => void;
   /** Where "Aussortieren" leads: the overview, or straight to this album's/folder's photos. */
   sortHref?: string;
 }) {
@@ -244,6 +248,12 @@ export function PhotoOptionsSheet({
         {partners && <PartnerSettings />}
         <div className="grid gap-2 pt-3">
           <PhotoUploadButton albumId={albumId} wide onPicked={onClose} />
+          {onSlideshow && (
+            <button onClick={() => (onClose(), onSlideshow())} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[14.5px] font-semibold">
+              <CirclePlay className="size-4" />
+              {t("slideshow.title")}
+            </button>
+          )}
           <Link to={sortHref} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[14.5px] font-semibold">
             <Layers className="size-4" />
             {t("sort.title")}
@@ -716,6 +726,7 @@ export function AlbumPage() {
   const id = useParams().id!;
   const navigate = useNavigate();
   const album = useAlbum(id);
+  const [show, setShow] = useState(false);
   const [viewer, setViewer] = useState<number | null>(null);
   const { isLoading, connected } = useImmichConnected();
   const desktop = useIsDesktop();
@@ -771,7 +782,8 @@ export function AlbumPage() {
           </PhotoFrame>
         </WithPhotoPanel>
       </PhotoDropZone>
-      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid albumId={id} sortHref={`/photos/sort?album=${id}`} />
+      <PhotoOptionsSheet open={sheet} onClose={() => setSheet(false)} grid albumId={id} sortHref={`/photos/sort?album=${id}`} onSlideshow={assets.length > 1 ? () => (enterFullscreen(), setShow(true)) : undefined} />
+      {show && <Slideshow assets={assets} start={0} onClose={() => setShow(false)} />}
       {viewer !== null && album.data && <PhotoViewer assets={assets} index={viewer} onIndex={setViewer} onClose={() => setViewer(null)} />}
     </PhotoSelectionProvider>
   );

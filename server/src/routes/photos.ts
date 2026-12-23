@@ -220,6 +220,13 @@ export const photoRoutes = new Hono<AppEnv>()
   .get("/assets/:id/original", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/original`, "private, no-cache", true))
   .get("/assets/:id/video", (c) => relay(c, `/api/assets/${uuid.parse(c.req.param("id"))}/video/playback`, "private, max-age=3600"))
 
+  .get("/stacks/:id", async (c) => c.json(await immich.stack(ctxFor(c), uuid.parse(c.req.param("id")))))
+  .put("/stacks/:id", async (c) => {
+    const body = z.object({ top: uuid }).parse(await c.req.json());
+    await immich.setStackTop(ctxFor(c), uuid.parse(c.req.param("id")), body.top);
+    return c.json({ ok: true });
+  })
+
   .put("/favorite", async (c) => {
     const body = z.object({ ids: z.array(uuid).min(1).max(500), favorite: z.boolean() }).parse(await c.req.json());
     await immich.setFavorite(ctxFor(c), body.ids, body.favorite);

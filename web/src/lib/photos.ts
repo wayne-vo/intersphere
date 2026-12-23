@@ -291,6 +291,16 @@ export function useAssetInfo(id: string | null) {
   return useQuery({ queryKey: ["photos", "asset", id], queryFn: () => api<AssetInfo>(`/photos/assets/${id}`), enabled: !!id, staleTime: 5 * 60_000 });
 }
 
+/** The photos of a stack, the top one first. */
+export function useStack(id: string | undefined) {
+  return useQuery({
+    enabled: !!id,
+    queryKey: ["photos", "stack", id],
+    queryFn: () => api<{ id: string; top: string; assets: Asset[] }>(`/photos/stacks/${id}`),
+    staleTime: 5 * 60_000,
+  });
+}
+
 export function formatDuration(seconds: unknown) {
   const total = typeof seconds === "number" && Number.isFinite(seconds) ? Math.round(seconds) : 0;
   if (total <= 0) return "";
