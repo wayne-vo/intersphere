@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, CheckCircle2, Download, FolderInput, FolderMinus, Heart, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
+import { Archive, CalendarClock, CheckCircle2, Download, FolderInput, FolderMinus, Heart, ImagePlus, Link2, Plus, Trash2, X } from "lucide-react";
 import { EditDetailsDialog } from "./EditDetails";
 import { AddToFolderDialog } from "./FolderPicker";
 import { api } from "@/lib/api";
@@ -29,6 +29,8 @@ interface Ctx {
   panel: { available: boolean; shown: boolean; setOpen: (v: boolean) => void };
 }
 
+export type SelectionAction = { key: string; label: string; icon: ReactNode; onClick: () => void; danger?: boolean; hidden?: boolean; busy?: boolean };
+
 const SelectionContext = createContext<Ctx | null>(null);
 export const usePhotoSelection = () => useContext(SelectionContext);
 
@@ -37,12 +39,15 @@ export function PhotoSelectionProvider({
   albumId,
   folderId,
   inspector = false,
+  actions,
 }: {
   children: ReactNode;
   albumId?: string;
   /** Photos lie directly in this folder (Immich tag): offers "Aus Ordner". */
   folderId?: string;
   inspector?: boolean;
+  /** Replaces the usual actions, for places with rules of their own (trash, archive). `done` refreshes and ends the selection. */
+  actions?: (ids: string[], done: () => void) => SelectionAction[];
 }) {
   const [active, setActive] = useState(false);
   const [focus, setFocus] = useState<string | null>(null);
@@ -77,7 +82,7 @@ export function PhotoSelectionProvider({
   return (
     <SelectionContext.Provider value={ctx}>
       {children}
-      {active && <SelectionBar albumId={albumId} folderId={folderId} />}
+      {active && <SelectionBar albumId={albumId} folderId={folderId} custom={actions} />}
       {/* Room so the bar never covers the last photos. */}
       {active && <div className="h-36" aria-hidden />}
     </SelectionContext.Provider>
@@ -115,7 +120,7 @@ export function SelectButton() {
   );
 }
 
-function SelectionBar({ albumId, folderId }: { albumId?: string; folderId?: string }) {
+function SelectionBar({ albumId, folderId, custom }: { albumId?: string; folderId?: string; custom?: (ids: string[], done: () => void) => SelectionAction[] }) {
   const { t } = useT();
   const sel = usePhotoSelection()!;
   const qc = useQueryClient();
@@ -130,13 +135,16 @@ function SelectionBar({ albumId, folderId }: { albumId?: string; folderId?: stri
   const remove = useMutation({ mutationFn: () => api(`/photos/albums/${albumId}/remove`, { body: { ids } }), onSuccess: done });
   const unfolder = useMutation({ mutationFn: () => api(`/photos/folders/${folderId}/remove`, { body: { ids } }), onSuccess: done });
 
-  const actions: { key: string; label: string; icon: ReactNode; onClick: () => void; danger?: boolean; hidden?: boolean; busy?: boolean }[] = [
+  const archive = useMutation({ mutationFn: () => api("/photos/cleanup/archive", { method: "PUT", body: { ids, archived: true } }), onSuccess: done });
+
+  const actions: SelectionAction[] = custom?.(ids, done) ?? [
     { key: "album", label: t("photos.addToAlbum"), icon: <ImagePlus />, onClick: () => setDialog("album") },
     { key: "folder", label: t("photos.toFolder"), icon: <FolderInput />, onClick: () => setDialog("folder") },
     { key: "details", label: t("photos.edit.action"), icon: <CalendarClock />, onClick: () => setDialog("details") },
     { key: "share", label: t("share.link"), icon: <Link2 />, onClick: () => setDialog("share") },
     { key: "download", label: t("files.download"), icon: <Download />, onClick: () => download(ids.map((id) => ({ url: original(id) }))) },
     { key: "fav", label: t("files.favorite"), icon: <Heart />, onClick: () => fav.mutate(), busy: fav.isPending },
+    { key: "archive", label: t("photos.archiveAction"), icon: <Archive />, onClick: () => archive.mutate(), busy: archive.isPending },
     { key: "remove", label: t("photos.removeFromAlbum"), icon: <FolderMinus />, onClick: () => remove.mutate(), hidden: !albumId, busy: remove.isPending },
     { key: "unfolder", label: t("photos.removeFromFolder"), icon: <FolderMinus />, onClick: () => unfolder.mutate(), hidden: !folderId, busy: unfolder.isPending },
     { key: "delete", label: t("common.delete"), icon: <Trash2 />, onClick: () => setDialog("delete"), danger: true },
@@ -153,7 +161,7 @@ function SelectionBar({ albumId, folderId }: { albumId?: string; folderId?: stri
           <span className="font-semibold">{n ? t("files.selectedCount", { n }) : t("photos.tapToSelect")}</span>
           <span className="w-16" />
         </div>
-        <div className="grid grid-cols-4 gap-1 sm:flex sm:justify-center">
+        <div className="grid grid-cols-4 gap-1 sm:flex sm:flex-wrap sm:justify-center">
           {actions
             .filter((a) => !a.hidden)
             .map((a) => (

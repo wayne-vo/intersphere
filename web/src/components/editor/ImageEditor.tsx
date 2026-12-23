@@ -65,11 +65,13 @@ import {
   outSize,
   renderFinal,
   rotateLeft,
+  scaleAdjust,
   transformPt,
   transplantExif,
   visualAngle,
   withVisualAngle,
   workingScale,
+  type Adjust,
   type AdjustKey,
   type EditState,
   type FilterId,
@@ -198,6 +200,7 @@ export default function ImageEditor({
   const [textIn, setTextIn] = useState<{ disp: Pt; screen: Pt; value: string; editId?: number } | null>(null);
   const [compare, setCompare] = useState(false);
   const [focusKey, setFocusKey] = useState<AdjustKey>("exposure");
+  const [autoPicked, setAutoPicked] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [saveMenu, setSaveMenu] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -543,14 +546,45 @@ export default function ImageEditor({
 
   // ---- Adjustments ----
   const setAdjust = (key: AdjustKey, v: number) => live({ ...stRef.current, look: { ...stRef.current.look, adjust: { ...stRef.current.look.adjust, [key]: v } } });
-  // "Auto" is on while the sliders still hold exactly the automatic values.
-  const autoVals = useRef<typeof NO_ADJUST | null>(null);
-  const autoOn = !!autoVals.current && ADJUST_KEYS.every((k) => st.look.adjust[k] === autoVals.current![k]) && ADJUST_KEYS.some((k) => st.look.adjust[k]);
+  // "Auto" is on while the sliders hold the automatic values at some strength (read back, so undo keeps it in step).
+  const [auto, setAuto] = useState<{ vals: Adjust; amount: number } | null>(null);
+  const autoAmount = useMemo(() => {
+    if (!auto) return null;
+    const holds = (n: number) => {
+      const a = scaleAdjust(auto.vals, n);
+      return ADJUST_KEYS.every((key) => st.look.adjust[key] === a[key]);
+    };
+    if (holds(auto.amount)) return auto.amount;
+    for (let n = 100; n > 0; n--) if (holds(n)) return n;
+    return null;
+  }, [auto, st.look.adjust]);
+  const autoOn = auto !== null && autoAmount !== null;
+  const applyAuto = (vals: Adjust, amount: number, done: boolean) => {
+    setAuto({ vals, amount });
+    const next = { ...stRef.current, look: { ...stRef.current.look, adjust: scaleAdjust(vals, amount) } };
+    if (done) commit(next);
+    else live(next);
+  };
   const toggleAuto = () => {
     if (!pic) return;
-    if (!autoOn) autoVals.current = autoAdjust(drawGeometry(canvasOf(1, 1), pic.src, st.geo, true, Math.min(1, 400 / Math.max(srcW, srcH))));
-    commit({ ...st, look: { ...st.look, adjust: autoOn ? NO_ADJUST : autoVals.current! } });
+    if (autoOn) {
+      setAuto(null);
+      commit({ ...st, look: { ...st.look, adjust: NO_ADJUST } });
+    } else applyAuto(autoAdjust(drawGeometry(canvasOf(1, 1), pic.src, st.geo, true, Math.min(1, 400 / Math.max(srcW, srcH)))), 100, true);
   };
+  const autoFocus = autoOn && autoPicked;
+  const autoSlider = autoOn && (
+    <EditSlider
+      value={autoAmount}
+      min={0}
+      max={100}
+      origin={0}
+      label={t("editor.strength")}
+      onChange={(v) => applyAuto(auto.vals, v, false)}
+      onCommit={() => commit()}
+      onReset={() => applyAuto(auto.vals, 100, true)}
+    />
+  );
 
   // Filter previews: small renders of the current picture with each look.
   const thumbs = useMemo(() => {
@@ -656,7 +690,18 @@ export default function ImageEditor({
 
   const adjustPanel = desktop ? (
     <div className="space-y-5">
-      <AutoButton on={autoOn} onClick={toggleAuto} label={t("editor.auto")} />
+      <div className="space-y-3">
+        <AutoButton on={autoOn} onClick={toggleAuto} label={t("editor.auto")} />
+        {autoOn && (
+          <div>
+            <div className="mb-1 flex items-center text-[13px]">
+              <span className="flex-1">{t("editor.strength")}</span>
+              <span className="text-[12px] tabular-nums text-[#ffcc00]">{autoAmount}</span>
+            </div>
+            {autoSlider}
+          </div>
+        )}
+      </div>
       {ADJUST_GROUPS.map((g) => (
         <div key={g.id}>
           <div className="mb-2 text-[11px] font-semibold tracking-wider text-white/45 uppercase">{t(`editor.group.${g.id}` as MessageKey)}</div>
@@ -678,22 +723,30 @@ export default function ImageEditor({
   ) : (
     <div className="space-y-3">
       <div className="flex items-center gap-3 px-1">
-        <span className="w-24 shrink-0 truncate text-[13px] font-medium">{adjustLabel(focusKey)}</span>
-        <div className="flex-1">{slider(focusKey)}</div>
-        <span className="w-8 text-right text-[12px] tabular-nums text-white/60">{st.look.adjust[focusKey]}</span>
+        <span className="w-24 shrink-0 truncate text-[13px] font-medium">{autoFocus ? t("editor.auto") : adjustLabel(focusKey)}</span>
+        <div className="flex-1">{autoFocus ? autoSlider : slider(focusKey)}</div>
+        <span className="w-8 text-right text-[12px] tabular-nums text-white/60">{autoFocus ? autoAmount : st.look.adjust[focusKey]}</span>
       </div>
       <div className="-mx-3 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none]">
-        <button onClick={toggleAuto} className={cn("flex size-12 shrink-0 items-center justify-center rounded-full border [&>svg]:size-5", autoOn ? "border-[#ffcc00] text-[#ffcc00]" : "border-white/20")} aria-label={t("editor.auto")}>
+        <button
+          onClick={() => {
+            // Coming back from another slider only shows the strength again, a second tap switches it off.
+            if (!autoOn || autoFocus) toggleAuto();
+            setAutoPicked(true);
+          }}
+          className={cn("flex size-12 shrink-0 items-center justify-center rounded-full border [&>svg]:size-5", autoOn ? "border-[#ffcc00] text-[#ffcc00]" : "border-white/20", autoFocus && "bg-white/10")}
+          aria-label={t("editor.auto")}
+        >
           <WandSparkles />
         </button>
         {ADJUST_KEYS.map((key) => (
           <button
             key={key}
-            onClick={() => setFocusKey(key)}
+            onClick={() => (setFocusKey(key), setAutoPicked(false))}
             aria-label={adjustLabel(key)}
             className={cn(
               "flex size-12 shrink-0 items-center justify-center rounded-full border [&>svg]:size-5",
-              focusKey === key ? "border-white bg-white/10" : "border-white/20",
+              focusKey === key && !autoFocus ? "border-white bg-white/10" : "border-white/20",
               st.look.adjust[key] ? "text-[#ffcc00]" : "text-white",
             )}
           >
