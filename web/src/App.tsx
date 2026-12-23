@@ -35,6 +35,8 @@ const ArchivePage = lazy(() => import("@/pages/photos/Cleanup").then((m) => ({ d
 const AlbumPage = lazy(() => import("@/pages/photos/PhotosPage").then((m) => ({ default: m.AlbumPage })));
 const FolderPage = lazy(() => import("@/pages/photos/Folders").then((m) => ({ default: m.FolderPage })));
 const SimilarPage = lazy(() => import("@/pages/photos/SimilarPage").then((m) => ({ default: m.SimilarPage })));
+const ReviewsPage = lazy(() => import("@/pages/photos/Reviews").then((m) => ({ default: m.ReviewsPage })));
+const ReviewPage = lazy(() => import("@/pages/photos/Reviews").then((m) => ({ default: m.ReviewPage })));
 const PersonPage = lazy(() => import("@/pages/photos/People").then((m) => ({ default: m.PersonPage })));
 const ServicesPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.ServicesPage })));
 const UsersPage = lazy(() => import("@/pages/settings/Admin").then((m) => ({ default: m.UsersPage })));
@@ -101,6 +103,9 @@ export function App() {
           <Route path="photos/folders/:id" element={<FolderPage />} />
           <Route path="photos/people/:id" element={<PersonPage />} />
           <Route path="photos/similar/:id" element={<SimilarPage />} />
+          <Route path="photos/reviews" element={<ReviewsPage />} />
+          <Route path="photos/reviews/trips/:id" element={<ReviewPage kind="trips" />} />
+          <Route path="photos/reviews/people/:id" element={<ReviewPage kind="people" />} />
           <Route path="settings" element={<SettingsLayout />}>
             <Route index element={<SettingsIndex />} />
             <Route path="profile" element={<ProfilePage />} />

@@ -64,6 +64,8 @@ export interface Asset {
   live?: string;
   /** Top photo of a stack: only this one is in the timeline, `count` includes it. */
   stack?: { id: string; count: number };
+  /** Where it was taken; only filled when a month list was asked for with `withCoordinates`. */
+  geo?: { lat: number; lon: number; city: string | null; country: string | null };
 }
 
 /**
@@ -128,9 +130,13 @@ function extras(owner?: string | null, live?: string | null, stack?: [string, st
   };
 }
 
+function geoOf(lat?: number | null, lon?: number | null, city?: string | null, country?: string | null) {
+  return lat == null || lon == null ? {} : { geo: { lat, lon, city: city ?? null, country: country ?? null } };
+}
+
 /** Which photos a month list covers: the timeline, or e.g. `{ isTrashed: "true" }` for the trash. */
 export type BucketView = Record<string, string>;
-const TIMELINE: BucketView = { visibility: "timeline", withPartners: "false", withStacked: "true" };
+export const TIMELINE: BucketView = { visibility: "timeline", withPartners: "false", withStacked: "true" };
 /**
  * The timeline with the photos of partners the user has switched on for it in Immich. Not the default:
  * sorting out must never offer someone else's photos.
@@ -173,6 +179,10 @@ export async function bucket(ctx: Ctx, timeBucket: string, view: BucketView = TI
     ownerId?: string[];
     livePhotoVideoId?: (string | null)[];
     stack?: ([string, string] | null)[];
+    latitude?: (number | null)[];
+    longitude?: (number | null)[];
+    city?: (string | null)[];
+    country?: (string | null)[];
   };
   if (!c || !Array.isArray(c.id)) return [];
   return c.id.map((id, i) => ({
@@ -185,6 +195,7 @@ export async function bucket(ctx: Ctx, timeBucket: string, view: BucketView = TI
     favorite: !!c.isFavorite?.[i],
     thumbhash: c.thumbhash?.[i] ?? null,
     ...extras(c.ownerId?.[i], c.livePhotoVideoId?.[i], c.stack?.[i]),
+    ...geoOf(c.latitude?.[i], c.longitude?.[i], c.city?.[i], c.country?.[i]),
   }));
 }
 

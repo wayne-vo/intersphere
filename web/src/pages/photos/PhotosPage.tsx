@@ -2,7 +2,7 @@ import { dateText } from "@/lib/intl";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArrowDownToLine, ArrowUpToLine, CirclePlay, Copy, Folder, FolderInput, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload, Users } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowUpToLine, CirclePlay, Copy, Folder, FolderInput, History, Layers, Search, Link2, MoreHorizontal, PencilLine, Plus, ScanText, Trash2, Upload, Users } from "lucide-react";
 import { PhotoSelectionProvider, WithPhotoPanel } from "@/components/photos/Selection";
 import { ShareLinkDialog, type ShareOptions } from "@/components/ShareLinkDialog";
 import { useUploads } from "@/components/files/Uploads";
@@ -148,15 +148,24 @@ function PhotoBrowser() {
                       { value: "all", label: t("photos.view.all") },
                     ]}
                   />
-                  <Link
-                    to="/photos/sort"
-                    aria-label={t("sort.title")}
-                    title={t("sort.title")}
-                    className="bg-accent-gradient flex h-8 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13.5px] font-semibold text-accent-fg transition hover:brightness-110 active:scale-95 md:w-auto md:px-3.5"
-                  >
-                    <Layers className="size-4 shrink-0" />
-                    <span className="hidden md:inline">{t("sort.title")}</span>
-                  </Link>
+                  <span className="flex shrink-0 items-center gap-1.5">
+                    <Link
+                      to="/photos/reviews"
+                      className="hidden h-8 items-center justify-center gap-1.5 rounded-full border border-line bg-surface px-3.5 text-[13.5px] font-semibold text-muted transition hover:text-fg active:scale-95 md:flex"
+                    >
+                      <History className="size-4 shrink-0" />
+                      {t("reviews.title")}
+                    </Link>
+                    <Link
+                      to="/photos/sort"
+                      aria-label={t("sort.title")}
+                      title={t("sort.title")}
+                      className="bg-accent-gradient flex h-8 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full text-[13.5px] font-semibold text-accent-fg transition hover:brightness-110 active:scale-95 md:w-auto md:px-3.5"
+                    >
+                      <Layers className="size-4 shrink-0" />
+                      <span className="hidden md:inline">{t("sort.title")}</span>
+                    </Link>
+                  </span>
                 </div>
               ) : undefined
             }
@@ -259,6 +268,12 @@ export function PhotoOptionsSheet({
             <Layers className="size-4" />
             {t("sort.title")}
           </Link>
+          {!albumId && (
+            <Link to="/photos/reviews" onClick={onClose} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[14.5px] font-semibold">
+              <History className="size-4" />
+              {t("reviews.title")}
+            </Link>
+          )}
           {paperless && !albumId && (
             <Link to="/photos/documents" onClick={onClose} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-line bg-surface text-[14.5px] font-semibold">
               <ScanText className="size-4" />

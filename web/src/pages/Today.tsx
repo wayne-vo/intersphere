@@ -16,6 +16,7 @@ import { thumbUrl, useDocuments, emptyFilter } from "@/lib/paperless";
 import { thumb, useBucket, useBuckets, useMemories } from "@/lib/photos";
 import { ServiceIcon, serviceColor } from "@/components/ServiceIcon";
 import { Button, Card, Input, Modal, Section, Spinner, cn } from "@/components/ui";
+import { TodayReviews } from "@/components/photos/ReviewCards";
 import { FileTile } from "@/components/files/FileThumb";
 import { useUploadTarget } from "@/components/files/UploadTarget";
 import { useFileController } from "@/components/files/useFileController";
@@ -57,6 +58,7 @@ export function TodayPage() {
     inbox: () => pl && <InboxSection />,
     newdocs: () => pl && <NewDocuments />,
     memories: () => im && <Memories />,
+    reviews: () => im && <TodayReviews />,
     photos: () => im && <PhotoStrip />,
     services: () => (
       <Section
@@ -348,7 +350,7 @@ function Memories() {
 
 // ---- Customize ---------------------------------------------------------------------------
 
-const TODAY_SECTIONS = ["quick", "recent", "favorites", "areas", "inbox", "newdocs", "memories", "photos", "services"] as const;
+const TODAY_SECTIONS = ["quick", "recent", "favorites", "areas", "inbox", "newdocs", "memories", "reviews", "photos", "services"] as const;
 type SectionId = (typeof TODAY_SECTIONS)[number];
 interface TodayLayout {
   order: readonly string[];
@@ -362,6 +364,7 @@ const sectionLabels: Record<SectionId, MessageKey> = {
   inbox: "today.inboxTitle",
   newdocs: "today.newDocs",
   memories: "today.memories",
+  reviews: "reviews.title",
   photos: "today.photos",
   services: "today.services",
 };

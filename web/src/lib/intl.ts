@@ -15,6 +15,11 @@ export function dateText(d: Date, locale: string, options: Intl.DateTimeFormatOp
   return f.format(d);
 }
 
+/** A period with the parts both days share written once, e.g. "3.–12. Mai 2024". */
+export function rangeText(from: Date, to: Date, locale: string, options: Intl.DateTimeFormatOptions): string {
+  return new Intl.DateTimeFormat(locale, options).formatRange(from, to);
+}
+
 /** Same result as `n.toLocaleString(locale, options)`. */
 export function numberText(n: number, locale: string, options?: Intl.NumberFormatOptions): string {
   const key = `${locale}|${options ? JSON.stringify(options) : ""}`;

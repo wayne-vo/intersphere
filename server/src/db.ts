@@ -170,6 +170,15 @@ const migrations: string[] = [
   );
   CREATE INDEX photo_kept_month ON photo_kept (user_id, month);
   `,
+  // 10: trips and people found in the photos (services/photoReviews.ts); a cache that can be worked out again
+  `
+  CREATE TABLE photo_reviews (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    source TEXT NOT NULL,
+    data TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  `,
 ];
 
 function migrate() {
