@@ -12,7 +12,8 @@ for (const name of fs.readdirSync(dist, { recursive: true })) {
   if (!/\.(m?js|css|html|svg|json|webmanifest|wasm)$/.test(file) || !fs.statSync(file).isFile()) continue;
   const data = fs.readFileSync(file);
   if (data.length < 1024) continue;
-  const br = zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } });
+  // The AI runtime has tens of MB: the best level would take minutes for a few percent.
+  const br = zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: data.length > 4e6 ? 9 : 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: data.length } });
   fs.writeFileSync(`${file}.br`, br);
   fs.writeFileSync(`${file}.gz`, zlib.gzipSync(data, { level: 9 }));
   before += data.length;
