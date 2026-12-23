@@ -362,3 +362,35 @@ body::before {
     padding-top: 0.75rem !important;
   }
 }
+
+/* Photo map (components/photos/PhotoMap.tsx): groups are drawn as small photo cards by MapLibre's markers. */
+.photo-map-marker {
+  width: 52px;
+  height: 52px;
+  cursor: pointer;
+}
+.photo-map-marker img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 14px;
+  border: 2px solid #fff;
+  background: var(--surface-2);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.35);
+}
+.photo-map-marker span {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--accent);
+  color: #fff;
+  font: 700 11.5px/22px var(--font-sans, inherit);
+  text-align: center;
+}
+.photo-map .maplibregl-ctrl-top-left,
+.photo-map .maplibregl-ctrl-top-right {
+  z-index: 2;
+}
